@@ -1154,6 +1154,14 @@ static Box parse_arg(Ctx *C, int st) {
     return a.b;
 }
 
+/* True if the source at q (inside the source, at most C->end) starts with the word w and no letter follows it. The source is not terminated, so
+ * nothing is read at or after C->end (CI's fuzz_math found `strncmp` and `q[6]` reading past it: ISSUES 99). */
+static int word_at(const Ctx *C, const char *q, const char *w) {
+    size_t n = strlen(w);
+    if ((size_t)(C->end - q) < n || memcmp(q, w, n)) return 0;
+    return q + n >= C->end || !((q[n] >= 'a' && q[n] <= 'z') || (q[n] >= 'A' && q[n] <= 'Z'));
+}
+
 /* A list of atoms up to a closing brace, \right, &, \\, \end or the end of the input. C->term says which. */
 static Box parse_atoms(Ctx *C, int st) {
     Atom *atoms = NULL;
@@ -1173,8 +1181,8 @@ static Box parse_atoms(Ctx *C, int st) {
         skip_ws(C);
         if (a.cls == C_OP && C->p < C->end && *C->p == '\\') {
             const char *q = C->p + 1;
-            if (!strncmp(q, "limits", 6) && !((q[6] >= 'a' && q[6] <= 'z') || (q[6] >= 'A' && q[6] <= 'Z'))) { a.lim = LIM_YES; C->p = q + 6; }
-            else if (!strncmp(q, "nolimits", 8) && !((q[8] >= 'a' && q[8] <= 'z') || (q[8] >= 'A' && q[8] <= 'Z'))) { a.lim = LIM_NO; C->p = q + 8; }
+            if (word_at(C, q, "limits")) { a.lim = LIM_YES; C->p = q + 6; }
+            else if (word_at(C, q, "nolimits")) { a.lim = LIM_NO; C->p = q + 8; }
         }
         /* scripts */
         sup = sub = bx_empty(C);

@@ -469,6 +469,43 @@ static void test_reading(void) {
     ex_renderer_destroy(r);
 }
 
+/* The source is not terminated: it may end anywhere, even inside `\limits` or `\nolimits`. Every prefix goes to the layout in a block of exactly its
+ * size, so that a read past the end is an AddressSanitizer error (CI's fuzz_math found one in the `\limits` check, 2026-11-28, ISSUES 99). */
+static void test_unterminated(void) {
+    static const char *const srcs[] = {"\\sum\\limits_0^1 x", "\\sum\\nolimits", "\\int\\limits", "\\lim\\nolimits x", "\\sum\\limitsx", "\\prod\\nolimitsy_a"};
+    size_t s, len;
+    int d;
+    for (s = 0; s < sizeof srcs / sizeof srcs[0]; s++) {
+        for (len = 0; len <= strlen(srcs[s]); len++) {
+            char *copy = malloc(len ? len : 1);
+            CHECK(copy != NULL);
+            if (!copy) return;
+            memcpy(copy, srcs[s], len);
+            for (d = 0; d < 2; d++) {
+                ExMath *m = ex_math_layout(g_font, copy, len, d);
+                CHECK(m != NULL);
+                if (m) ex_math_free(m);
+            }
+            free(copy);
+        }
+    }
+    {   /* the words still work when they end the source: no error, in an exactly sized block */
+        static const char *const ok[] = {"\\sum\\limits", "\\sum\\nolimits"};
+        for (s = 0; s < 2; s++) {
+            size_t n = strlen(ok[s]);
+            char *copy = malloc(n);
+            ExMath *m;
+            CHECK(copy != NULL);
+            if (!copy) return;
+            memcpy(copy, ok[s], n);
+            m = ex_math_layout(g_font, copy, n, 1);
+            CHECK(m != NULL && !ex_math_error(m));
+            if (m) ex_math_free(m);
+            free(copy);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     ExFontLib *lib = ex_fontlib_create();
     CHECK(lib != NULL);
@@ -489,6 +526,7 @@ int main(int argc, char **argv) {
     test_goldens();
     test_structure();
     test_errors();
+    test_unterminated();
     test_cache();
     test_random();
     test_reading();
