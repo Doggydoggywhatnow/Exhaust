@@ -8,6 +8,7 @@
 #include "exhaust_graphopts.h"
 #include "exhaust_graphview.h"
 #include "exhaust_layout.h"
+#include "exhaust_platform.h"
 #include "exhaust_render.h"
 
 /* Sizes that are ratios, not pixels: the pixels come from the theme's spacing token and the display scale. */
@@ -600,7 +601,7 @@ void ex_graphview_draw(ExUi *ui, ExWidget *w) {
         ex_geom_circle(v->geom, sx, sy, node_radius(ui, v, g->nodes[v->selected].degree), c_focus);
         nodes++;
     }
-    v->stats.triangles = ex_geom_submit(r, v->geom);
+    { double t_sub = ex_platform_work_ms(); v->stats.triangles = ex_geom_submit(r, v->geom); v->stats.submit_ms = ex_platform_work_ms() - t_sub; }   /* SDL's copy of the vertices: timed, ISSUES 94 */
     { ExGeomStats gs; ex_geom_stats(v->geom, &gs); v->stats.geom_grows = gs.grows; }
     v->stats.nodes_drawn = nodes; v->stats.edges_drawn = edges;
     v->stats.zoom = v->zoom; v->stats.dragging = v->dragging || v->kb_pull;

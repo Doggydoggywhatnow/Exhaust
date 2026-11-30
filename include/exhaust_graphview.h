@@ -90,6 +90,7 @@ typedef struct ExGraphViewStats {
     size_t nodes_drawn, edges_drawn, labels_drawn, triangles, geom_grows; float zoom; int hover, selected, following;
     float line_px, node_px, label_zoom;
     float label_px; int dragging;       /* 5g: the size labels are drawn at, and 1 while a node is being dragged (mouse or Alt+arrow) */
+    double submit_ms;                   /* CPU time of the last draw spent inside the renderer's geometry call (SDL copies the vertices into its queue there): not our code, printed by graph_frame (ISSUES 94) */
 } ExGraphViewStats;
 void ex_graphview_stats(const ExWidget *w, ExGraphViewStats *out);
 int ex_graphview_node_at(ExWidget *w, float x, float y);                  /* the node under a window position, or -1 */

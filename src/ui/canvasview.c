@@ -1069,6 +1069,14 @@ static void draw_message(View *v, ExWidget *w, const char *msg, ExColor c) {
     draw_text_box(v, r, msg, strlen(msg), w->x + 24.0f, w->y + 24.0f, w->w - 48.0f, w->h - 48.0f, size, c, c);
 }
 
+/* ex_geom_submit, timed: the CPU time of the call goes to *ms (it is SDL's copy of the vertices into its queue, ISSUES 94). */
+static size_t submit_timed(ExRenderer *r, ExGeom *g, double *ms) {
+    double t = ex_platform_work_ms();
+    size_t n = ex_geom_submit(r, g);
+    *ms += ex_platform_work_ms() - t;
+    return n;
+}
+
 void ex_canvasview_draw(ExUi *ui, ExWidget *w) {
     View *v = view_of(w);
     double t_start = ex_platform_work_ms();                       /* CPU time of this thread: what our own code costs, not what a busy machine adds */
@@ -1184,7 +1192,7 @@ void ex_canvasview_draw(ExUi *ui, ExWidget *w) {
             v->stats.cards_drawn++;
         }
     }
-    v->stats.triangles = ex_geom_submit(r, v->geom);
+    v->stats.triangles = submit_timed(r, v->geom, &v->stats.submit_ms);
     ex_geom_reset(v->geom);
     ex_geom_set_cull(v->geom, w->x - 8.0f, w->y - 8.0f, w->w + 16.0f, w->h + 16.0f);
     /* group names */
@@ -1298,7 +1306,7 @@ void ex_canvasview_draw(ExUi *ui, ExWidget *w) {
         ex_geom_rect(v->geom, bx, by, bw, bh, with_alpha(c_accent, 0.12f));
         ex_geom_rect_outline(v->geom, bx, by, bw, bh, lw, c_accent);
     }
-    v->stats.triangles += ex_geom_submit(r, v->geom);
+    v->stats.triangles += submit_timed(r, v->geom, &v->stats.submit_ms);
     {
         ExGeomStats gs;
         ex_geom_stats(v->geom, &gs);

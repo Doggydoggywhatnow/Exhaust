@@ -92,7 +92,9 @@ typedef struct ExCanvasViewStats {
     int mode;                    /* 0 none, 1 pan, 2 move, 3 resize, 4 edge, 5 box */
     unsigned long reads;         /* times the canvas was read from the document */
     unsigned long commits;       /* edits written into the document */
-    double own_ms;               /* the time the last call of the draw function took (building the frame and handing it to the renderer, not the renderer's own work) */
+    double own_ms;               /* the CPU time the last call of the draw function took (building the frame and handing it to the renderer, not the renderer's own work) */
+    double submit_ms;            /* the part of own_ms spent inside the renderer's geometry call: SDL copies every vertex into its own queue there (about 32 bytes for each index), which is
+                                  * memory work in SDL's code and grows with the triangles; the frame tests limit own_ms - submit_ms and print this (ISSUES 94) */
 } ExCanvasViewStats;
 void ex_canvasview_stats(const ExWidget *w, ExCanvasViewStats *out);
 const ExCanvas *ex_canvasview_model(const ExWidget *w);

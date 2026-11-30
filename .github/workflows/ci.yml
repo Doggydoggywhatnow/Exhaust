@@ -32,7 +32,10 @@ jobs:
           Add-Content $env:GITHUB_PATH "C:\Program Files\NASM"
       - name: Rust toolchain (for AccessKit)
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: cmake -S . -B build
+      # Release on every system, like the program that ships. Without a build type a Linux or macOS build has no optimization (`--config` only means
+      # something to Visual Studio), and the frame budgets of graph_frame and frame_budget are set for an optimized build: measured at -O0 the graph frame took
+      # 46 ms of its 60 ms and the canvas 29 of 60, against 11 and 14 in Release (ISSUES 94). The sanitizers job below is the unoptimized build.
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build -C Release --output-on-failure
 

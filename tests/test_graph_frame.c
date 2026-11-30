@@ -5,6 +5,7 @@
  * 16 ms while the layout is running. Nothing is allocated for a steady frame. Only what is on screen is drawn, labels appear only when
  * zoomed in, the node under the pointer is found through the grid, and the mouse and the keyboard do what the README says.
  * Usage: test_graph_frame */
+#define _GNU_SOURCE   /* RUSAGE_THREAD, for thread_usage.h */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,7 @@
 #include "exhaust_graphview.h"
 #include "exhaust_platform.h"
 #include "exhaust_ui.h"
+#include "thread_usage.h"
 
 #if defined(__SANITIZE_ADDRESS__)
 #define SANITIZED 1
@@ -81,10 +83,12 @@ static void on_open(void *u, const char *path, int kind, int new_tab) { Got *g =
 static void on_hover(void *u, const char *path, int kind, float x, float y) { Got *g = u; (void)kind; (void)x; (void)y; g->hovered++; snprintf(g->hover_path, sizeof g->hover_path, "%s", path ? path : ""); }
 static void on_context(void *u, const char *path, int kind, float x, float y) { Got *g = u; (void)path; (void)kind; (void)x; (void)y; g->menus++; }
 
-/* One frame. Returns the milliseconds of OUR code: laying out the widgets, choosing what is on screen, building the geometry buffer and handing it to
- * the renderer. The renderer's own work (SDL's software rasterizer drawing the triangles, run by finish_frame) is added to *raster_ms: it is not our
- * code and the user's renderer is a GPU, so it is printed, not limited; the limit on it is the number of triangles (a work count). */
-static double raster_total;
+/* One frame. Returns the milliseconds of OUR code: laying out the widgets, choosing what is on screen and building the geometry buffer. Two things the
+ * renderer does are not our code, and the user's renderer is a GPU, so they are printed, not limited; the limit on them is the number of triangles (a
+ * work count): SDL's copy of the vertices into its queue, inside the geometry call (about 32 bytes for each index, so 11 MB for 120,000 triangles; its time
+ * goes to submit_total and is taken out of the result: ISSUES 94), and SDL's software rasterizer drawing the triangles, run by finish_frame (raster_total). */
+static double raster_total, submit_total;
+static ExWidget *g_gw;                                                /* the graph widget: where the time of the geometry call is read */
 static double frame(ExUi *ui, ExRenderer *r, ExWidget *root) {
     double c0 = ex_platform_work_ms(), c1, w1, w2;                 /* our code is limited in CPU time of this thread: a busy runner does not stretch it (ISSUES 55) */
     ex_ui_layout(ui, root, W, H);
@@ -95,6 +99,7 @@ static double frame(ExUi *ui, ExRenderer *r, ExWidget *root) {
     finish_frame(r);
     w2 = now_ms();
     raster_total += w2 - w1;                                         /* the rasterizer is printed in wall-clock time, not limited */
+    if (g_gw) { ExGraphViewStats gs; ex_graphview_stats(g_gw, &gs); submit_total += gs.submit_ms; c1 -= gs.submit_ms; }
     return c1 - c0;
 }
 
@@ -109,6 +114,7 @@ int main(void) {
     ExGraphViewStats st, st2;
     double frames[60], handlers[200], limit = SANITIZED ? 600 : 60, hlimit = SANITIZED ? 160 : 16;
     size_t nf = 0, nh = 0, i;
+    ThreadUsage u0, u1;
     int zoom_case, node, hit_ok = 0, hit_n = 0;
     float sx, sy;
     char *summary;
@@ -129,6 +135,7 @@ int main(void) {
     gw = ex_widget_graph(ui, m, "Graph view", &h);
     CHECK(gw && gw->type == EX_WIDGET_GRAPH && gw->focusable);
     ex_widget_add(root, gw);
+    g_gw = gw;
 
     /* before any data: a message, no crash */
     frame(ui, r, root);
@@ -158,12 +165,15 @@ int main(void) {
         if (zoom_case == 3) for (k = 0; k < 80; k++) ex_graphview_wheel(gw, 1.0f, W / 2.0f, H / 2.0f);          /* the deepest zoom (5g): the circles and labels are big, few nodes are on screen */
         frame(ui, r, root);                                                                 /* the first frame at a new zoom may build things */
         ex_graphview_stats(gw, &st);
-        raster_total = 0;
+        raster_total = submit_total = 0;
+        u0 = thread_usage_now();
         for (k = 0; k < 10; k++) {
             ex_graphmodel_update(m);
             frames[nf++] = frame(ui, r, root);
         }
-        printf("  the software rasterizer needed %.0f ms a frame for this (not our code; not limited)\n", raster_total / 10.0);
+        u1 = thread_usage_now();
+        printf("  SDL took %.1f ms a frame to copy the vertices into its queue and the software rasterizer %.0f ms to draw them (not our code; not limited)\n", submit_total / 10.0, raster_total / 10.0);
+        thread_usage_print("graph", u0, u1, 10);
         ex_graphview_stats(gw, &st2);
         printf("zoom case %d: zoom %.2f, %zu nodes and %zu edges drawn, %zu labels, %zu triangles\n", zoom_case, st2.zoom, st2.nodes_drawn, st2.edges_drawn, st2.labels_drawn, st2.triangles);
         CHECK(st2.geom_grows == st.geom_grows);                                             /* no allocation in a steady frame */
