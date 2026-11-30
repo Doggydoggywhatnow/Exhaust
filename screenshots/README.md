@@ -74,3 +74,9 @@ The drop-down Obsidian shows when a note in the file list is right-clicked. It o
 ![Several top-level folders and one loose note](file-tree-top-level.png)
 
 A mock-up of how the file list should look. There is no single root folder: any number of folders sit at the top level, side by side (IRL, Projects, Questions, Spaghetti), and a note can sit at the top level too, outside every folder ("To Do"). A chevron marks a folder, pointing right when it is closed and down when it is open (Questions is open); a note has no chevron and no ".md". Folders can be made at the top level or inside another folder, and notes and folders can be dragged between folders and out to the top level.
+
+## The preview editing panel with the status bar on
+
+![Preview editing panel with the status bar shown](preview-status-bar.webp)
+
+Reference of what the preview text editing panel should look like with the word count and other miscellaneous information toggled on and displayed in the bottom right corner.
