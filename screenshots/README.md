@@ -80,3 +80,9 @@ A mock-up of how the file list should look. There is no single root folder: any 
 ![Preview editing panel with the status bar shown](preview-status-bar.webp)
 
 Reference of what the preview text editing panel should look like with the word count and other miscellaneous information toggled on and displayed in the bottom right corner.
+
+## The tab strip
+
+![Tab strip with many tabs open](tab-strip.webp)
+
+Reference of what the tabs should look like. All tabs share the strip's width in equal slots. A title that does not fit is cut short with an ellipsis. The active tab is raised and lighter than the strip and is the only one that shows a close button. Graph tabs carry a graph icon before their title. At the right end of the strip are a plus button for a new tab, a chevron that opens a list of the tabs, and a button for the sidebar, followed by the window controls. Under the strip is the pane header: back and forward arrows, the path of the open note, the reading and editing switch and the three-dot menu.
