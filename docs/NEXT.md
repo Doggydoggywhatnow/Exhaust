@@ -1,6 +1,6 @@
 # Exhaust: what to build next
 
-Written 2026-11-28 by agent v.08 from `PROGRESS.md`, `ISSUES.md`, `HANDOFF-agent-v.07.md`, the README, `0.1.0.md`, `tests/hunt/README.md` and the CI runs of `4d17c58`, `cb8955f` and `62ad5d3`. It keeps the build rules of `AGENTS.md` and `0.1.0.md` and changes only **the order** (slice 9 moves forward and is split) and **what comes after 0.1.0**. **Nothing here is started.** The user says "go" to a slice and only that slice is built. A slice that needs the owner's yes is marked **owner**.
+Written 2026-11-28 by agent v.08 from `PROGRESS.md`, `ISSUES.md`, `HANDOFF-agent-v.07.md`, the README, `0.1.0.md`, `tests/hunt/README.md` and the CI runs of `4d17c58`, `cb8955f` and `62ad5d3`. It keeps the build rules of `AGENTS.md` and `0.1.0.md` and changes only **the order** (slice 9, the packaging, is split and is the last step of 0.1.0: the owner's order of 2026-11-30) and **what comes after 0.1.0**. **Nothing here is started.** The user says "go" to a slice and only that slice is built. A slice that needs the owner's yes is marked **owner**.
 
 ## 1. Where things stand
 
@@ -16,23 +16,23 @@ Written 2026-11-28 by agent v.08 from `PROGRESS.md`, `ISSUES.md`, `HANDOFF-agent
 ## 2. How the order was chosen
 
 1. **Trust before features.** A crash in a file format and a README promise nobody measured come before anything new.
-2. **Put it in the user's hands early.** The user finds the real bugs by hand. A build to try (T2), and installable builds for all three systems (M2) come before the long editor work, so the user's long feedback loops run while the next slice is built.
+2. **Put it in the user's hands early, package last.** The user finds the real bugs by hand, so a build to try (T2) comes before the long editor work and the user's feedback loop runs while the next slice is built. The installers for the three systems are the last step of 0.1.0 (M4): the program is complete before it is packaged.
 3. **The writing area before the long tail.** Typing is most of what anyone does. Slices are ordered by how soon a writer hits the gap, then by cost.
-4. **Release when it is good to write in, not when the table is empty.** 0.1.0 is M1 to M4. What the README promises but the program only half does goes into 0.2.0; features marked *(later)* or *(optional)* into 0.3.0.
-5. **Detail near, sketch far.** M1 to M3 are specified like `0.1.0.md`; M5 and M6 are one line each and are re-planned at the review points (section 8).
+4. **Release when it is good to write in, not when the table is empty.** 0.1.0 is M1 to M4, with the installers last. What the README promises but the program only half does goes into 0.2.0; features marked *(later)* or *(optional)* into 0.3.0.
+5. **Detail near, sketch far.** M1 to M4 are specified like `0.1.0.md`; M5 and M6 are one line each and are re-planned at the review points (section 8).
 
 ## 3. At a glance
 
 | Milestone | What it gives | Slices | Rough size |
 | --- | --- | --- | --- |
 | **M1 Trusted** | what exists is true: fuzz crash fixed, a build for the user to try, hunt tests run, CI steady, the two promises measured | T1 to T5 | 8 to 12 sittings |
-| **M2 Installable** | AppImage, Windows zip and macOS dmg from CI, tried on real machines | I1 to I5 | 6 to 9 |
-| **M3 Good to write in** | the editor gaps a writer meets in the first hour | W1 to W9 | 15 to 20 |
-| **M4 0.1.0** | add-on package against real PDFium and libmpv, screen reader and IME passes, checks, tag | R1 to R5 | 6 to 8 |
+| **M2 Good to write in** | the editor gaps a writer meets in the first hour | W1 to W9 | 15 to 20 |
+| **M3 Complete for 0.1.0** | add-on package against real PDFium and libmpv, screen reader and IME passes | R1 to R3 | 4 to 6 |
+| **M4 Installable and tagged (last)** | AppImage, Windows zip and macOS dmg from CI, tried on real machines, the release checks, the tag | I1 to I5, R4, R5 | 8 to 11 |
 | **M5 0.2.0 Depth** | the README's features, made as good as their wording | D1 to D12 | many |
 | **M6 0.3.0 Reach** | the *(later)* and *(optional)* features, and the Android port | X1 to X10 | many |
 
-A sitting is one agent session. Slice 9 of `0.1.0.md` becomes **I1 (9b), I2 (9a), I3 (9c)** and **R1 and R4 (9d)**; its "Done when" lines stay the contract.
+A sitting is one agent session. Slice 9 of `0.1.0.md` becomes **I1 (9b), I2 (9a), I3 (9c)** and **R1 and R4 (9d)**, with R1 in M3 and the rest in M4; its "Done when" lines stay the contract.
 
 ## 4. M1 Trusted
 
@@ -70,17 +70,7 @@ A sitting is one agent session. Slice 9 of `0.1.0.md` becomes **I1 (9b), I2 (9a)
 - **Done when:** the numbers are written in `PROGRESS.md`; `ctest -R release_checks` passes on Linux. **If a number is over its limit, a slice that fixes it goes in front of M2:** this is the one place where this plan says stop and re-order.
 - **Size:** M.
 
-## 5. M2 Installable (slice 9 of `0.1.0.md`) **owner** (slice 9 needs the user's go)
-
-Packaging is mostly CI plumbing, and it is the cheapest way to learn what Windows and macOS do. Each job builds from a clean checkout, uploads the package as an artifact the user can download, and runs a smoke test.
-
-- **I1. Linux AppImage (9b).** CI job `package-linux`: the manual recipe made repeatable, built on an older Ubuntu so it runs on older glibc; a `.desktop` file with the file types and no change of the default application (`ex_platform_integration_set` never sets one); the smoke test runs it with the dummy video driver, opens a vault and quits. Also run once on Wayland and on X11 by hand. **Done when:** 0.1.0.md 9b. S to M.
-- **I2. Windows zip (9a).** Job `package-windows`: check that the program is a GUI program with no console window (1a-i noted a console would show; no `WIN32` or subsystem setting was found in `CMakeLists.txt`), a manifest for high DPI and UTF-8, the file association through the platform layer, the smoke test. Unsigned (SmartScreen will warn; the README says so). **Done when:** 0.1.0.md 9a. M.
-- **I3. macOS dmg (9c).** Job `package-macos`: an `.app` bundle with `Info.plist` (document types; the `exhaust:` scheme only if decision 3 says so), Apple Silicon only unless decision 4 changes that (lib-Peep's x86-64 code is ELF only and CMake refuses Intel Macs), unsigned (Gatekeeper will warn). **Done when:** 0.1.0.md 9c. M.
-- **I4. A build to try, round 2: Windows and macOS (the user's hand test).** One list of the things only a real system shows: a change made outside is noticed within a second (watchers), drop a file and paste a picture and rich text, the folder and file dialogs, delete to the system trash, the system fonts and an emoji, a high-DPI screen, Ctrl against Cmd, typing with an IME, the screen reader's first words (Narrator or NVDA; VoiceOver). **Done when:** findings are in `ISSUES.md`.
-- **I5. Platform fix round.** Fix what I4 found, starting with ISSUES 54 (the first run of the native watchers) and lib-Peep on Windows and macOS (ISSUES 61). Sized by the findings; a bug in lib-Peep is fixed there and given back (AGENTS.md).
-
-## 6. M3 Good to write in
+## 5. M2 Good to write in
 
 Ordered by how soon a writer meets the gap. Each slice adds a case to `long_names` for any new screen, a case to `frame_budget` for anything that can be big, and updates the accessibility dump when widgets change. Anything that changes how the text looks is shown to the user as a screenshot first (ISSUES 89 was not).
 
@@ -96,23 +86,35 @@ Ordered by how soon a writer meets the gap. Each slice adds a case to `long_name
 | W8 | **Links the way you ask** (ISSUES 47, 83) | `use_wikilinks`, `link_format` (shortest, relative, absolute) honoured everywhere a link is written (the `[[` list, drops, pastes, the composer, the Backlinks *Link* button); `always_focus_new_tabs`; `delete_attachments`; bind *Insert attachment* with a file dialog. | `link_format` test over every writer; `app_scripts` cases | M |
 | W9 | **View state that should stay** | Find in reading mode (the README says it is missing); folds saved in the session (3c said "a later version may add a key": add it to `formats.md` first); a callout's fold state. | `find_reading`; `session_restore` with folds | M |
 
-## 7. M4 0.1.0
+## 6. M3 Complete for 0.1.0
+
+What the program still owes before it is packaged: the PDF viewer and the video player against the real libraries, and the passes that need a person on each system. R2 and R3 need a runnable Windows and macOS build before the installers exist: the CI `build` job should upload its install folder as an artifact (a zip of the plain build, not an installer; a small step to do when the first of these passes is wanted).
 
 | Id | Slice | Scope | Done when |
 | --- | --- | --- | --- |
 | R1 | **Add-on package and the real libraries (9d, first half) owner** | CI builds PDFium and libmpv from pinned, checksummed upstream releases and uploads the package; `pdf_viewer`, `pdf_private` and `mpv_loader` run against the real libraries there; the owner installs it on top of a build and checks a PDF (and that it makes no request) and a video by hand. Then the fix round for ISSUES 62 and 63: both were written from headers and tried only against stand-ins written by the same hand. | the three tests pass against the real libraries on all three systems; the owner's check is recorded |
 | R2 | **Screen reader pass (owner and agent)** | The user reads the program with Orca, NVDA and VoiceOver from a short script the agent writes; fix round for ISSUES 53 and 75: rows that can be pressed, set text and scroll routed, the quadratic node search. | the maintainer checklist line is ticked for each system |
 | R3 | **Input method and clipboard pass (owner and agent)** | Type Chinese, Japanese and Korean with an IME in the editor and the title on each system; copy and paste with other programs (text, rich text, pictures); fix round. | the checklist line is ticked; `smart_typing` has the IME-commit case |
-| R4 | **Release checks and the facts (9d, second half)** | `release_checks` becomes a gate on all three systems; the install size is written down (the last figure, 15,020 KB, is from before 2026-11-28); dependency licenses confirmed in the README table; the version moves off 0.0.0 (`CMakeLists.txt`, README title); `docs/0.1.0.md` brought up to date (it was not touched in v.07); the known gaps become a list in the release notes. | 0.1.0.md 9d; `tools/check_size.sh` under 25 MB |
-| R5 | **Tag v0.1.0** | The checklist in `0.1.0.md` ticked; a pull request from `dev` to `main` (only the owner merges; never push to `main`). | tag exists; the pull request is open |
+
+## 7. M4 Installable and tagged: the last step **owner** (slice 9 needs the user's go)
+
+**Last, by the owner's order (2026-11-30): the program is complete before it is packaged.** Each job builds from a clean checkout, uploads the package as an artifact the user can download, and runs a smoke test. **The cost of this order:** Windows and macOS have only ever run in CI, and what a real machine shows (I4) now comes at the end; R2 and R3 (M3) are the first time a person uses them, which is why they get a plain build artifact. `0.1.0.md` lists 9d after 9a to 9c; R1 (the add-on package, M3) depends on nothing in the installers, so it comes before them.
+
+- **I1. Linux AppImage (9b).** CI job `package-linux`: the manual recipe made repeatable, built on an older Ubuntu so it runs on older glibc; a `.desktop` file with the file types and no change of the default application (`ex_platform_integration_set` never sets one); the smoke test runs it with the dummy video driver, opens a vault and quits. Also run once on Wayland and on X11 by hand. **Done when:** 0.1.0.md 9b. S to M.
+- **I2. Windows zip (9a).** Job `package-windows`: check that the program is a GUI program with no console window (1a-i noted a console would show; no `WIN32` or subsystem setting was found in `CMakeLists.txt`), a manifest for high DPI and UTF-8, the file association through the platform layer, the smoke test. Unsigned (SmartScreen will warn; the README says so). **Done when:** 0.1.0.md 9a. M.
+- **I3. macOS dmg (9c).** Job `package-macos`: an `.app` bundle with `Info.plist` (document types; the `exhaust:` scheme only if decision 3 says so), Apple Silicon only unless decision 4 changes that (lib-Peep's x86-64 code is ELF only and CMake refuses Intel Macs), unsigned (Gatekeeper will warn). **Done when:** 0.1.0.md 9c. M.
+- **I4. A build to try, round 2: Windows and macOS (the user's hand test).** One list of the things only a real system shows: a change made outside is noticed within a second (watchers), drop a file and paste a picture and rich text, the folder and file dialogs, delete to the system trash, the system fonts and an emoji, a high-DPI screen, Ctrl against Cmd, typing with an IME, the screen reader's first words (Narrator or NVDA; VoiceOver). **Done when:** findings are in `ISSUES.md`.
+- **I5. Platform fix round.** Fix what I4 found, starting with ISSUES 54 (the first run of the native watchers) and lib-Peep on Windows and macOS (ISSUES 61). Sized by the findings; a bug in lib-Peep is fixed there and given back (AGENTS.md).
+- **R4. Release checks and the facts (9d, second half).** `release_checks` becomes a gate on all three systems; the install size is written down (the last figure, 15,020 KB, is from before 2026-11-28); dependency licenses confirmed in the README table; the version moves off 0.0.0 (`CMakeLists.txt`, README title); `docs/0.1.0.md` brought up to date (it was not touched in v.07); the known gaps become a list in the release notes. **Done when:** 0.1.0.md 9d; `tools/check_size.sh` under 25 MB
+- **R5. Tag v0.1.0.** The checklist in `0.1.0.md` ticked; a pull request from `dev` to `main` (only the owner merges; never push to `main`). **Done when:** tag exists; the pull request is open
 
 ## 8. Review points
 
-The plan is wrong where it guesses. Stop and re-plan at: **after T2** (the user's first list changes the order of M3), **after T5** (a missed budget goes first), **after I4** (a bad platform day moves I5 up), **after M3** (what was learned about the editor decides D and X), **after R5**. Re-planning is editing this file in the same commit as the slice that caused it.
+The plan is wrong where it guesses. Stop and re-plan at: **after T2** (the user's first list changes the order of M2), **after T5** (a missed budget goes first), **after M2** (what was learned about the editor decides D and X), **after M3** (a last look at the whole program before it is packaged), **after I4** (a bad day on Windows or macOS moves I5 up), **after R5**. Re-planning is editing this file in the same commit as the slice that caused it.
 
 ## 9. M5 0.2.0 Depth
 
-The README's features, made as good as their wording. Sketches; each gets a full spec at the review after M4. Roughly in the order a user meets the gap.
+The README's features, made as good as their wording. Sketches; each gets a full spec at the review after R5. Roughly in the order a user meets the gap.
 
 | Id | Slice | Sketch (ISSUES) |
 | --- | --- | --- |
@@ -150,11 +152,11 @@ Things the README marks *(later)* or *(optional)*. Each is a feature of its own;
 
 Each has a recommendation; the plan assumes it until told otherwise.
 
-1. **When to cut 0.1.0.** After M3 (recommended: the editor gaps are what a new user meets first), or after M2 (a rougher release sooner: move M4 up; M3 becomes 0.1.1).
-2. **Start slice 9 (I1 to I3) now?** Recommended yes, right after T2: it is plumbing, and it is the only way to learn about Windows and macOS.
+1. **What 0.1.0 holds.** M1 to M3, then the installers and the tag as the last step (M4). The alternative is the installers after M2 (a rougher 0.1.0 sooner; M3 becomes 0.1.1).
+2. **Settled by the owner, 2026-11-30: packaging is the last step.** Slice 9 (I1 to I3) is not started until M1 to M3 are done. Open within that: does "last" mean the end of 0.1.0 (this plan's reading: D and X are 0.2.0 and 0.3.0, and each ends with a run of the same packaging jobs) or after D and X too (then 0.1.0 would not ship until they are built)?
 3. **`exhaust://` registration.** `0.1.0.md` 9a to 9c say "file association and URI registration", but 8c made the URI a stub that does nothing. Recommended: register file types now (no change of the default application), register the scheme only when X1 exists.
 4. **Intel Macs.** lib-Peep's x86-64 code is ELF only, so CMake refuses them. Recommended: Apple Silicon only in 0.1.0, written in the release notes; fix lib-Peep's Mach-O build later.
-5. **Fonts before 0.1.0 (W7).** The README says any installed font can be chosen. Recommended: yes, W7 is in M3.
+5. **Fonts before 0.1.0 (W7).** The README says any installed font can be chosen. Recommended: yes, W7 is in M2.
 
 ## 12. Left out on purpose
 
