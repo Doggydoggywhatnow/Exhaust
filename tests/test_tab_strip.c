@@ -199,6 +199,7 @@ int main(void) {
     n = tab_buttons(root, all, 64);
     CHECK(n == 3 && ex_ui_hscroll_max(tabs) < 0.5f && !chev->hidden);
     for (i = 0; i < n; i++) CHECK(all[i]->w < 90.0f);                                   /* as wide as "n0", not stretched */
+    CHECK(tabs->w < 200.0f && plus->x - (tabs->x + tabs->w) < 6.0f);                    /* the + follows the last tab while they fit, not at the far end of the strip */
     ex_ws_close_tab(ws, ids[1]); ex_ws_close_tab(ws, ids[2]);
     settle();
     CHECK(chev->hidden);                                                                /* a list of one tab is no use */

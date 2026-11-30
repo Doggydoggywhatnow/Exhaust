@@ -1064,7 +1064,7 @@ Each window of the program (the main window, every pop-out, the vault manager) h
 
 ## The tab strip (W2)
 
-*Since 0.1.0.* Every pane's strip (and the right sidebar's) holds its tabs in a box that scrolls sideways, then the *+* button and, from two tabs on, the *Show open tabs* chevron, both fixed at the right end. Code: `src/ui/panes.c` (`sync_strip`).
+*Since 0.1.0.* Every pane's strip (and the right sidebar's) holds its tabs in a box that scrolls sideways, then the *+* button and, from two tabs on, the *Show open tabs* chevron. While the tabs fit, the *+* and the chevron follow the last tab; when they do not, the tab box takes the room and the two sit at the right end. Code: `src/ui/panes.c` (`sync_strip`).
 
 - *Width.* A tab is as wide as its title, never wider than 200 px at 100% (110 px in the right sidebar), as before. When the tabs together are wider than the strip they shrink: the longest titles first, all to the same width, each cut with an ellipsis (a title that is short enough keeps its size), down to a least width of 80 px at 100% (the tab's own width; the close button is 24 px more). The accessible name of a tab always has the whole title.
 - *Overflow.* With the tabs at their least width and still no room, the strip scrolls: the mouse wheel over the strip (the vertical wheel too) moves it sideways, and the place is kept while the tabs change. The active tab is always brought into view when it changes (a click, a command, a tab opened or closed); so is a tab that gets the keyboard focus. Nothing is hidden or left out of the accessibility tree: every tab is a button with the name `Tab: <title>`.

@@ -522,6 +522,8 @@ static int fit_tabs(ExPanes *p, GroupWidgets *gw, float room) {
         total += nat[i];
         i++;
     }
+    if (total + overhead <= room) memset(&tabs->width, 0, sizeof tabs->width);          /* they fit: the box is as wide as they are (fit), so the + and the chevron follow the last tab */
+    else tabs->width = ex_size_grow();                                                  /* else it takes the room, and they sit at the right end of the strip */
     width = cap;
     if (total + overhead > room) {                                                      /* they do not all fit: one width for the long ones */
         float lo = minw, hi = cap, need = overhead;
@@ -598,9 +600,16 @@ static void sync_strip(ExPanes *p, GroupWidgets *gw) {
         m->seen_focus = ft;
     }
     if (gw->chev) gw->chev->hidden = n < 2;                                                                             /* a list of one tab is no use */
-    if (tabs->w > 0) m->last_w = tabs->w;
-    room = tabs->w > 0 ? tabs->w : m->last_w;
-    if (n == 0 || room < 1.0f) { m->scroll_x = tabs->scroll_x; return; }
+    if (gw->strip->w > 0) {                                                                                             /* the room for the tabs: the strip less the + and the chevron (not the tab box: that is as wide as its tabs when they fit) */
+        float sp = (float)ex_theme_size(ex_ui_theme(p->ui), EX_SIZE_SPACING) * scale, gap = (float)lroundf(gw->strip->gap * sp);
+        float avail = gw->strip->w - 2.0f * (float)lroundf(gw->strip->pad_x * sp);
+        if (gw->plus) avail -= (gw->plus->w > 0 ? gw->plus->w : 3.0f * sp) + gap;
+        if (gw->chev && !gw->chev->hidden) avail -= (gw->chev->w > 0 ? gw->chev->w : 2.5f * sp) + gap;
+        m->last_w = avail > 0.0f ? avail : 0.0f;
+    }
+    room = m->last_w;
+    if (n == 0) { memset(&tabs->width, 0, sizeof tabs->width); m->scroll_x = tabs->scroll_x; return; }     /* no tab: the + is at the start */
+    if (room < 1.0f) { if (tabs->w > 0 || gw->strip->w > 0) tabs->width = ex_size_grow(); m->scroll_x = tabs->scroll_x; return; }   /* no room: the box takes what there is (a pane can shrink to nothing) */
     side = gw->group == ex_ws_side_group(p->ws, EX_SIDE_RIGHT);
     sig = ((unsigned long long)lroundf(room) << 24) ^ ((unsigned long long)n << 8) ^ ((unsigned long long)(scale * 100.0f) << 1) ^ (unsigned long long)side ^ (1ULL << 62);
     if (sig != gw->fit_sig || gw->pending) {
@@ -700,8 +709,8 @@ static ExWidget *build_group(ExPanes *p, ExId g) {
         plus = ex_widget_button(p->ui, "+", new_click, p);
         if (plus) {
             set_name(plus, "New tab");
-            plus->tag = g; plus->bg_token = EX_COLOR_BACKGROUND_ALT; plus->border_token = -1; plus->pad_x = 0.0f; plus->pad_y = 0.5f;
-            plus->width = ex_size_token(EX_SIZE_SPACING, 2.5f); plus->height = ex_size_token(EX_SIZE_SPACING, 3.6f);     /* as tall as a tab */
+            plus->tag = g; plus->bg_token = EX_COLOR_BACKGROUND_ALT; plus->border_token = -1; plus->pad_x = 1.0f; plus->pad_y = 0.5f;
+            plus->height = ex_size_token(EX_SIZE_SPACING, 3.6f);                      /* as tall as a tab */
             ex_widget_add(strip, plus);
         }
     }
