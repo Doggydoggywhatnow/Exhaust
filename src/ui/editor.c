@@ -70,6 +70,7 @@ struct ExEditor {
     const ExDoc *md_doc;
     unsigned long md_version;
     int md_valid;
+    int md_chg; size_t md_chg_lo, md_chg_hi;     /* the range of the text whose tokens changed since the rows were last measured (ex_md_update's answer): lines in it are measured again (ISSUES 89) */
     /* folding: the regions that can be folded (from the tokens), which of them are folded (by the byte offset
      * where their hidden lines start, moved along with the edits), and the hidden line ranges that follow */
     int fold_headings, fold_lists;
@@ -312,11 +313,15 @@ static void ensure_md(ExEditor *e) {
                 hi_new = nhi - rm + ins;
             }
         }
-        ex_md_update(e->md, text, len, lo_off, hi_old - lo_off, hi_new - lo_off);
+        {   ExMdRange rg = ex_md_update(e->md, text, len, lo_off, hi_old - lo_off, hi_new - lo_off);
+            if (!e->md_chg) { e->md_chg = 1; e->md_chg_lo = rg.start; e->md_chg_hi = rg.end; }
+            else { if (rg.start < e->md_chg_lo) e->md_chg_lo = rg.start; if (rg.end > e->md_chg_hi) e->md_chg_hi = rg.end; }
+        }
     } else if (n == 0) {
         /* nothing changed in the text */
     } else {
         ex_md_tokenize(e->md, text, len);
+        e->md_chg = 1; e->md_chg_lo = 0; e->md_chg_hi = len;
     }
     free(text);
     e->md_doc = e->doc;
@@ -872,17 +877,26 @@ static void wrap_remap(ExEditor *e, size_t n, unsigned long ver) {
 /* A heading of levels 1 to 3 in live preview takes one more row, above its text: its letters are taller than a row and want air above them, as a heading has in a style
  * sheet. The rows of a line are then `line_pre` blank rows and then its segments. */
 static int head_cb(const ExMdSpan *sp, void *user) { if (sp->kind == EX_MD_HEADING) { *(int *)user = sp->level; return 1; } return 0; }
-static size_t line_pre(ExEditor *e, size_t line) {
+/* The rows of air a line has in live preview: `*pre` above its first segment (headings 1 to 3) and `*gap` above each later segment (headings 1 and 2: their letters are
+ * 32 and 25.6 px at 16 px text and a row is 24 px, so the second row of a wrapped heading at a pitch of one row collided with the first or touched it: ISSUES 89. The
+ * rows are whole, so the pitch is two rows, 1.5 and 1.9 times the letters; heading 3, at 21.9 px, keeps one). */
+static void line_air(ExEditor *e, size_t line, size_t *pre, size_t *gap) {
     size_t ls, le;
     int level = 0;
-    if (e->mode != EX_EDITOR_LIVE || !wrap_active(e) || !e->heading_air || line >= line_count(e)) return 0;
+    *pre = *gap = 0;
+    if (e->mode != EX_EDITOR_LIVE || !wrap_active(e) || !e->heading_air || line >= line_count(e)) return;
     ensure_md(e);
-    if (!e->md || !e->md_valid) return 0;
+    if (!e->md || !e->md_valid) return;
     ls = ex_buffer_line_start(buf(e), line);
     le = line + 1 < line_count(e) ? ex_buffer_line_start(buf(e), line + 1) : ex_buffer_size(buf(e));
     ex_md_visit(e->md, ls, le > ls ? le - 1 : ls, head_cb, &level);
-    return level >= 1 && level <= 3 ? 1 : 0;
+    if (level >= 1 && level <= 3) *pre = 1;
+    if (level == 1 || level == 2) *gap = 1;
 }
+/* The rows a line takes when it has n segments: the air above the first, the segments, and the air above each later one. */
+static size_t line_rows(ExEditor *e, size_t line, size_t n) { size_t pre, gap; line_air(e, line, &pre, &gap); return pre + n + (n > 1 ? (n - 1) * gap : 0); }
+/* The row, counted from the top of the line, that shows segment `seg`. */
+static size_t seg_row(ExEditor *e, size_t line, size_t seg) { size_t pre, gap; line_air(e, line, &pre, &gap); return pre + seg * (1 + gap); }
 
 static size_t vrow_total(ExEditor *e) { return wrap_active(e) && e->vpre ? e->vpre[e->wn] : row_count(e); }
 static size_t vrow_of_line(ExEditor *e, size_t line) { return wrap_active(e) && e->vpre && line <= e->wn ? e->vpre[line] : row_of_line(e, line); }
@@ -902,18 +916,19 @@ static size_t line_of_vrow_raw(ExEditor *e, size_t vrow, size_t *seg) {
 }
 /* The line that has the row, and which of its segments the row shows (the blank row above a heading shows its first). */
 static size_t line_of_vrow(ExEditor *e, size_t vrow, size_t *seg) {
-    size_t row_in, line = line_of_vrow_raw(e, vrow, &row_in), pre;
+    size_t row_in, line = line_of_vrow_raw(e, vrow, &row_in), pre, gap;
     if (!seg) return line;
-    pre = e->heading_air ? line_pre(e, line) : 0;
-    *seg = row_in > pre ? row_in - pre : 0;
+    line_air(e, line, &pre, &gap);
+    *seg = row_in > pre ? (row_in - pre + gap) / (1 + gap) : 0;           /* a blank row above a segment belongs to that segment */
     return line;
 }
 /* Is this row the blank one above a heading? */
 static int vrow_is_air(ExEditor *e, size_t vrow) {
-    size_t row_in, line;
+    size_t row_in, line, pre, gap;
     if (!e->heading_air || !wrap_active(e) || !e->vpre) return 0;
     line = line_of_vrow_raw(e, vrow, &row_in);
-    return row_in < line_pre(e, line);
+    line_air(e, line, &pre, &gap);
+    return row_in < pre || (gap && (row_in - pre) % (1 + gap) != 0);
 }
 
 static int is_mermaid_word(const char *p) {
@@ -1282,6 +1297,13 @@ static void wrap_sync(ExEditor *e, ExRenderer *r) {
     if (e->wn != n) wrap_reset(e, n);
     if (!e->nseg) return;
     e->wrap_doc = e->doc; e->wrap_ver = ver; e->wrap_w = avail; e->wrap_px = px; e->wrap_font = ex_font_id(e->font); e->wrap_mode = e->mode;
+    if (e->mode != EX_EDITOR_PLAIN) ensure_md(e);
+    if (e->md_chg) {   /* lines whose tokens changed without being edited (a fence opened above a heading, a heading closed by one): their rows were measured for the old tokens */
+        size_t size = ex_buffer_size(buf(e)), a0 = e->md_chg_lo > size ? size : e->md_chg_lo, b0 = e->md_chg_hi > size ? size : e->md_chg_hi, la = ex_buffer_line_of_offset(buf(e), a0), lb = ex_buffer_line_of_offset(buf(e), b0), k;
+        for (k = la; k <= lb && k < e->wn; k++) e->nseg[k] = 0;
+        e->vpre_ok = 0;
+        e->md_chg = 0;
+    }
     lh = line_height_px(e, r);
     {
         size_t caret = ex_buffer_line_of_offset(buf(e), ex_doc_sel(e->doc, ex_doc_primary(e->doc)).head);
@@ -1302,14 +1324,14 @@ static void wrap_sync(ExEditor *e, ExRenderer *r) {
         l1 = l1 + 30 < e->wn ? l1 + 30 : e->wn - 1;
         {   /* the caret line is measured too: the view follows the caret */
             size_t caret = e->wrap_caret;
-            if (caret < e->wn && e->nseg[caret] == 0) { WrapLine w; wrap_line(e, r, caret, &w); e->nseg[caret] = (uint32_t)(w.n + line_pre(e, caret)); wl_free(&w); changed++; }
+            if (caret < e->wn && e->nseg[caret] == 0) { WrapLine w; wrap_line(e, r, caret, &w); e->nseg[caret] = (uint32_t)line_rows(e, caret, w.n); wl_free(&w); changed++; }
         }
         if (e->nblk) changed += blocks_rows(e, r, l0, l1, lh);
         for (i = l0; i <= l1 && i < e->wn; i++) {
             WrapLine w;
             if (e->nseg[i] || line_hidden(e, i)) continue;
             wrap_line(e, r, i, &w);
-            e->nseg[i] = (uint32_t)(w.n + line_pre(e, i));
+            e->nseg[i] = (uint32_t)line_rows(e, i, w.n);
             wl_free(&w);
             changed++;
         }
@@ -1362,8 +1384,8 @@ static void ensure_visible(ExEditor *e, ExRenderer *r) {
     line = ex_buffer_line_of_offset(buf(e), p.head);
     lh = line_height_px(e, r);
     if (wrap_active(e)) { WrapLine w; seg = seg_of(e, r, line, p.head, &w); wl_free(&w); }
-    pre = line_pre(e, line);
-    top = (float)(vrow_of_line(e, line) + pre + seg) * (float)lh;
+    pre = seg_row(e, line, seg);
+    top = (float)(vrow_of_line(e, line) + pre) * (float)lh;
     bottom = top + (float)lh;
     if (top < ts(e)) e->scroll_y = (vrow_of_line(e, line) == 0 && seg == 0) ? 0 : top + e->head;     /* the first line: back to the very top, where the header shows */                       /* the first row: back to the very top, where the header shows */
     else if (bottom > ts(e) + e->vh) e->scroll_y = bottom - e->vh + e->head;
@@ -1420,7 +1442,7 @@ static void move_vertical(ExEditor *e, ExRenderer *r, int lines, int shift) {
         long t;
         seg = seg_of(e, r, line, s.head, &w);
         x = (e->last_vertical && e->goal && e->goal[i] >= 0) ? e->goal[i] : x_of(e, r, line, s.head) - w.x[seg];
-        t = (long)(vrow_of_line(e, line) + line_pre(e, line) + seg) + lines;                 /* moves by rows on the screen: hidden lines are skipped, wrapped lines count each row */
+        t = (long)(vrow_of_line(e, line) + seg_row(e, line, seg)) + lines;                 /* moves by rows on the screen: hidden lines are skipped, wrapped lines count each row */
         wl_free(&w);
         if (e->goal) e->goal[i] = x;
         if (t < 0) { heads[i] = 0; if (e->goal) e->goal[i] = -1; continue; }
@@ -2202,7 +2224,7 @@ void ex_editor_caret_rect(ExEditor *e, ExRenderer *r, float *x, float *y, float 
     cx = e->vx + (float)pad_e(e, r) + x_of(e, r, line, p.head) - wl.x[seg];
     wl_free(&wl);
     if (x) *x = cx;
-    if (y) *y = e->vy + (float)(vrow_of_line(e, line) + line_pre(e, line) + seg) * (float)lh - ts(e);
+    if (y) *y = e->vy + (float)(vrow_of_line(e, line) + seg_row(e, line, seg)) * (float)lh - ts(e);
     if (w) *w = (float)ex_px(r, 1.5f);
     if (h) *h = (float)lh;
 }
