@@ -17,7 +17,7 @@
 static const struct { const char *name; int key; } named[] = {
     { "Enter", EX_HK_ENTER }, { "Tab", EX_HK_TAB }, { "Escape", EX_HK_ESCAPE }, { "Space", EX_HK_SPACE }, { "Backspace", EX_HK_BACKSPACE },
     { "Delete", EX_HK_DELETE }, { "Insert", EX_HK_INSERT }, { "Home", EX_HK_HOME }, { "End", EX_HK_END }, { "PageUp", EX_HK_PAGEUP },
-    { "PageDown", EX_HK_PAGEDOWN }, { "Left", EX_HK_LEFT }, { "Right", EX_HK_RIGHT }, { "Up", EX_HK_UP }, { "Down", EX_HK_DOWN },
+    { "PageDown", EX_HK_PAGEDOWN }, { "Left", EX_HK_LEFT }, { "Right", EX_HK_RIGHT }, { "Up", EX_HK_UP }, { "Down", EX_HK_DOWN }, { "Menu", EX_HK_MENU },
 };
 
 static int ieq(const char *a, size_t n, const char *b) { size_t i; if (strlen(b) != n) return 0; for (i = 0; i < n; i++) if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) return 0; return 1; }

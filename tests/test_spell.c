@@ -123,8 +123,8 @@ int main(void) {
     en = ex_spell_create_en_us();
     CHECK(en != NULL);
     if (en) {
-        static const char *good[] = { "the", "cats", "running", "unhappy", "Hello", "HELLO", "don't", "don\xE2\x80\x99t", "Tuesday", "quickly", "organization", "dictionary", "It's", NULL };
-        static const char *bad[] = { "teh", "recieve", "definately", "wierd", "adress", "occured", "accomodate", "foxx", "dictionry", NULL };
+        static const char *good[] = { "the", "cats", "running", "unhappy", "Hello", "HELLO", "don't", "don\xE2\x80\x99t", "Tuesday", "quickly", "organization", "dictionary", "It's", "callout", "Callouts", "backlinks", "wikilink", "frontmatter", NULL };
+        static const char *bad[] = { "teh", "recieve", "definately", "wierd", "adress", "occured", "accomodate", "foxx", "dictionry", "calout", "wikilnk", NULL };
         for (k = 0; good[k]; k++) if (!ok(en, good[k])) { fprintf(stderr, "should be correct: %s\n", good[k]); failures++; }
         for (k = 0; bad[k]; k++) if (ok(en, bad[k])) { fprintf(stderr, "should be flagged: %s\n", bad[k]); failures++; }
         CHECK(ex_spell_stem_count(en) > 40000);
@@ -135,6 +135,7 @@ int main(void) {
         n = sug(en, "occured", out); CHECK(has(out, n, "occurred"));
         n = sug(en, "accomodate", out); CHECK(has(out, n, "accommodate"));
         n = sug(en, "teh", out); CHECK(n >= 1 && strcmp(out[0], "the") == 0);
+        n = sug(en, "calout", out); CHECK(has(out, n, "callout"));                 /* the note-taking words are offered too */
         ex_spell_free(en);
     }
 

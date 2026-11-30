@@ -11,6 +11,8 @@
 #include "exhaust_panels.h"
 #include "exhaust_platform.h"
 #include "exhaust_query.h"
+#include "exhaust_spell.h"
+#include "exhaust_a11y.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -108,6 +110,26 @@ static int has_row(ExWidget *list, const char *text) {
     for (i = 0; i < ex_list_count(list); i++) if (strstr(ex_list_row(list, i)->text, text)) return 1;
     return 0;
 }
+
+/* ---- the context menu of text (W3) ---- */
+static struct { char suggest_for[64]; char added[64]; int adds, ignores; char copied[300]; char opened[300], heading[100]; int opens, edits; ExSpell *spell; char clip[300]; } M;
+static size_t m_suggest(void *u, const char *w, size_t n, char out[][64], size_t max) { (void)u; snprintf(M.suggest_for, sizeof M.suggest_for, "%.*s", (int)n, w); return ex_spell_suggest(M.spell, w, n, out, max); }
+static void m_spell(void *u, const char *w, size_t n, int remember) { (void)u; snprintf(M.added, sizeof M.added, "%.*s", (int)n, w); if (remember) M.adds++; else M.ignores++; }
+static void m_open(void *u, const char *t, const char *h, const char *b) { (void)u; (void)b; snprintf(M.opened, sizeof M.opened, "%s", t); snprintf(M.heading, sizeof M.heading, "%s", h); M.opens++; }
+static void m_copy(void *u, const char *t) { (void)u; snprintf(M.copied, sizeof M.copied, "%s", t); }
+static void m_edit(void *u) { (void)u; M.edits++; }
+static char *m_clip_get(void *u) { (void)u; char *c = malloc(strlen(M.clip) + 1); if (c) strcpy(c, M.clip); return c; }
+static void m_clip_set(void *u, const char *t) { (void)u; snprintf(M.clip, sizeof M.clip, "%s", t); }
+
+static char *doc_text(ExDoc *d) { size_t n = ex_buffer_size(ex_doc_buffer(d)); char *t = malloc(n + 1); if (t) { ex_buffer_read(ex_doc_buffer(d), 0, t, n); t[n] = 0; } return t; }
+/* The window position of a text offset. */
+static void at_offset(ExWidget *ed, ExRenderer *r, size_t off, float *x, float *y) {
+    float cx, cy, cw, ch;
+    ex_doc_set_caret(ex_editor_doc(ed->editor), off);
+    ex_editor_caret_rect(ed->editor, r, &cx, &cy, &cw, &ch);
+    *x = cx + 2.0f; *y = cy + ch / 2.0f;
+}
+static void menu_frame(ExWidget *root) { ex_ui_layout(g_ui, root, 700, 360); ex_ui_draw(g_ui, root, 0); }
 static void type(const char *s) { ex_ui_text_input(g_ui, s, strlen(s)); }
 static void key(ExKey k, int mods) { ex_ui_key(g_ui, k, mods); }
 static int menu_has(ExWidget *overlay, const char *label) { return overlay && find(overlay, EX_WIDGET_BUTTON, label) != NULL; }
@@ -548,6 +570,178 @@ int main(void) {
             CHECK(ex_panels_modal(F.p) && menu_has(ex_panels_overlay(F.p), "Rename..."));
             ex_panels_close_dialog(F.p);
         }
+    }
+    /* the context menu of text (W3): spelling, links, cut and paste, in an editor, a field and the reading view */
+    {
+        static const char *text = "The cat sat\nthe teh and wrold word\nSee [[Alpha#Details]] now\nlast\n";
+        ExRenderer *rr = ex_ui_renderer(g_ui);
+        ExWidget *eroot = ex_widget_box(g_ui, 1, "text root"), *ed = NULL, *ov;
+        ExDoc *doc = ex_doc_create(text, strlen(text));
+        ExEditorMenuHost mh;
+        ExClipboard cb;
+        float x, y;
+        char *now;
+        size_t teh = strstr(text, "teh") - text, wrold = strstr(text, "wrold") - text, link = strstr(text, "[[Alpha") - text, cat = strstr(text, "cat") - text;
+        eroot->width = ex_size_px(g_ui, 700); eroot->height = ex_size_px(g_ui, 360);
+        ed = ex_widget_editor(g_ui, doc, "Note text");
+        ed->width = ex_size_grow(); ed->height = ex_size_grow();
+        ex_widget_add(eroot, ed);
+        ex_editor_set_mode(ed->editor, EX_EDITOR_SOURCE);
+        M.spell = ex_spell_create_en_us();
+        ex_editor_set_spell(ed->editor, M.spell);
+        cb.get = m_clip_get; cb.set = m_clip_set; cb.user = NULL;
+        ex_editor_set_clipboard(ed->editor, &cb);
+        memset(&mh, 0, sizeof mh);
+        mh.suggest = m_suggest; mh.spell_word = m_spell; mh.open_link = m_open; mh.copy_text = m_copy; mh.edit_note = m_edit;
+        ex_panels_set_editor_menu_host(F.p, &mh);
+        ex_ui_set_focus(g_ui, ed);
+        menu_frame(eroot); menu_frame(eroot);
+
+        /* a right click on a misspelled word: its suggestions, then Add and Ignore, then the edit group; no Cut or Copy without a selection */
+        at_offset(ed, rr, teh + 1, &x, &y);
+        ex_doc_set_caret(doc, 0);
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        ov = ex_panels_overlay(F.p);
+        CHECK(ex_panels_modal(F.p) && !strcmp(M.suggest_for, "teh"));
+        CHECK(menu_has(ov, "the") && menu_has(ov, "Add to dictionary") && menu_has(ov, "Ignore") && menu_has(ov, "Paste") && menu_has(ov, "Paste as plain text") && menu_has(ov, "Select all"));
+        CHECK(!menu_has(ov, "Cut") && !menu_has(ov, "Copy") && !menu_has(ov, "Open link"));
+        CHECK(ex_ui_focus(g_ui) != NULL);
+        {   /* the menu is in the accessibility tree: a button with the entry's label for each entry */
+            ExA11yTree *t = ex_a11y_create();
+            ExA11yInfo in;
+            ExWidget *b = find(ov, EX_WIDGET_BUTTON, "Add to dictionary");
+            CHECK(t && ex_ui_a11y_sync(g_ui, ov, t) == 0 && b && ex_a11y_get(t, b->id, &in) == 0 && in.role == EX_A11Y_BUTTON && !strcmp(in.name, "Add to dictionary"));
+            ex_a11y_free(t);
+        }
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 0);               /* one menu at a time: a dialog is open */
+        CHECK(ex_doc_sel(doc, 0).head == teh + 1 && ex_doc_sel(doc, 0).anchor == teh + 1);   /* the click put the caret in the word */
+        pick(ov, "", "the");
+        now = doc_text(doc);
+        CHECK(now && strstr(now, "the the and wrold word") != NULL);               /* one suggestion replaced the word */
+        free(now);
+        CHECK(!ex_panels_modal(F.p) && ex_ui_focus(g_ui) == ed);
+        CHECK(ex_doc_undo(doc));
+        now = doc_text(doc);
+        CHECK(now && !strcmp(now, text));                                          /* as one undo step */
+        free(now);
+
+        /* Add to dictionary and Ignore tell the application; nothing else changes */
+        menu_frame(eroot);
+        at_offset(ed, rr, wrold + 2, &x, &y);
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        pick(ex_panels_overlay(F.p), "", "Add to dictionary");
+        CHECK(M.adds == 1 && !strcmp(M.added, "wrold"));
+        at_offset(ed, rr, wrold + 2, &x, &y);
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        pick(ex_panels_overlay(F.p), "", "Ignore");
+        CHECK(M.ignores == 1 && !strcmp(M.added, "wrold"));
+        now = doc_text(doc);
+        CHECK(now && !strcmp(now, text));
+        free(now);
+
+        /* a link: Open link and Copy link, nothing else of the link group elsewhere */
+        at_offset(ed, rr, link + 4, &x, &y);
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        ov = ex_panels_overlay(F.p);
+        CHECK(menu_has(ov, "Open link") && menu_has(ov, "Copy link") && !menu_has(ov, "Add to dictionary"));
+        pick(ov, "", "Copy link");
+        CHECK(!strcmp(M.copied, "Alpha#Details"));
+        at_offset(ed, rr, link + 4, &x, &y);
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        pick(ex_panels_overlay(F.p), "", "Open link");
+        CHECK(M.opens == 1 && !strcmp(M.opened, "Alpha#Details") && !strcmp(M.heading, "Details"));
+
+        /* a selection: a click inside keeps it and offers Cut and Copy; Cut and Paste go through the clipboard; a click outside makes a caret */
+        { ExSel sel; sel.anchor = cat; sel.head = cat + 3; ex_doc_set_selections(doc, &sel, 1); }
+        at_offset(ed, rr, cat + 1, &x, &y);
+        { ExSel sel; sel.anchor = cat; sel.head = cat + 3; ex_doc_set_selections(doc, &sel, 1); }
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        ov = ex_panels_overlay(F.p);
+        CHECK(menu_has(ov, "Cut") && menu_has(ov, "Copy") && ex_doc_sel(doc, 0).anchor == cat && ex_doc_sel(doc, 0).head == cat + 3);
+        pick(ov, "", "Cut");
+        now = doc_text(doc);
+        CHECK(!strcmp(M.clip, "cat") && now && strstr(now, "The  sat") != NULL);
+        free(now);
+        at_offset(ed, rr, cat, &x, &y);
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        pick(ex_panels_overlay(F.p), "", "Paste");
+        now = doc_text(doc);
+        CHECK(now && strstr(now, "The cat sat") != NULL);
+        free(now);
+        { ExSel sel; sel.anchor = cat; sel.head = cat + 3; ex_doc_set_selections(doc, &sel, 1); }
+        at_offset(ed, rr, wrold, &x, &y);
+        { ExSel sel; sel.anchor = cat; sel.head = cat + 3; ex_doc_set_selections(doc, &sel, 1); }
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        CHECK(ex_doc_sel_count(doc) == 1 && ex_doc_sel(doc, 0).anchor == ex_doc_sel(doc, 0).head);   /* outside the selection: it became a caret there */
+        pick(ex_panels_overlay(F.p), "", "Select all");
+        CHECK(ex_doc_sel(doc, 0).anchor == 0 && ex_doc_sel(doc, 0).head == ex_buffer_size(ex_doc_buffer(doc)));
+
+        /* from the keyboard: at the caret, nothing moves */
+        ex_doc_set_caret(doc, teh + 1);
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, 0, 0, 0) == 1);
+        ov = ex_panels_overlay(F.p);
+        CHECK(menu_has(ov, "Add to dictionary") && ex_doc_sel(doc, 0).head == teh + 1);
+        ex_panels_close_dialog(F.p);
+
+        /* a read-only editor: no suggestions, no Cut or Paste */
+        ex_editor_set_readonly(ed->editor, 1);
+        at_offset(ed, rr, teh + 1, &x, &y);
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        ov = ex_panels_overlay(F.p);
+        CHECK(!menu_has(ov, "the") && !menu_has(ov, "Paste") && !menu_has(ov, "Cut") && menu_has(ov, "Select all"));
+        ex_panels_close_dialog(F.p);
+        ex_editor_set_readonly(ed->editor, 0);
+
+        /* a plain field (or the title): the edit group only, no spelling or link entries */
+        ex_editor_set_mode(ed->editor, EX_EDITOR_PLAIN);
+        ex_editor_set_spell(ed->editor, NULL);
+        menu_frame(eroot); menu_frame(eroot);
+        at_offset(ed, rr, link + 4, &x, &y);
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        ov = ex_panels_overlay(F.p);
+        CHECK(menu_has(ov, "Paste") && menu_has(ov, "Select all") && !menu_has(ov, "Open link") && !menu_has(ov, "Add to dictionary"));
+        ex_panels_close_dialog(F.p);
+
+        /* the reading view: link entries on a link, and Edit this note */
+        {
+            static const char *page = "# Page\n\nSee [[Beta]] for more words.\n";
+            ExWidget *rv = ex_widget_reading(g_ui, page, strlen(page), "Reading");
+            char tgt[200];
+            float px, py, fx = -1, fy = -1;
+            rv->width = ex_size_grow(); rv->height = ex_size_grow();
+            ex_widget_add(eroot, rv);
+            ed->hidden = 1;
+            menu_frame(eroot); menu_frame(eroot);
+            for (py = rv->y; py < rv->y + rv->h && fx < 0; py += 3) for (px = rv->x; px < rv->x + rv->w; px += 3) if (ex_reading_internal_link_at(rv, px, py, tgt, sizeof tgt)) { fx = px; fy = py; break; }
+            CHECK(fx >= 0);
+            if (fx >= 0) {
+                CHECK(ex_panels_editor_menu(F.p, eroot, rv, fx, fy, 1) == 1);
+                ov = ex_panels_overlay(F.p);
+                CHECK(menu_has(ov, "Open link") && menu_has(ov, "Copy link") && menu_has(ov, "Edit this note"));
+                pick(ov, "", "Copy link");
+                CHECK(!strcmp(M.copied, "Beta"));
+            }
+            CHECK(ex_panels_editor_menu(F.p, eroot, rv, 0, 0, 0) == 1);
+            ov = ex_panels_overlay(F.p);
+            CHECK(!menu_has(ov, "Open link") && menu_has(ov, "Edit this note"));
+            pick(ov, "", "Edit this note");
+            CHECK(M.edits == 1);
+        }
+        /* the widget goes away while the menu is open: choosing an entry does nothing and does not crash */
+        ed->hidden = 0;
+        at_offset(ed, rr, teh + 1, &x, &y);
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        {
+            ExWidget *gone = ed;
+            ov = ex_panels_overlay(F.p);
+            ex_widget_remove(eroot, gone);
+            pick(ov, "", "Select all");
+            CHECK(!ex_panels_modal(F.p));
+            ex_widget_free(gone);
+        }
+        ex_widget_free(eroot);
+        ex_doc_free(doc);
+        ex_spell_free(M.spell);
     }
     /* drag and drop: a note onto a folder moves it (the same flow as Move to folder) */
     {

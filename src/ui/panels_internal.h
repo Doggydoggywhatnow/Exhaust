@@ -66,6 +66,7 @@ struct ExPanels {
     ExWidget *fp_add, *fp_edit, *fp_remove, *fp_type;
     /* the bookmarks view */
     ExWidget *bm_remove, *bm_rename;
+    ExEditorMenuHost emhost;       /* the context menu of text (W3) */
     /* dialogs */
     DialogKind dkind;
     ExWidget *overlay, *dialog_field, *dialog_list, *dialog_msg;

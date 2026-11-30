@@ -20,14 +20,14 @@ enum { EX_HK_CTRL = 1, EX_HK_SHIFT = 2, EX_HK_ALT = 4, EX_HK_META = 8 };
 /* Key codes: a printable key is its character in lower case ('a', '5', ','); the named keys are above 256. */
 enum {
     EX_HK_ENTER = 0x101, EX_HK_TAB, EX_HK_ESCAPE, EX_HK_SPACE, EX_HK_BACKSPACE, EX_HK_DELETE, EX_HK_INSERT, EX_HK_HOME, EX_HK_END,
-    EX_HK_PAGEUP, EX_HK_PAGEDOWN, EX_HK_LEFT, EX_HK_RIGHT, EX_HK_UP, EX_HK_DOWN,
+    EX_HK_PAGEUP, EX_HK_PAGEDOWN, EX_HK_LEFT, EX_HK_RIGHT, EX_HK_UP, EX_HK_DOWN, EX_HK_MENU,
     EX_HK_F1 = 0x120                                            /* F1 to F12 are EX_HK_F1 + 0 to 11 */
 };
 
 typedef struct ExChord { unsigned mods; int key; } ExChord;
 
 /* Parses a shortcut. `Mod` is Ctrl, or Meta (Cmd) when mac is set. Modifiers may come in any order, in any case; a key is a letter, a digit,
- * F1 to F12, one of Enter Tab Escape Space Backspace Delete Insert Home End PageUp PageDown Left Right Up Down, or one of , . / ; ' [ ] \ - = `
+ * F1 to F12, one of Enter Tab Escape Space Backspace Delete Insert Home End PageUp PageDown Left Right Up Down Menu, or one of , . / ; ' [ ] \ - = `
  * A shortcut with no key, or a modifier twice, or an unknown word is refused. Returns 0, or -1. */
 int ex_chord_parse(const char *text, int mac, ExChord *out);
 /* The canonical text of a chord: `Ctrl+Alt+Shift+Meta+` then the key (a letter in capitals, a name as above). Returns the length, 0 on a bad chord. */

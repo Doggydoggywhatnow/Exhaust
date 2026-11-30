@@ -2265,10 +2265,10 @@ const struct ExMd *ex_editor_tokens(ExEditor *e) {
     return e->md;
 }
 
-typedef struct LinkProbe { size_t off, start; int have; size_t ts, te, hs, he, bs, be; int ht, hh, hb; } LinkProbe;
+typedef struct LinkProbe { size_t off, start, end; int have; size_t ts, te, hs, he, bs, be; int ht, hh, hb; } LinkProbe;
 static int link_probe(const ExMdSpan *sp, void *user) {
     LinkProbe *lp = user;
-    if (!lp->have && (sp->kind == EX_MD_WIKILINK || sp->kind == EX_MD_EMBED || sp->kind == EX_MD_LINK || sp->kind == EX_MD_IMAGE) && lp->off >= sp->start && lp->off < sp->end) { lp->have = 1; lp->start = sp->start; }
+    if (!lp->have && (sp->kind == EX_MD_WIKILINK || sp->kind == EX_MD_EMBED || sp->kind == EX_MD_LINK || sp->kind == EX_MD_IMAGE) && lp->off >= sp->start && lp->off < sp->end) { lp->have = 1; lp->start = sp->start; lp->end = sp->end; }
     else if (lp->have && sp->parent_start == lp->start) {
         if ((sp->kind == EX_MD_LINK_TARGET || sp->kind == EX_MD_LINK_DEST) && !lp->ht) { lp->ht = 1; lp->ts = sp->start; lp->te = sp->end; }
         else if (sp->kind == EX_MD_LINK_HEADING) { lp->hh = 1; lp->hs = sp->start; lp->he = sp->end; }
@@ -2277,15 +2277,17 @@ static int link_probe(const ExMdSpan *sp, void *user) {
     return 0;
 }
 
-int ex_editor_link_at(ExEditor *e, ExRenderer *r, float x, float y, char *target, size_t tcap, char *heading, size_t hcap, char *block, size_t bcap) {
+/* The link at a text offset, as ex_editor_link_at gives it for a point. */
+static int link_at_off(ExEditor *e, size_t off, char *target, size_t tcap, char *heading, size_t hcap, char *block, size_t bcap) {
     LinkProbe lp;
     size_t len;
     memset(&lp, 0, sizeof lp);
-    if (!e->font || e->mode == EX_EDITOR_PLAIN || x < e->vx || y < e->vy || x >= e->vx + e->vw || y >= e->vy + e->vh) return 0;
+    if (!e->font || e->mode == EX_EDITOR_PLAIN) return 0;
     ensure_md(e);
-    lp.off = point_to_offset(e, r, x, y);
+    lp.off = off;
     len = ex_buffer_size(buf(e));
     ex_md_visit(e->md, lp.off > 0 ? lp.off - 1 : 0, lp.off + 1 < len ? lp.off + 1 : len, link_probe, &lp);
+    if (lp.have && lp.end > lp.start) ex_md_visit(e->md, lp.start, lp.end, link_probe, &lp);       /* the parts of the whole link, not only the one at the point: the heading of a link whose target was clicked */
     if (!lp.have || !lp.ht) return 0;
     {
         size_t n = lp.te - lp.ts, k;
@@ -2296,6 +2298,12 @@ int ex_editor_link_at(ExEditor *e, ExRenderer *r, float x, float y, char *target
         if (lp.hb) { n = lp.be - lp.bs; if (n >= bcap) n = bcap - 1; k = ex_buffer_read(buf(e), lp.bs, block, n); block[k] = 0; }
     }
     return target[0] != 0 && !strstr(target, "://");
+}
+
+int ex_editor_link_at(ExEditor *e, ExRenderer *r, float x, float y, char *target, size_t tcap, char *heading, size_t hcap, char *block, size_t bcap) {
+    if (!e->font || e->mode == EX_EDITOR_PLAIN || x < e->vx || y < e->vy || x >= e->vx + e->vw || y >= e->vy + e->vh) return 0;
+    ensure_md(e);
+    return link_at_off(e, point_to_offset(e, r, x, y), target, tcap, heading, hcap, block, bcap);
 }
 
 static size_t misspelled_in_line(ExEditor *e, size_t st, size_t en, size_t out_s[], size_t out_e[], size_t max);
@@ -2513,6 +2521,43 @@ int ex_editor_word_at_caret(ExEditor *e, size_t *start, size_t *end) {
     while (ex_words_next(tb, len, &pos, &ws, &we))
         if (st + ws <= p.head && p.head <= st + we) { *start = st + ws; *end = st + we; return 1; }
     return 0;
+}
+
+int ex_editor_context_at(ExEditor *e, ExRenderer *r, float x, float y, int pointer, ExEditorContext *c) {
+    size_t off, i, n;
+    if (!c) return 0;
+    memset(c, 0, sizeof *c);
+    if (!e || !e->font) return 0;
+    c->readonly = ex_editor_readonly(e);
+    n = ex_doc_sel_count(e->doc);
+    if (pointer) {
+        int inside = 0;
+        off = point_to_offset(e, r, x, y);
+        for (i = 0; i < n; i++) {
+            ExSel s = ex_doc_sel(e->doc, i);
+            size_t a = s.anchor < s.head ? s.anchor : s.head, b = s.anchor < s.head ? s.head : s.anchor;
+            if (a != b && off >= a && off <= b) inside = 1;
+        }
+        if (!inside) { ExSel s; s.anchor = s.head = off; ex_doc_seal(e->doc); ex_doc_set_selections(e->doc, &s, 1); sync_goal(e, 1); n = 1; }
+    } else {
+        off = ex_doc_sel(e->doc, ex_doc_primary(e->doc)).head;
+    }
+    for (i = 0; i < n; i++) { ExSel s = ex_doc_sel(e->doc, i); if (s.anchor != s.head) c->has_selection = 1; }
+    if (e->spell && e->mode != EX_EDITOR_PLAIN) {
+        size_t st, en, nx, ms[64], me[64], k, nm;
+        ensure_md(e);
+        line_range(e, ex_buffer_line_of_offset(buf(e), off), &st, &en, &nx);
+        nm = misspelled_in_line(e, st, en, ms, me, 64);
+        for (k = 0; k < nm; k++)
+            if (ms[k] <= off && off <= me[k] && me[k] - ms[k] < sizeof c->word) {
+                c->misspelled = 1; c->word_start = ms[k]; c->word_end = me[k];
+                ex_buffer_read(buf(e), ms[k], c->word, me[k] - ms[k]);
+                c->word[me[k] - ms[k]] = 0;
+                break;
+            }
+    }
+    c->has_link = link_at_off(e, off, c->target, sizeof c->target, c->heading, sizeof c->heading, c->block, sizeof c->block);
+    return 1;
 }
 
 /* The fold marker of a header line: a triangle in the gutter (pointing right when folded, down when open; open ones only

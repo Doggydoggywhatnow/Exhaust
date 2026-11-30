@@ -1,0 +1,135 @@
+/* The context menu of text (W3): spelling suggestions, links, and cut, copy, paste and select all, in a note editor, a plain text field, the
+ * title and the reading view. Spec: docs/formats.md, "The context menu (W3)". The menu is the application's popup (ex_panels_popup); what only
+ * the application can do (the dictionary, following a link, the clipboard) comes through ExEditorMenuHost. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "exhaust_spell.h"
+#include "panels_internal.h"
+
+enum { M_SUG0 = 1, M_SUG_N = 5, M_ADD = 10, M_IGNORE, M_OPEN = 20, M_COPY_LINK, M_CUT = 30, M_COPY, M_PASTE, M_PASTE_PLAIN, M_SELECT_ALL, M_EDIT_NOTE = 40 };
+
+/* The menu that is open (there is only ever one popup). The strings of the entries live here until the popup is closed. */
+static struct {
+    ExWidget *root, *w;
+    ExEditorContext c;
+    char sug[M_SUG_N][EX_SPELL_WORD_MAX], lab[M_SUG_N][EX_SPELL_WORD_MAX + 8];       /* the word to put in, and its label cut to the room of the menu */
+    size_t nsug;
+    char target[300], heading[160], block[120], full[600];                          /* the link under the menu: its parts, and as written (Note#Heading) */
+} g;
+
+void ex_panels_set_editor_menu_host(ExPanels *p, const ExEditorMenuHost *h) {
+    memset(&p->emhost, 0, sizeof p->emhost);
+    if (h) p->emhost = *h;
+}
+
+static int in_tree(const ExWidget *n, const ExWidget *w) {
+    for (; n; n = n->next) if (n == w || in_tree(n->first_child, w)) return 1;
+    return 0;
+}
+
+/* The link as it is written: "Note", "Note#Heading" or "Note#^block". */
+static void link_text(void) {
+    size_t n = (size_t)snprintf(g.full, sizeof g.full, "%s", g.target);
+    if (g.heading[0] && n < sizeof g.full) n += (size_t)snprintf(g.full + n, sizeof g.full - n, "#%s", g.heading);
+    if (g.block[0] && n < sizeof g.full) snprintf(g.full + n, sizeof g.full - n, "#%s%s", g.block[0] == '^' ? "" : "^", g.block);
+}
+
+static void menu_done(ExPanels *p, int id, void *arg) {
+    const ExEditorMenuHost *h = &p->emhost;
+    ExEditor *e;
+    ExRenderer *r = ex_ui_renderer(p->ui);
+    (void)arg;
+    if (!g.w || !in_tree(g.root, g.w)) return;                                    /* the window changed under the menu: nothing is done */
+    ex_ui_set_focus(p->ui, g.w);
+    if (id == M_EDIT_NOTE) { if (h->edit_note) h->edit_note(h->user); return; }
+    if (id == M_OPEN || id == M_COPY_LINK) {
+        if (id == M_OPEN) { if (h->open_link) h->open_link(h->user, g.full, g.heading, g.block); }       /* the target as written, "f.pdf#page=3" included */
+        else if (h->copy_text) h->copy_text(h->user, g.full);
+        return;
+    }
+    e = g.w->editor;
+    if (!e) return;
+    if (id >= M_SUG0 && id < M_SUG0 + M_SUG_N && (size_t)(id - M_SUG0) < g.nsug) {
+        const char *with = g.sug[id - M_SUG0];
+        size_t ws = g.c.word_start, we = g.c.word_end, len = strlen(with);
+        ExDoc *doc = ex_editor_doc(e);
+        char now[64];
+        ExChange c;
+        ExSel after;
+        if (ex_buffer_read(ex_doc_buffer(doc), ws, now, we - ws) != we - ws || memcmp(now, g.c.word, we - ws) != 0) return;   /* the text moved on: not the word the menu was about */
+        c.offset = ws; c.remove_len = we - ws; c.text = with; c.text_len = len;
+        after.anchor = after.head = ws + len;
+        ex_doc_apply(doc, &c, 1, 0, &after, 1);
+        return;
+    }
+    switch (id) {
+    case M_ADD: case M_IGNORE:
+        if (h->spell_word && g.c.misspelled) h->spell_word(h->user, g.c.word, strlen(g.c.word), id == M_ADD);
+        break;
+    case M_CUT: ex_editor_perform(e, r, EX_ACT_CUT, 0); break;
+    case M_COPY: ex_editor_perform(e, r, EX_ACT_COPY, 0); break;
+    case M_PASTE: ex_editor_perform(e, r, EX_ACT_PASTE, 0); break;
+    case M_PASTE_PLAIN: ex_editor_perform(e, r, EX_ACT_PASTE_PLAIN, 0); break;
+    case M_SELECT_ALL: ex_editor_perform(e, r, EX_ACT_SELECT_ALL, 0); break;
+    default: break;
+    }
+}
+
+int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, float y, int pointer) {
+    ExMenuItem items[16];
+    size_t n = 0, i;
+    ExRenderer *r;
+    const ExEditorMenuHost *h = &p->emhost;
+    if (!p || !w || !root || ex_panels_modal(p)) return 0;
+    r = ex_ui_renderer(p->ui);
+    memset(&g, 0, sizeof g);
+    g.root = root; g.w = w;
+#define ITEM(label, icon, id, sep) do { ExMenuItem it_ = {label, icon, id, 0, sep}; items[n++] = it_; } while (0)
+    if (w->type == EX_WIDGET_READING && w->reading) {
+        if (pointer && ex_reading_internal_link_at(w, x, y, g.target, sizeof g.target) && g.target[0]) {
+            snprintf(g.full, sizeof g.full, "%s", g.target);                       /* the reading view gives the link as written already */
+            ITEM("Open link", EX_ICON_LINKS, M_OPEN, 0); ITEM("Copy link", EX_ICON_COPY, M_COPY_LINK, 0);
+        }
+        if (h->edit_note) ITEM("Edit this note", EX_ICON_MODE, M_EDIT_NOTE, n > 0);
+        if (!n) return 0;
+        if (!pointer) { x = w->x + (float)ex_px(r, 24); y = w->y + (float)ex_px(r, 24); }
+    } else if (w->type == EX_WIDGET_EDITOR && w->editor) {
+        ExEditorContext *c = &g.c;
+        ex_ui_set_focus(p->ui, w);                                                   /* a right click gives the text the keyboard focus */
+        if (!ex_editor_context_at(w->editor, r, x, y, pointer, c)) return 0;
+        if (!pointer) { float cx, cy, cw, ch; ex_editor_caret_rect(w->editor, r, &cx, &cy, &cw, &ch); x = cx; y = cy + ch; }
+        if (c->misspelled) {
+            if (!c->readonly && h->suggest) {
+                g.nsug = h->suggest(h->user, c->word, strlen(c->word), g.sug, M_SUG_N);
+                if (g.nsug > M_SUG_N) g.nsug = M_SUG_N;
+                {
+                    ExFont *font = ex_font_builtin(ex_renderer_fonts(r), EX_FONT_UI_REGULAR);
+                    for (i = 0; i < g.nsug; i++) {
+                        if (font) ex_text_fit(r, font, (float)ex_px(r, 16), g.sug[i], strlen(g.sug[i]), (float)ex_px(r, 200), g.lab[i], sizeof g.lab[i]);
+                        else snprintf(g.lab[i], sizeof g.lab[i], "%s", g.sug[i]);
+                        ITEM(g.lab[i], EX_ICON_NONE, M_SUG0 + (int)i, 0);
+                    }
+                }
+            }
+            if (h->spell_word) { ITEM("Add to dictionary", EX_ICON_BOOK, M_ADD, n > 0); ITEM("Ignore", EX_ICON_NONE, M_IGNORE, 0); }
+        }
+        if (c->has_link) {
+            snprintf(g.target, sizeof g.target, "%s", c->target); snprintf(g.heading, sizeof g.heading, "%s", c->heading); snprintf(g.block, sizeof g.block, "%s", c->block);
+            link_text();
+            if (h->open_link) ITEM("Open link", EX_ICON_LINKS, M_OPEN, n > 0);
+            if (h->copy_text) ITEM("Copy link", EX_ICON_COPY, M_COPY_LINK, !h->open_link && n > 0);
+        }
+        {
+            size_t first = n;
+            if (c->has_selection && !c->readonly) ITEM("Cut", EX_ICON_NONE, M_CUT, n > 0 && n == first);
+            if (c->has_selection) ITEM("Copy", EX_ICON_COPY, M_COPY, n > 0 && n == first);
+            if (!c->readonly) { ITEM("Paste", EX_ICON_CLIPBOARD, M_PASTE, n > 0 && n == first); ITEM("Paste as plain text", EX_ICON_CLIPBOARD, M_PASTE_PLAIN, 0); }
+            ITEM("Select all", EX_ICON_NONE, M_SELECT_ALL, n > 0 && n == first);
+        }
+    } else return 0;
+#undef ITEM
+    ex_panels_popup(p, x, y, items, n, menu_done, NULL);
+    return 1;
+}

@@ -330,7 +330,7 @@ static void script_step(App *a) {
         script_push(a, &e);
     } else if (!strncmp(line, "key ", 4)) {
         /* key NAME, or key MODS+NAME with the mods ctrl, shift, alt, gui and mod (Ctrl, or Cmd on a Mac) joined by +: ctrl+alt+j, mod+comma, shift+tab. A name is enter, escape, up, down,
-         * left, right, tab, space, comma, period, or one letter or digit. */
+         * left, right, tab, space, comma, period, f10, menu, or one letter or digit. */
         const char *spec = line + 4, *name = spec, *plus;
         SDL_Keymod mod = 0;
         SDL_Keycode k = SDLK_UNKNOWN;
@@ -351,7 +351,7 @@ static void script_step(App *a) {
         }
         k = !strcmp(name, "enter") ? SDLK_RETURN : !strcmp(name, "escape") ? SDLK_ESCAPE : !strcmp(name, "down") ? SDLK_DOWN : !strcmp(name, "up") ? SDLK_UP :
             !strcmp(name, "left") ? SDLK_LEFT : !strcmp(name, "right") ? SDLK_RIGHT : !strcmp(name, "tab") ? SDLK_TAB : !strcmp(name, "space") ? SDLK_SPACE :
-            !strcmp(name, "comma") ? SDLK_COMMA : !strcmp(name, "period") ? SDLK_PERIOD : (strlen(name) == 1 ? (SDL_Keycode)name[0] : SDLK_UNKNOWN);
+            !strcmp(name, "comma") ? SDLK_COMMA : !strcmp(name, "period") ? SDLK_PERIOD : !strcmp(name, "f10") ? SDLK_F10 : !strcmp(name, "menu") ? SDLK_APPLICATION : (strlen(name) == 1 ? (SDL_Keycode)name[0] : SDLK_UNKNOWN);
         e.type = SDL_EVENT_KEY_DOWN; e.key.key = k; e.key.mod = mod; e.key.down = true;
         SDL_SetModState(mod);                                                          /* the editor reads the modifiers from the keyboard state, not from the event: a scripted Ctrl+V needs both */
         g_script.until = SDL_GetTicks() + 60;                                          /* the state stays until the next step, which clears it */
@@ -2570,6 +2570,41 @@ static void cmd_spell_replace(void *u) {
     }
 }
 
+/* ---- the context menu of text (W3): what the menu asks of the application ---- */
+
+static size_t menu_suggest(void *u, const char *word, size_t len, char out[][EX_SPELL_WORD_MAX], size_t max) {
+    App *a = u;
+    return a->spell ? ex_spell_suggest(a->spell, word, len, out, max) : 0;
+}
+
+/* remember 1: into the vault's own list (as the command does); 0: accepted until the program ends, nothing written. */
+static void menu_spell_word(void *u, const char *word, size_t len, int remember) {
+    App *a = u;
+    char w[EX_SPELL_WORD_MAX], msg[160];
+    if (!a->spell || len == 0 || len >= sizeof w) return;
+    memcpy(w, word, len); w[len] = 0;
+    if (ex_spell_add_word(a->spell, w, len) != 0) return;
+    if (remember) remember_custom_word(a, w, len);
+    spell_changed_everywhere(a);
+    snprintf(msg, sizeof msg, remember ? "Added \"%s\" to your dictionary (.exhaust/dictionaries/custom.txt)." : "Ignoring \"%s\" until Exhaust is closed.", w);
+    set_status(a, msg);
+}
+
+static void menu_open_link(void *u, const char *target, const char *heading, const char *block) { (void)heading; (void)block; if (target && target[0]) follow_note_link(u, target, 0); }
+static void menu_copy_text(void *u, const char *text) { (void)u; SDL_SetClipboardText(text); }
+static void menu_edit_note(void *u) { App *a = u; ex_commands_run(a->commands, "app.toggle-reading-view"); }
+
+/* The command *Show context menu* (Menu, Shift+F10): the menu of the text that has the keyboard focus, at its caret. */
+static int has_text_focus(void *u) {
+    App *a = u;
+    ExWidget *f = a->ui ? ex_ui_focus(a->ui) : NULL;
+    return f && !(a->panels && ex_panels_modal(a->panels)) && ((f->type == EX_WIDGET_EDITOR && f->editor) || (f->type == EX_WIDGET_READING && f->reading));
+}
+static void cmd_show_context_menu(void *u) {
+    App *a = u;
+    if (a->panels && has_text_focus(a)) ex_panels_editor_menu(a->panels, a->root, ex_ui_focus(a->ui), 0, 0, 0);
+}
+
 /* The word count of the note being edited (or of the selection), at most about three times a second and only when something changed. */
 static void update_wordcount(App *a) {
     ExEditor *e = a->editor ? a->editor->editor : NULL;
@@ -3099,6 +3134,7 @@ static void register_features_and_commands(App *a) {
     a->slash = ex_slash_create(a->commands);
     ex_commands_bind(a->commands, "app.toggle-spellcheck", cmd_toggle_spellcheck, NULL, a);
     ex_commands_bind(a->commands, "editor.spelling-add-word-to-dictionary", cmd_spell_add, has_editor, a);
+    ex_commands_bind(a->commands, "app.show-context-menu", cmd_show_context_menu, has_text_focus, a);
     ex_commands_bind(a->commands, "editor.spelling-replace-with-suggestion", cmd_spell_replace, has_editor, a);
     ex_commands_bind(a->commands, "app.toggle-reading-view", cmd_toggle_reading, has_note_tab, a);
     ex_commands_bind(a->commands, "workspace.move-to-right-sidebar", cmd_move_to_sidebar, has_tab, a);
@@ -3156,6 +3192,7 @@ static int chord_from_sdl(const SDL_KeyboardEvent *k, ExChord *c) {
     case SDLK_RIGHT: code = EX_HK_RIGHT; break;
     case SDLK_UP: code = EX_HK_UP; break;
     case SDLK_DOWN: code = EX_HK_DOWN; break;
+    case SDLK_APPLICATION: code = EX_HK_MENU; break;                          /* the Menu key (W3) */
     case SDLK_COMMA: case SDLK_PERIOD: case SDLK_SLASH: case SDLK_SEMICOLON: case SDLK_APOSTROPHE: case SDLK_LEFTBRACKET: case SDLK_RIGHTBRACKET:
     case SDLK_BACKSLASH: case SDLK_MINUS: case SDLK_EQUALS: case SDLK_GRAVE: code = (int)key; break;
     case SDLK_PLUS: code = '+'; break;
@@ -4358,6 +4395,12 @@ int main(int argc, char **argv) {
         app.panels = ex_panels_create(&pi);
         if (app.panels) {
             ex_panels_register(app.panels);
+            {
+                ExEditorMenuHost mh;
+                memset(&mh, 0, sizeof mh);
+                mh.user = &app; mh.suggest = menu_suggest; mh.spell_word = menu_spell_word; mh.open_link = menu_open_link; mh.copy_text = menu_copy_text; mh.edit_note = menu_edit_note;
+                ex_panels_set_editor_menu_host(app.panels, &mh);
+            }
             ex_graphopts_load(&app.gopts, graph_get_key, &app);                  /* the graph's settings from the session */
             ex_panels_graph_options(app.panels, &app.gopts);
             left_content = ex_panels_left(app.panels);
@@ -4538,8 +4581,15 @@ int main(int argc, char **argv) {
                         ExWidget *gw = ex_ui_widget_at(app.root, x, y), *cv = gw;
                         while (gw && gw->type != EX_WIDGET_GRAPH) gw = gw->parent;
                         while (cv && cv->type != EX_WIDGET_CANVAS && cv->type != EX_WIDGET_BASE) cv = cv->parent;
+                        ExWidget *tw_ = ex_ui_widget_at(app.root, x, y);
+                        while (tw_ && !((tw_->type == EX_WIDGET_EDITOR && tw_->editor) || (tw_->type == EX_WIDGET_READING && tw_->reading))) tw_ = tw_->parent;   /* text: an editor, the title or the reading view (W3) */
                         ex_panels_pointer(app.panels, app.root, -1, -1, 0);
-                        if (gw) ex_graphview_context(gw, x, y); else if (cv && cv->type == EX_WIDGET_BASE) ex_baseview_context(cv, x, y); else if (cv) ex_canvasview_context(cv, x, y); else ex_panels_context_menu(app.panels, app.root, x, y);
+                        if (gw) ex_graphview_context(gw, x, y); else if (cv && cv->type == EX_WIDGET_BASE) ex_baseview_context(cv, x, y); else if (cv) ex_canvasview_context(cv, x, y);
+                        else if (tw_ && !tw) {                                                                                   /* not in a pop-out window: its popups are not built (ISSUES 52) */
+                            ExId pane_ = ex_panes_group_at(app.panes, x, y);
+                            if (pane_ && ex_ws_active_group(app.ws) != pane_) ex_ws_set_active_group(app.ws, pane_);              /* a right click makes the pane the active one, as a left click does */
+                            ex_panels_editor_menu(app.panels, app.root, tw_, x, y, 1);
+                        } else ex_panels_context_menu(app.panels, app.root, x, y);
                     }
                 } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                     Uint64 now = SDL_GetTicks();

@@ -143,6 +143,17 @@ void ex_editor_spell_changed(ExEditor *e);
 /* The word around the primary caret (letters and inner apostrophes and hyphens), as a byte range; 0 if the caret is not in one. */
 int ex_editor_word_at_caret(ExEditor *e, size_t *start, size_t *end);
 
+/* What the context menu (W3) needs to know about a point of the text. pointer = 1: (x, y) is a window position (a right click); the
+ * selection is kept if the point is inside it, else it becomes a caret there (so the menu is about the place that was clicked). pointer = 0:
+ * the primary caret is the place and nothing moves. Fills in the selection, read-only, the misspelled word there (spell check on, the places the wavy
+ * line shows) and the link there (as ex_editor_link_at; none in a plain field). Returns 1 when e can be asked. */
+typedef struct ExEditorContext {
+    int has_selection, readonly;
+    int misspelled; size_t word_start, word_end; char word[64];
+    int has_link; char target[300], heading[160], block[120];
+} ExEditorContext;
+int ex_editor_context_at(ExEditor *e, ExRenderer *r, float x, float y, int pointer, ExEditorContext *c);
+
 /* Find matches: the editor draws every match of `find` (not owned; NULL clears) in the highlight color. */
 struct ExFind;
 void ex_editor_set_find(ExEditor *e, struct ExFind *find);

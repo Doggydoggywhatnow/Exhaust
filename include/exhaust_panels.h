@@ -143,6 +143,22 @@ void ex_panels_file_menu(ExPanels *p, const char *path);           /* the menu o
 void ex_panels_file_menu_at(ExPanels *p, const char *path, float x, float y);
 void ex_panels_unresolved_menu_at(ExPanels *p, const char *name, float x, float y);   /* a graph node nothing answers to yet: Create note */   /* ... at a window position, next to the pointer */
 int ex_panels_context_menu(ExPanels *p, ExWidget *root, float x, float y);   /* right click on a row of the file explorer */          /* asks for the new name, then for the links */
+
+/* The context menu of text (W3; docs/formats.md, *The context menu (W3)*): in a note editor, a plain text field or the title, and in the
+ * reading view. The application supplies what only it can do. Every function may be NULL (its entries are then left out). */
+typedef struct ExEditorMenuHost {
+    void *user;
+    size_t (*suggest)(void *user, const char *word, size_t len, char out[][64], size_t max);     /* spelling suggestions, best first */
+    void (*spell_word)(void *user, const char *word, size_t len, int remember);                  /* remember 1: add to the vault's dictionary; 0: accept until the program ends */
+    void (*open_link)(void *user, const char *target, const char *heading, const char *block);   /* follow a link to a note or file; never creates a note. target is the link as written ("Note#Heading", "f.pdf#page=3"); heading and block are its parts */
+    void (*copy_text)(void *user, const char *text);                                             /* put text on the clipboard */
+    void (*edit_note)(void *user);                                                               /* the reading view: switch the note to editing */
+} ExEditorMenuHost;
+void ex_panels_set_editor_menu_host(ExPanels *p, const ExEditorMenuHost *h);
+/* Opens the menu of widget w (an editor or a reading view). pointer = 1: at window position (x, y), a right click; pointer = 0: at the caret
+ * of an editor (at the top left of a reading view) and x and y are ignored. root is the window's root (the widget is checked against it
+ * again when an entry is chosen). Returns 1 if a menu opened, 0 if not (a dialog is open, or w is neither). */
+int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, float y, int pointer);
 /* Reading mode: asks for the note's text with every `query` block replaced by its results; the answer comes through host.query_results. */
 void ex_panels_expand_queries(ExPanels *p, const char *path, const char *text, size_t len);
 /* Asks the service thread for the start of a note (6a): `path`, `path#Heading` or `path#^block`; the answer goes to host.file_text. */

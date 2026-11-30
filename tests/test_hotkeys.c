@@ -28,6 +28,8 @@ static void chords(void) {
     CHECK(ex_chord_parse("Ctrl++", 0, &c) == 0 && c.key == '+');
     CHECK(ex_chord_parse("Ctrl+Alt+Left", 0, &c) == 0 && c.key == EX_HK_LEFT && ex_chord_format(&c, t, sizeof t) && !strcmp(t, "Ctrl+Alt+Left"));
     CHECK(ex_chord_parse("F5", 0, &c) == 0 && c.mods == 0 && c.key == EX_HK_F1 + 4 && ex_chord_format(&c, t, sizeof t) && !strcmp(t, "F5"));
+    CHECK(ex_chord_parse("Shift+F10", 0, &c) == 0 && c.mods == EX_HK_SHIFT && c.key == EX_HK_F1 + 9 && ex_chord_format(&c, t, sizeof t) && !strcmp(t, "Shift+F10"));      /* W3: the keys of the context menu */
+    CHECK(ex_chord_parse("menu", 0, &c) == 0 && c.mods == 0 && c.key == EX_HK_MENU && ex_chord_format(&c, t, sizeof t) && !strcmp(t, "Menu"));
     CHECK(ex_chord_parse("ctrl+pagedown", 0, &c) == 0 && c.key == EX_HK_PAGEDOWN && ex_chord_format(&c, t, sizeof t) && !strcmp(t, "Ctrl+PageDown"));
     CHECK(ex_chord_parse("Alt+Enter", 0, &c) == 0 && c.key == EX_HK_ENTER);
     CHECK(ex_chord_parse("9", 0, &c) == 0 && c.mods == 0 && c.key == '9');

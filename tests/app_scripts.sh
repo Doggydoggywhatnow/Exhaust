@@ -691,6 +691,42 @@ quit" Home.md
 if [ "$(grep -c 'Hello\.' "$work/paste_text/Home.md")" = "2" ] && ! ls "$work/paste_text" | grep -q Pasted; then echo "ok: text still pastes as text"; else echo "FAILED: pasting text changed: $(cat "$work/paste_text/Home.md")"; fail=1; fi
 reset_state
 
+# the context menu of text (W3): a right click on a misspelled word opens a menu; its first suggestion, chosen with the mouse, replaces the word in the note
+run context_menu "wait 1000
+move 500 300
+down 500 300
+up 500 300
+wait 200
+key ctrl+end
+text  teh words
+wait 400
+rdown 355 237
+wait 400
+shot $work/context_menu.ppm
+down 415 256
+up 415 256
+wait 2500
+quit" Home.md
+if grep -q ' the words' "$work/context_menu/Home.md" && ! grep -q 'teh' "$work/context_menu/Home.md"; then echo "ok: a right click on a misspelled word offers suggestions, and the first one replaced the word in the note"; else echo "FAILED: the context menu's suggestion did not change the note: $(cat "$work/context_menu/Home.md")"; fail=1; fi
+reset_state
+
+# the same from the keyboard (W3): Shift+F10 opens the menu at the caret, and Enter chooses its first entry (the first suggestion)
+run context_menu_key "wait 1000
+move 500 300
+down 500 300
+up 500 300
+wait 200
+key ctrl+end
+text  teh
+wait 400
+key shift+f10
+wait 400
+key enter
+wait 2500
+quit" Home.md
+if grep -q ' the$' "$work/context_menu_key/Home.md" && ! grep -q 'teh' "$work/context_menu_key/Home.md"; then echo "ok: Shift+F10 opened the context menu at the caret and Enter replaced the misspelled word"; else echo "FAILED: the keyboard route of the context menu did not change the note: $(cat "$work/context_menu_key/Home.md")"; fail=1; fi
+reset_state
+
 # tabs by number and by Ctrl+Tab (W2): a session with three tabs is written into the state the first run made, the program is started on it and a key pressed
 run tabs_seed 'wait 800
 quit' Home.md
