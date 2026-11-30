@@ -72,6 +72,8 @@ static void wait_settled_model(ExGraphModel *m, int ms) {
     ex_graphmodel_update(m);
 }
 
+static void ph_new_tab(ExPanes *p, ExId group, void *u) { (void)p; (void)group; (void)u; }
+static void ph_tab_list(ExPanes *p, ExId group, float x, float y, void *u) { (void)p; (void)group; (void)x; (void)y; (void)u; }
 static void ask_nothing_text(const char *t, void *a) { (void)t; (void)a; }
 static void ask_nothing_choice(size_t i, void *a) { (void)i; (void)a; }
 static void ask_nothing_confirm(int b, void *a) { (void)b; (void)a; }
@@ -97,7 +99,7 @@ static void walk(const ExWidget *w, const ExWidget *root, const char *where) {
                 (w->x + w->w > w->parent->x + w->parent->w + 1.0f || w->x < w->parent->x - 1.0f))
                 problem(where, w, "is a button cut off by its parent");
         }
-        if (!w->scrollable) walk(w->first_child, root, where);       /* what a scroll box holds may be out of view on purpose (7a) */
+        if (!w->scrollable && !w->hscroll) walk(w->first_child, root, where);       /* what a scroll box holds may be out of view on purpose (7a; the tab strip's tabs, W2) */
     }
 }
 
@@ -408,15 +410,18 @@ int main(void) {
             ExPanesHooks ph;
             ExPanes *panes;
             ExWidget *win = ex_widget_box(g_ui, 0, "window"), *hdr;
-            ExId ga = ex_ws_active_group(ws), gb;
+            ExId ga = ex_ws_active_group(ws), gb, first_tab;
             char longrel[400];
             int pass;
             memset(&ph, 0, sizeof ph);
+            ph.new_tab = ph_new_tab; ph.tab_list = ph_tab_list;                              /* the + and the chevron are in the strip */
             panes = ex_panes_create(g_ui, ws, &ph, NULL);
             win->width = ex_size_grow(); win->height = ex_size_grow();
             ex_widget_add(win, ex_panes_root(panes));
             snprintf(longrel, sizeof longrel, "Folder/%s.md", w200);
-            ex_ws_new_tab(ws, ga, longrel, "note");
+            first_tab = ex_ws_new_tab(ws, ga, longrel, "note");
+            for (pass = 0; pass < 30; pass++) { char rel[500]; snprintf(rel, sizeof rel, "Folder/%.60s %d.md", w200, pass); ex_ws_new_tab(ws, ga, rel, "note"); }   /* W2: thirty tabs with long titles: the strip scrolls */
+            ex_ws_activate(ws, first_tab);                                                  /* the title checked below is the first tab's */
             gb = ex_ws_split(ws, ga, EX_SPLIT_HORIZONTAL, 1, 0);
             ex_ws_new_tab(ws, gb, "", "graph");
             ex_ws_history_visit(ws, ga, longrel, "note");
@@ -430,7 +435,8 @@ int main(void) {
                 sb->width = ex_size_px(g_ui, 200); sb->height = ex_size_grow();
                 ex_widget_add(sb, ex_panes_side_root(panes));
                 ex_widget_add(win, sb);
-                ex_ws_new_tab(ws, sg2, longrel, "note");                                   /* one tab: a strip that is narrower than its tabs is clipped, as in a narrow main pane */
+                ex_ws_new_tab(ws, sg2, longrel, "note");
+                for (pass = 0; pass < 12; pass++) { char rel[500]; snprintf(rel, sizeof rel, "Folder/%.60s %d.md", w200, pass); ex_ws_new_tab(ws, sg2, rel, "note"); }     /* W2: many tabs in a strip of 200 px */
                 for (pass = 0; pass < 3; pass++) { ex_panes_update(panes); check_layout(r, win, "sidebar tabs, a long title"); }
                 CHECK(ex_panes_header(panes, sg2) != NULL && ex_panes_header(panes, sg2)->w > 0);
                 ex_ui_release(g_ui, win);

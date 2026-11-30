@@ -595,6 +595,7 @@ static void build(ExUi *ui, ExWidget *w) {
     }
     if (w->clip) { d.clip.horizontal = true; d.clip.vertical = true; }
     if (w->scrollable) { d.clip.horizontal = false; d.clip.childOffset.y = -w->scroll_y; }   /* a scroll box (7a): clipped up and down only (children of a box clipped on an axis grow to their content on it), and its children are laid out moved up by the scroll */
+    if (w->hscroll) { d.clip.horizontal = true; d.clip.vertical = false; d.clip.childOffset.x = -w->scroll_x; }   /* a box that scrolls sideways (W2): clipped left and right only, its children laid out moved left by the scroll */
     d.layout.childAlignment.x = w->align_x == 1 ? CLAY_ALIGN_X_CENTER : w->align_x == 2 ? CLAY_ALIGN_X_RIGHT : CLAY_ALIGN_X_LEFT;
     d.layout.childAlignment.y = w->align_y == 1 ? CLAY_ALIGN_Y_CENTER : w->align_y == 2 ? CLAY_ALIGN_Y_BOTTOM : CLAY_ALIGN_Y_TOP;
     d.userData = w;
@@ -868,6 +869,32 @@ void ex_ui_scroll_into_view(ExUi *ui, ExWidget *w) {
     if (!box || w->h <= 0) return;
     if (w->y < box->y) ex_ui_scroll(ui, box, w->y - box->y - 8.0f);
     else if (w->y + w->h > box->y + box->h) ex_ui_scroll(ui, box, w->y + w->h - (box->y + box->h) + 8.0f);
+}
+
+float ex_ui_hscroll_max(const ExWidget *box) {
+    float content, m;
+    if (!box || !box->first_child) return 0.0f;
+    content = box->last_child->x + box->last_child->w - box->first_child->x;      /* both ends are moved by the same scroll, so the difference is the content's width */
+    m = content - box->w;
+    return m > 0 ? m : 0;
+}
+
+int ex_ui_hscroll(ExUi *ui, ExWidget *box, float dx) {
+    float m, old;
+    (void)ui;
+    if (!box || !box->hscroll) return 0;
+    old = box->scroll_x;
+    m = ex_ui_hscroll_max(box);
+    box->scroll_x += dx;
+    if (box->scroll_x > m) box->scroll_x = m;
+    if (box->scroll_x < 0) box->scroll_x = 0;
+    return box->scroll_x != old;
+}
+
+ExWidget *ex_ui_hscroll_at(ExWidget *root, float x, float y) {
+    ExWidget *w = ex_ui_widget_at(root, x, y);
+    while (w && !w->hscroll) w = w->parent;
+    return w;
 }
 
 ExWidget *ex_ui_scrollable_at(ExWidget *root, float x, float y) {

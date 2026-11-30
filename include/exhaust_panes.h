@@ -40,6 +40,8 @@ typedef struct ExPanesHooks {
     void (*navigate)(ExPanes *p, ExId group, int dir, void *user);
     void (*toggle_reading)(ExPanes *p, ExId group, void *user);
     void (*pane_menu)(ExPanes *p, ExId group, float x, float y, void *user);
+    /* The chevron of a tab strip (W2): the list of every tab of the group, at a window position below the chevron. May be NULL (no chevron). */
+    void (*tab_list)(ExPanes *p, ExId group, float x, float y, void *user);
 } ExPanesHooks;
 
 ExPanes *ex_panes_create(ExUi *ui, ExWorkspace *ws, const ExPanesHooks *hooks, void *user);

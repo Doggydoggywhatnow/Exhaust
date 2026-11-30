@@ -5,7 +5,31 @@
 
 #include "exhaust_panes.h"
 
-typedef struct GroupWidgets { ExId group; ExWidget *box, *strip, *content; ExWidget *hdr, *back, *fwd, *title, *read, *more; } GroupWidgets;
+typedef struct GroupWidgets {
+    ExId group; ExWidget *box, *strip, *content; ExWidget *hdr, *back, *fwd, *title, *read, *more;
+    ExWidget *tabs, *plus, *chev;        /* the box the tab buttons scroll in (W2), the + button and the list chevron at the right end of the strip */
+    unsigned long long fit_sig;          /* what the tab widths were last worked out from (0: never); the widgets are made again with every change of the layout, so it starts at 0 */
+    int pending;                         /* some tab's text was left for a later frame (the work of one frame is limited) */
+} GroupWidgets;
+/* What shaping a tab's title cost, kept for as long as the tab lives and its title and the text size stay the same: the width the title likes and the title cut to the two widths it was cut to last. Fitting a long title shapes it about seven times, so without this a tab switch (every widget is made again) cost 40 ms with 300 tabs. */
+typedef struct TabFit {
+    ExId tab;
+    unsigned long long key;              /* the title and the text size this entry is for */
+    float nat, nat_cap;                  /* the width the tab likes (the title cut at nat_cap, plus its padding), 0 unknown */
+    char *captext;                       /* the title cut to nat_cap, less the padding */
+    float avail;                         /* the width text was cut to, 0 none */
+    char *text;
+} TabFit;
+/* What a pane's tab strip keeps across the rebuilds of its widgets (W2): where it is scrolled and which tab is to be brought into view. */
+typedef struct StripMem {
+    ExId group;
+    float scroll_x;                      /* the tab box's scroll, in pixels */
+    float last_w;                        /* its width at the last layout: the widths of the tabs can be worked out when the widgets are new and have none */
+    ExId seen_active, seen_focus;        /* the active tab and the tab with the keyboard focus the last time; a change brings that tab into view */
+    size_t seen_n;
+    ExId reveal;                         /* a tab to bring into view once the layout has put it somewhere (0: none) */
+} StripMem;
+#define EX_STRIP_MEM 16
 typedef struct Cached { ExId tab; ExWidget *w; unsigned long epoch; } Cached;     /* epoch: the workspace's, when the content was made */
 
 typedef struct Drag {
@@ -33,6 +57,8 @@ struct ExPanes {
     int header_visible;          /* the pane header strip is shown (5d) */
     int building_side;           /* the group being built is the right sidebar's (5e): its tabs are narrower */
     ExId shown_active;           /* the active group the highlighting was last set for */
+    TabFit *fits; size_t nfits, capfits; TabFit scratch;          /* by tab id, in order; scratch stands in when memory is short */
+    StripMem strips[EX_STRIP_MEM]; size_t nstrips, next_strip;     /* the strips of the groups seen (W2); the oldest is replaced when more than 16 groups come and go */
     Drag drag;
     Divider div;
 };
@@ -166,7 +192,7 @@ static int tab_mouse(ExWidget *w, ExMouse kind, float x, float y, ExWidget *unde
         if (in_chain(gw->strip, under)) {                         /* on a tab strip: before the first tab whose middle is to the right */
             size_t idx = 0;
             ExWidget *c;
-            for (c = gw->strip->first_child; c; c = c->next) {
+            for (c = (gw->tabs ? gw->tabs : gw->strip)->first_child; c; c = c->next) {        /* every tab, also the ones scrolled out of sight (their places are where the layout put them) */
                 if (c->tag == 0 || c->type != EX_WIDGET_BUTTON || c->on_mouse != tab_mouse) continue;
                 if (c->x + c->w / 2 < x) idx++;
             }
@@ -259,6 +285,11 @@ const char *ex_panes_header_title(ExPanes *p, ExId group) { size_t i; for (i = 0
 static void new_click(ExWidget *w, void *user) {
     ExPanes *p = user;
     if (p->hooks.new_tab) p->hooks.new_tab(p, w->tag, p->user);
+}
+
+static void chev_click(ExWidget *w, void *user) {
+    ExPanes *p = user;
+    if (p->hooks.tab_list) p->hooks.tab_list(p, w->tag, w->x, w->y + w->h, p->user);
 }
 
 /* A press anywhere in a pane gives it the focus; the press itself is handled as usual. */
@@ -360,18 +391,259 @@ static void add_group(ExPanes *p, GroupWidgets gw) {
 
 static void set_name(ExWidget *w, const char *name) { free(w->name); w->name = dup_str(name); }
 
+/* What a tab's button says: its title, with a bullet in front of a pinned tab's until icons are drawn. */
+static void tab_label(const ExTab *t, char *label, size_t cap) {
+    char title[256];
+    ex_panes_tab_title(t, title, sizeof title);
+    snprintf(label, cap, "%s%s", t->pinned ? "\xE2\x80\xA2 " : "", title);
+}
+
+/* ---- the widths of the tabs and their scroll (W2, ISSUES 43) ---- */
+
+static StripMem *strip_mem(ExPanes *p, ExId group) {
+    size_t i;
+    StripMem *m;
+    for (i = 0; i < p->nstrips; i++) if (p->strips[i].group == group) return &p->strips[i];
+    if (p->nstrips < EX_STRIP_MEM) m = &p->strips[p->nstrips++];
+    else { m = &p->strips[p->next_strip]; p->next_strip = (p->next_strip + 1) % EX_STRIP_MEM; }
+    memset(m, 0, sizeof *m);
+    m->group = group;
+    return m;
+}
+
+static unsigned long long fit_key(const char *label, float size_px) {
+    unsigned long long h = 1469598103934665603ULL;
+    const unsigned char *c = (const unsigned char *)label;
+    for (; *c; c++) { h ^= *c; h *= 1099511628211ULL; }
+    h ^= (unsigned long long)(size_px * 16.0f) * 0x9E3779B97F4A7C15ULL;
+    return h ? h : 1;
+}
+
+static void fit_reset(TabFit *e) { free(e->captext); free(e->text); e->captext = e->text = NULL; e->nat = e->nat_cap = e->avail = 0.0f; }
+
+/* The entry of a tab (made when there is none); an entry made for another title or size starts again. The pointer is good until the next entry is made. */
+static TabFit *fit_get(ExPanes *p, ExId tab, unsigned long long key) {
+    size_t lo = 0, hi = p->nfits;
+    TabFit *e;
+    while (lo < hi) { size_t mid = lo + (hi - lo) / 2; if (p->fits[mid].tab < tab) lo = mid + 1; else hi = mid; }
+    if (lo < p->nfits && p->fits[lo].tab == tab) e = &p->fits[lo];
+    else {
+        if (p->nfits == p->capfits) {
+            size_t nc = p->capfits ? p->capfits * 2 : 32;
+            TabFit *nf = realloc(p->fits, nc * sizeof *nf);
+            if (!nf) { fit_reset(&p->scratch); p->scratch.tab = tab; p->scratch.key = key; return &p->scratch; }
+            p->fits = nf; p->capfits = nc;
+        }
+        memmove(&p->fits[lo + 1], &p->fits[lo], (p->nfits - lo) * sizeof *e);
+        e = &p->fits[lo];
+        memset(e, 0, sizeof *e);
+        e->tab = tab;
+        p->nfits++;
+    }
+    if (e->key != key) { fit_reset(e); e->key = key; }
+    return e;
+}
+
+static void fit_prune(ExPanes *p) {                                   /* the entries of tabs that are gone */
+    size_t i, k = 0;
+    for (i = 0; i < p->nfits; i++) {
+        if (ex_ws_tab(p->ws, p->fits[i].tab)) p->fits[k++] = p->fits[i];
+        else fit_reset(&p->fits[i]);
+    }
+    p->nfits = k;
+}
+
+static void set_text_if(ExWidget *b, const char *text) { if (!b->text || strcmp(b->text, text)) ex_widget_set_text(b, text); }
+
+/* The start of a title, with an ellipsis: what a tab says until its title has been cut to the room (no shaping). */
+static void cheap_cut(const char *label, char *out, size_t cap, size_t keep) {
+    size_t n = strlen(label);
+    if (n <= keep) { snprintf(out, cap, "%s", label); return; }
+    while (keep > 0 && ((unsigned char)label[keep] & 0xC0) == 0x80) keep--;
+    if (keep + 4 > cap) keep = cap > 4 ? cap - 4 : 0;
+    memcpy(out, label, keep);
+    memcpy(out + keep, "\xE2\x80\xA6", 4);
+}
+
+/* A tab that is in or near the part of the strip that shows (by the last layout). */
+static int tab_near_view(const ExWidget *tabs, const ExWidget *b) {
+    return b->w > 0 && b->x + b->w > tabs->x - tabs->w * 0.5f && b->x < tabs->x + tabs->w * 1.5f;
+}
+
+#define EX_FIT_BUDGET 24      /* titles cut in one frame, besides the ones that show */
+
+/* Gives each tab button its width and its text from the room the tab box has. A tab is as wide as its title up to 200 px at 100% (110 in the
+ * sidebar). When they do not all fit the longest ones shrink to one width (a title that is short enough keeps its size) down to 80 px; below that the
+ * box scrolls. Cutting a title shapes it, so what was worked out is kept (TabFit), and the titles that do not show are cut a few at a time, over
+ * the next frames (the work of a frame does not depend on the number of tabs). Returns 1 if some tab was left for a later frame. */
+static int fit_tabs(ExPanes *p, GroupWidgets *gw, float room) {
+    ExWidget *tabs = gw->tabs, *c;
+    ExRenderer *r = ex_ui_renderer(p->ui);
+    float scale = ex_renderer_scale(r), sp = (float)ex_theme_size(ex_ui_theme(p->ui), EX_SIZE_SPACING) * scale, cap, minw, gap, cw, overhead, total = 0.0f, width, quantum, *nat;
+    size_t n = 0, kids = 0, i, left = 0;
+    int budget = EX_FIT_BUDGET, side = gw->group == ex_ws_side_group(p->ws, EX_SIDE_RIGHT);
+    for (c = tabs->first_child; c; c = c->next) { kids++; if (c->on_mouse == tab_mouse) n++; }
+    if (n == 0) return 0;
+    nat = calloc(n, sizeof *nat);
+    if (!nat) return 0;
+    cap = (float)ex_px(r, side ? 110 : 200);
+    minw = (float)ex_px(r, 80); if (minw > cap) minw = cap;
+    quantum = (float)ex_px(r, 4);                                                       /* the common width moves in steps: a drag of the window does not cut every title at every pixel */
+    gap = (float)lroundf(tabs->gap * sp);
+    cw = (float)lroundf(2.0f * sp);                                                     /* a close button's width (build_group) */
+    overhead = (float)(kids - 1) * gap + (float)(kids - n) * cw;                        /* the gaps between the buttons and the close buttons */
+    i = 0;
+    for (c = tabs->first_child; c; c = c->next) {                                       /* how wide each tab likes to be */
+        const ExTab *t;
+        TabFit *e;
+        char label[300], fitted[340];
+        float pad, size;
+        size_t fl;
+        if (c->on_mouse != tab_mouse) continue;
+        t = ex_ws_tab(p->ws, c->tag);
+        pad = (float)lroundf(c->pad_x * sp);
+        size = ex_ui_base_size(p->ui) * c->text_scale;
+        if (t) {
+            tab_label(t, label, sizeof label);
+            e = fit_get(p, c->tag, fit_key(label, size * scale));
+            if (e->nat > 0.0f && e->nat_cap == cap && e->captext) nat[i] = e->nat;
+            else if (budget > 0 || tab_near_view(tabs, c)) {
+                ExFont *font = ex_ui_font(p->ui, c->font_token, c->bold);
+                if (budget > 0) budget--;
+                fl = ex_text_fit(r, font, size, label, strlen(label), cap - 2.0f * pad, fitted, sizeof fitted);
+                fitted[fl < sizeof fitted ? fl : sizeof fitted - 1] = 0;
+                free(e->captext);
+                e->captext = malloc(strlen(fitted) + 1);
+                if (e->captext) { strcpy(e->captext, fitted); e->nat = ex_text_measure(r, font, size, fitted, strlen(fitted)) + 2.0f * pad; e->nat_cap = cap; nat[i] = e->nat; }
+                else nat[i] = cap;
+            } else { nat[i] = cap; left++; }                                            /* not known yet: it is taken to want the most */
+        }
+        if (nat[i] > cap) nat[i] = cap;
+        total += nat[i];
+        i++;
+    }
+    width = cap;
+    if (total + overhead > room) {                                                      /* they do not all fit: one width for the long ones */
+        float lo = minw, hi = cap, need = overhead;
+        for (i = 0; i < n; i++) need += nat[i] < lo ? nat[i] : lo;
+        if (need >= room) width = minw;                                                 /* not even at the least width: the box scrolls */
+        else {
+            int k;
+            for (k = 0; k < 24; k++) {
+                float mid = (lo + hi) / 2.0f, f = overhead;
+                for (i = 0; i < n; i++) f += nat[i] < mid ? nat[i] : mid;
+                if (f <= room) lo = mid; else hi = mid;
+            }
+            width = floorf(lo / quantum) * quantum;
+            if (width < minw) width = minw;
+        }
+    }
+    i = 0;
+    for (c = tabs->first_child; c; c = c->next) {
+        const ExTab *t;
+        TabFit *e;
+        char label[300], fitted[340];
+        float pad, size, avail;
+        size_t fl;
+        if (c->on_mouse != tab_mouse) continue;
+        t = ex_ws_tab(p->ws, c->tag);
+        pad = (float)lroundf(c->pad_x * sp);
+        size = ex_ui_base_size(p->ui) * c->text_scale;
+        e = NULL;
+        if (t) { tab_label(t, label, sizeof label); e = fit_get(p, c->tag, fit_key(label, size * scale)); }
+        if (nat[i] <= width + 0.5f) {                                                   /* as wide as its title */
+            memset(&c->width, 0, sizeof c->width);
+            if (e && e->captext && e->nat_cap == cap) set_text_if(c, e->captext);
+            else if (e) left++;
+        } else {                                                                        /* the common width, the title cut to it */
+            c->width = ex_size_px(p->ui, floorf(width) / (scale > 0 ? scale : 1.0f));
+            avail = floorf(width) - 2.0f * pad;
+            if (e && e->text && e->avail == avail) set_text_if(c, e->text);
+            else if (e && (budget > 0 || tab_near_view(tabs, c))) {
+                ExFont *font = ex_ui_font(p->ui, c->font_token, c->bold);
+                if (budget > 0) budget--;
+                fl = ex_text_fit(r, font, size, label, strlen(label), avail, fitted, sizeof fitted);
+                fitted[fl < sizeof fitted ? fl : sizeof fitted - 1] = 0;
+                free(e->text);
+                e->text = malloc(strlen(fitted) + 1);
+                if (e->text) { strcpy(e->text, fitted); e->avail = avail; set_text_if(c, e->text); }
+            } else if (e) left++;
+        }
+        i++;
+    }
+    free(nat);
+    return left > 0;
+}
+
+/* Brings the tab strip of a group up to date: the widths and texts of its tabs when the room, the number of tabs or the scale changed (or work was left), and
+ * a tab into view when one has to be. Called every frame before the layout. */
+static void sync_strip(ExPanes *p, GroupWidgets *gw) {
+    ExWidget *tabs = gw->tabs, *c;
+    ExRenderer *r = ex_ui_renderer(p->ui);
+    StripMem *m;
+    float scale = ex_renderer_scale(r), room;
+    unsigned long long sig;
+    size_t n = 0;
+    ExId active;
+    int side;
+    if (!tabs) return;
+    m = strip_mem(p, gw->group);
+    for (c = tabs->first_child; c; c = c->next) if (c->on_mouse == tab_mouse) n++;
+    active = ex_ws_group_active(p->ws, gw->group);
+    if (m->seen_active != active || m->seen_n != n) { m->reveal = active; m->seen_active = active; m->seen_n = n; }      /* a click, a command, a tab opened or closed */
+    {
+        ExWidget *f = ex_ui_focus(p->ui);
+        ExId ft = f && f->parent == tabs ? f->tag : 0;
+        if (ft && ft != m->seen_focus) m->reveal = ft;                                                                  /* the keyboard moved to a tab */
+        m->seen_focus = ft;
+    }
+    if (gw->chev) gw->chev->hidden = n < 2;                                                                             /* a list of one tab is no use */
+    if (tabs->w > 0) m->last_w = tabs->w;
+    room = tabs->w > 0 ? tabs->w : m->last_w;
+    if (n == 0 || room < 1.0f) { m->scroll_x = tabs->scroll_x; return; }
+    side = gw->group == ex_ws_side_group(p->ws, EX_SIDE_RIGHT);
+    sig = ((unsigned long long)lroundf(room) << 24) ^ ((unsigned long long)n << 8) ^ ((unsigned long long)(scale * 100.0f) << 1) ^ (unsigned long long)side ^ (1ULL << 62);
+    if (sig != gw->fit_sig || gw->pending) {
+        gw->pending = fit_tabs(p, gw, room);
+        if (gw->pending) ex_ui_request_frame();                                                                         /* more titles to cut: another frame, even if nothing else happens */
+        gw->fit_sig = sig;
+        m->scroll_x = tabs->scroll_x;
+        return;                                                                                                         /* the places of the tabs are from before: the layout comes next */
+    }
+    if (tabs->w > 0 && tabs->last_child && tabs->last_child->w > 0) {                                                   /* laid out with these widths */
+        if (m->reveal) {
+            ExWidget *b = NULL, *x = NULL;
+            for (c = tabs->first_child; c; c = c->next) {
+                if (c->on_mouse == tab_mouse && c->tag == m->reveal) { b = c; x = c->next && c->next->on_click == close_click && c->next->tag == c->tag ? c->next : NULL; break; }
+            }
+            if (b && b->w > 0) {
+                float left = b->x, right = (x ? x->x + x->w : b->x + b->w), edge = tabs->x + tabs->w;
+                if (left < tabs->x) ex_ui_hscroll(p->ui, tabs, left - tabs->x);
+                else if (right > edge) ex_ui_hscroll(p->ui, tabs, right - edge);
+                m->reveal = 0;
+            } else if (!b) m->reveal = 0;                                                                              /* gone */
+        }
+        if (tabs->scroll_x > ex_ui_hscroll_max(tabs)) tabs->scroll_x = ex_ui_hscroll_max(tabs);                         /* fewer or narrower tabs: no empty room at the end */
+    }
+    m->scroll_x = tabs->scroll_x;                                                                                       /* the wheel moved it, or this did */
+}
+
+static void sync_strips(ExPanes *p) { size_t i; for (i = 0; i < p->ngroups; i++) sync_strip(p, &p->groups[i]); }
+
 static ExWidget *build_tab_button(ExPanes *p, const ExTab *t, int active_tab, int active_group) {
     char title[256], label[300], name[320];
     ExWidget *b;
     ex_panes_tab_title(t, title, sizeof title);
-    snprintf(label, sizeof label, "%s%s", t->pinned ? "\xE2\x80\xA2 " : "", title);   /* a bullet marks a pinned tab until icons are drawn */
+    tab_label(t, label, sizeof label);
     b = ex_widget_button(p->ui, label, NULL, NULL);
     if (!b) return NULL;
-    {   /* a tab is never wider than 200 px at 100%: a long name ends in "..." (the accessible name below keeps all of it) */
-        char fitted[340];
+    {   /* what the tab says until its strip has been sized (sync_strip): what was cut before, or the start of the title */
         ExRenderer *r = ex_ui_renderer(p->ui);
-        ex_text_fit(r, ex_ui_font(p->ui, b->font_token, b->bold), ex_ui_base_size(p->ui) * b->text_scale, label, strlen(label), (float)ex_px(r, p->building_side ? 110 : 200) - 2.0f * (float)ex_px(r, 12), fitted, sizeof fitted);
-        ex_widget_set_text(b, fitted);
+        TabFit *e = fit_get(p, t->id, fit_key(label, ex_ui_base_size(p->ui) * b->text_scale * ex_renderer_scale(r)));
+        char cheap[64];
+        if (e->text) ex_widget_set_text(b, e->text);
+        else if (e->captext) ex_widget_set_text(b, e->captext);
+        else { cheap_cut(label, cheap, sizeof cheap, 8); ex_widget_set_text(b, cheap); }
     }
     snprintf(name, sizeof name, "Tab: %s%s%s", title, t->pinned ? " (pinned)" : "", t->stacked ? " (stacked)" : "");
     set_name(b, name);
@@ -390,41 +662,57 @@ static ExWidget *build_tab_button(ExPanes *p, const ExTab *t, int active_tab, in
 static ExWidget *build_group(ExPanes *p, ExId g) {
     ExWidget *box = ex_widget_box(p->ui, 1, "Pane"), *strip = ex_widget_box(p->ui, 0, "Tabs"), *content = ex_widget_box(p->ui, 1, "Content");
     ExWidget *hdr = ex_widget_box(p->ui, 0, "Pane header");
+    ExWidget *tabs = ex_widget_box(p->ui, 0, "Open tabs"), *plus = NULL, *chev = NULL;
     size_t i, n = ex_ws_group_tab_count(p->ws, g);
     int active_group = ex_ws_active_group(p->ws) == g;
     GroupWidgets gw;
     ExId active = ex_ws_group_active(p->ws, g);
-    if (!box || !strip || !content) return box;
+    if (!box || !strip || !content || !tabs) return box;
     box->tag = g; box->width = ex_size_grow(); box->height = ex_size_grow();
     box->bg_token = EX_COLOR_BACKGROUND; box->border_token = EX_COLOR_BORDER;   /* not clipped itself: Clay lets the children of a clipped box grow to the size of their contents, so the pane could not shrink (GitHub issue 2); the tab strip and the content are clipped instead */
     box->on_mouse = group_mouse; box->on_mouse_user = p;
     box->on_drop = group_drop; box->on_drop_user = p;
     strip->tag = g; strip->width = ex_size_grow(); strip->height = ex_size_token(EX_SIZE_TAB_HEIGHT, 1.0f);
-    strip->bg_token = EX_COLOR_BACKGROUND_ALT; strip->pad_x = 0.5f; strip->gap = 0.25f; strip->clip = 1;
+    strip->bg_token = EX_COLOR_BACKGROUND_ALT; strip->pad_x = 0.5f; strip->gap = 0.25f;     /* not clipped: its tab box is, which can shrink (W2) */
+    tabs->tag = g; tabs->width = ex_size_grow(); tabs->height = ex_size_grow(); tabs->gap = 0.25f;
+    tabs->clip = 1; tabs->hscroll = 1; tabs->scroll_x = strip_mem(p, g)->scroll_x;          /* the tabs scroll sideways when they do not fit; the scroll is kept across rebuilds */
     content->tag = g; content->width = ex_size_grow(); content->height = ex_size_grow(); content->clip = 1;
     for (i = 0; i < n; i++) {
         const ExTab *t = ex_ws_tab(p->ws, ex_ws_group_tab(p->ws, g, i));
         ExWidget *b;
         if (!t) continue;
         b = build_tab_button(p, t, t->id == active, active_group);
-        if (b) ex_widget_add(strip, b);
+        if (b) ex_widget_add(tabs, b);
         if (b && !t->pinned) {
             char cn[320];
             ExWidget *x = ex_widget_button(p->ui, "\xC3\x97", close_click, p);
             if (!x) continue;
             snprintf(cn, sizeof cn, "Close %s", b->name + 5);
             set_name(x, cn);
-            x->tag = t->id; x->bg_token = EX_COLOR_BACKGROUND_ALT; x->border_token = -1; x->pad_x = 0.5f; x->pad_y = 0.5f;
+            x->tag = t->id; x->bg_token = EX_COLOR_BACKGROUND_ALT; x->border_token = -1; x->pad_x = 0.0f; x->pad_y = 0.5f;
+            x->width = ex_size_token(EX_SIZE_SPACING, 2.0f);                    /* a known width: the tabs' widths are worked out from it (sync_strip) */
             x->text_token = EX_COLOR_TEXT_MUTED;
-            ex_widget_add(strip, x);
+            ex_widget_add(tabs, x);
         }
     }
+    ex_widget_add(strip, tabs);
     if (p->hooks.new_tab) {
-        ExWidget *plus = ex_widget_button(p->ui, "+", new_click, p);
+        plus = ex_widget_button(p->ui, "+", new_click, p);
         if (plus) {
             set_name(plus, "New tab");
-            plus->tag = g; plus->bg_token = EX_COLOR_BACKGROUND_ALT; plus->border_token = -1; plus->pad_x = 1.0f; plus->pad_y = 0.5f;
+            plus->tag = g; plus->bg_token = EX_COLOR_BACKGROUND_ALT; plus->border_token = -1; plus->pad_x = 0.0f; plus->pad_y = 0.5f;
+            plus->width = ex_size_token(EX_SIZE_SPACING, 2.5f); plus->height = ex_size_token(EX_SIZE_SPACING, 3.6f);     /* as tall as a tab */
             ex_widget_add(strip, plus);
+        }
+    }
+    if (p->hooks.tab_list) {                                                  /* the list of every tab: the way to one that is scrolled out of sight (W2) */
+        chev = ex_widget_button(p->ui, "", chev_click, p);
+        if (chev) {
+            ex_widget_set_icon(chev, EX_ICON_CHEVRON_DOWN);
+            set_name(chev, "Show open tabs");
+            chev->tag = g; chev->bg_token = EX_COLOR_BACKGROUND_ALT; chev->border_token = -1;
+            chev->width = ex_size_token(EX_SIZE_SPACING, 2.5f); chev->height = ex_size_token(EX_SIZE_SPACING, 3.6f);
+            ex_widget_add(strip, chev);
         }
     }
     if (active) {
@@ -466,7 +754,7 @@ static ExWidget *build_group(ExPanes *p, ExId g) {
     ex_widget_add(box, strip);
     if (gw.hdr) ex_widget_add(box, gw.hdr);
     ex_widget_add(box, content);
-    gw.group = g; gw.box = box; gw.strip = strip; gw.content = content;
+    gw.group = g; gw.box = box; gw.strip = strip; gw.content = content; gw.tabs = tabs; gw.plus = plus; gw.chev = chev;
     add_group(p, gw);
     return box;
 }
@@ -521,6 +809,7 @@ static void rebuild(ExPanes *p) {
     for (i = 0; i < p->ncache; i++)                      /* keep the contents out of the tree that is freed */
         if (p->cache[i].w->parent) ex_widget_remove(p->cache[i].w->parent, p->cache[i].w);
     drop_stale_content(p);
+    fit_prune(p);                                        /* what was worked out for tabs that are gone */
     for (old = p->root->first_child; old; old = next) {
         next = old->next;
         ex_ui_release(p->ui, old);
@@ -548,6 +837,7 @@ static void rebuild(ExPanes *p) {
     p->built_layout = ex_ws_layout_revision(p->ws);
     p->shown_active = ex_ws_active_group(p->ws);
     sync_headers(p);
+    sync_strips(p);                                                      /* the widths from the room the strips had, so the new widgets are right at their first frame */
 }
 
 static void refresh_active(ExPanes *p) {
@@ -556,7 +846,7 @@ static void refresh_active(ExPanes *p) {
     for (i = 0; i < p->ngroups; i++) {
         ExWidget *c;
         int is_active = p->groups[i].group == ag;
-        for (c = p->groups[i].strip->first_child; c; c = c->next)
+        for (c = (p->groups[i].tabs ? p->groups[i].tabs : p->groups[i].strip)->first_child; c; c = c->next)
             if (c->on_mouse == tab_mouse) c->text_token = c->selected && is_active ? EX_COLOR_TEXT : EX_COLOR_TEXT_MUTED;
     }
     p->shown_active = ag;
@@ -566,6 +856,7 @@ void ex_panes_update(ExPanes *p) {
     if (p->built_layout != ex_ws_layout_revision(p->ws) || p->root->first_child == NULL) rebuild(p);
     else if (p->shown_active != ex_ws_active_group(p->ws)) refresh_active(p);
     sync_headers(p);
+    sync_strips(p);
 }
 
 ExPanes *ex_panes_create_window(ExUi *ui, ExWorkspace *ws, const ExPanesHooks *hooks, void *user, ExId window);
@@ -601,6 +892,9 @@ void ex_panes_free(ExPanes *p) {
     /* the root widget belongs to whoever put it in a window; if it never was, free it here */
     if (!p->root->parent) ex_widget_free(p->root);
     if (!p->side_root->parent) ex_widget_free(p->side_root);
+    for (i = 0; i < p->nfits; i++) fit_reset(&p->fits[i]);
+    fit_reset(&p->scratch);
+    free(p->fits);
     free(p->groups); free(p->cache);
     free(p);
 }

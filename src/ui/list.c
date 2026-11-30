@@ -20,6 +20,7 @@ struct ExListData {
     long click_pending;           /* a click on a row of a list that can be dragged: it activates on release if it was not a drag */
     float press_y;
     long hover;
+    int reveal;                   /* a row was selected before the list had a size: scroll to it at the first draw (the dialogs fill a list and select the current row, then it is laid out) */
 };
 
 static char *dup_str(const char *s) { size_t n; char *p; if (!s) return NULL; n = strlen(s); p = malloc(n + 1); if (p) memcpy(p, s, n + 1); return p; }
@@ -93,7 +94,8 @@ static void clamp_scroll(ExWidget *w) {
 
 static void ensure_visible(ExWidget *w) {
     struct ExListData *d = w->list;
-    if (w->h <= 0) return;
+    if (w->h <= 0) { d->reveal = 1; return; }
+    d->reveal = 0;
     float rh = ex_list_row_height(w), top = (float)d->selected * rh, bottom = top + rh, total = (float)d->n * rh, max = total > w->h ? total - w->h : 0;
     if (top < d->scroll) d->scroll = top;
     else if (bottom > d->scroll + w->h) d->scroll = bottom - w->h;
@@ -141,6 +143,7 @@ void ex_list_draw(ExUi *ui, ExWidget *w) {
     size_t first, i;
     ExColor text = ex_theme_color(t, EX_COLOR_TEXT), muted = ex_theme_color(t, EX_COLOR_TEXT_MUTED);
     if (ex_text_metrics(r, f, size, &m)) return;
+    if (d->reveal && w->h > 0) ensure_visible(w);
     clamp_scroll(w);
     ex_set_clip(r, (int)w->x, (int)w->y, (int)ceilf(w->w), (int)ceilf(w->h));
     if (d->n == 0 && d->empty) ex_text_draw(r, f, size, w->x + pad, w->y + (rh - (float)m.line_height) / 2.0f, d->empty, strlen(d->empty), ex_theme_color(t, EX_COLOR_TEXT_FAINT));

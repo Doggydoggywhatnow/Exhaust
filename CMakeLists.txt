@@ -717,6 +717,10 @@ add_executable(test_panes tests/test_panes.c)
 target_link_libraries(test_panes PRIVATE exhaust_ui)
 add_test(NAME workspace_layout_panes COMMAND test_panes)
 
+add_executable(test_tab_strip tests/test_tab_strip.c)
+target_link_libraries(test_tab_strip PRIVATE exhaust_ui)
+add_test(NAME tab_strip COMMAND test_tab_strip)
+
 add_executable(test_pane_header tests/test_pane_header.c)
 target_link_libraries(test_pane_header PRIVATE exhaust_ui)
 add_test(NAME pane_header COMMAND test_pane_header)

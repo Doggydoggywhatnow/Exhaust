@@ -42,6 +42,8 @@ struct ExWidget {
     int clip;                     /* clip children to this widget */
     int scrollable;               /* a scroll box (7a): clips, and shows its children moved up by scroll_y; ex_ui_scroll changes it, the mouse wheel reaches it */
     float scroll_y;               /* pixels, 0 to the content's height minus the box's */
+    int hscroll;                  /* a box that scrolls sideways (the tab strip, W2): clips, and shows its children moved left by scroll_x; ex_ui_hscroll changes it, the mouse wheel reaches it (ex_ui_hscroll_at) */
+    float scroll_x;               /* pixels, 0 to the content's width minus the box's */
     int wrap;                     /* a label that wraps its text at words to its width (give it a grow width); the height follows the lines (7a) */
     void (*on_tick)(ExWidget *w, void *user);   /* called once a frame, before the widget draws (the settings screen watches its search box and text fields with it) */
     void *on_tick_user;
@@ -259,6 +261,10 @@ ExWidget *ex_widget_find_name(ExWidget *root, const char *name);     /* the firs
 void ex_ui_scroll(ExUi *ui, ExWidget *box, float dy);
 void ex_ui_scroll_into_view(ExUi *ui, ExWidget *w);
 ExWidget *ex_ui_scrollable_at(ExWidget *root, float x, float y);
+/* Sideways scroll boxes (W2): ex_ui_hscroll moves the children of a box with hscroll left by dx pixels (negative: right), kept between 0 and the content's width minus the box's, and returns 1 if the box moved; ex_ui_hscroll_at is the one under a window position (the wheel's target), or NULL. */
+int ex_ui_hscroll(ExUi *ui, ExWidget *box, float dx);
+ExWidget *ex_ui_hscroll_at(ExWidget *root, float x, float y);
+float ex_ui_hscroll_max(const ExWidget *box);
 void ex_widget_free(ExWidget *root); /* frees the tree; editors are freed with it, documents are not */
 
 /* Convenience for axis sizes. */

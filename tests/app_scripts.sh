@@ -691,4 +691,41 @@ quit" Home.md
 if [ "$(grep -c 'Hello\.' "$work/paste_text/Home.md")" = "2" ] && ! ls "$work/paste_text" | grep -q Pasted; then echo "ok: text still pastes as text"; else echo "FAILED: pasting text changed: $(cat "$work/paste_text/Home.md")"; fail=1; fi
 reset_state
 
+# tabs by number and by Ctrl+Tab (W2): a session with three tabs is written into the state the first run made, the program is started on it and a key pressed
+run tabs_seed 'wait 800
+quit' Home.md
+tsession=$(find "$work" -name session.ini -newer "$work/tabs_seed.script" | head -1)
+tab_block() {      # id path
+    printf '\n[tab.%s]\npath = %s\nview = note\nmode = live\npinned = false\nstacked = false\ngroup = 1\ncursor_line = 0\ncursor_column = 0\nscroll_y = 0.0\n' "$1" "$2" >> "$tsession"
+}
+tabs_session() {   # the active tab: 1, 2 or 3
+    printf '[session]\nversion = 1\n\n[window.1]\nmain = true\nx = 0\ny = 0\nwidth = 1100\nheight = 750\nmaximized = false\nroot = g1\n\n[layout]\nleft_visible = true\nright_visible = true\nleft_width = 260\nright_width = 300\nopen_panels = \nactive_tab = %s\nactive_group = 1\n\n[group.1]\ntabs = 1,2,3\nactive = %s\nhistory_pos = 0\nhistory_0 = Home.md|note|0|0|0.0\n' "$1" "$1" > "$tsession"
+    tab_block 1 Home.md; tab_block 2 Alpha.md; tab_block 3 Box/Inner.md
+}
+active_path() {    # the path of the tab the saved session says is active
+    n=$(sed -n 's/^active_tab = //p' "$1" | head -1)
+    awk -v n="$n" '$0 == "[tab." n "]" { f = 1; next } f && /^path = / { sub(/^path = /, ""); print; exit }' "$1"
+}
+tab_key() {        # description start-tab keys expected-path
+    tabs_session "$2"
+    printf '%s\n' "wait 1000
+$3
+wait 500
+quit" > "$work/tabs_key.script"
+    vault="$work/tabs_seed"
+    unset EXHAUST_OPEN
+    if command -v timeout >/dev/null 2>&1; then lim="timeout 60"; else lim=""; fi
+    EXHAUST_SCRIPT="$work/tabs_key.script" $lim "$exe" "$vault" >"$work/tabs_key.log" 2>&1
+    got=$(active_path "$tsession")
+    if [ "$got" = "$4" ]; then echo "ok: $1"; else echo "FAILED: $1 (the active tab is '$got', not '$4')"; fail=1; fi
+}
+if [ -n "$tsession" ]; then
+    tab_key "go to tab 3 by number" 1 "key mod+3" "Box/Inner.md"
+    tab_key "go to the last tab" 1 "key mod+9" "Box/Inner.md"
+    tab_key "Ctrl+Tab goes to the next tab" 1 "key ctrl+tab" "Alpha.md"
+    tab_key "Ctrl+Shift+Tab from the first tab goes round to the last" 1 "key ctrl+shift+tab" "Box/Inner.md"
+    tab_key "a number past the last tab does nothing" 2 "key mod+7" "Alpha.md"
+else echo "FAILED: the first run left no session to start from"; fail=1; fi
+reset_state
+
 exit $fail

@@ -2634,6 +2634,67 @@ static void cmd_close_tab(void *u) {
     ExId t = ex_ws_group_active(a->ws, ex_ws_active_group(a->ws));
     if (t) ex_ws_close_tab(a->ws, t);
 }
+/* ---- tabs by number and by list (W2) ---- */
+
+/* Shows the tab at a place of the active pane's strip, if there is one; the pane gets the keyboard. */
+static void goto_tab(App *a, size_t i) {
+    ExId g = ex_ws_active_group(a->ws), t;
+    if (i >= ex_ws_group_tab_count(a->ws, g)) return;
+    t = ex_ws_group_tab(a->ws, g, i);
+    if (!t) return;
+    ex_ws_activate(a->ws, t);
+    a->focus_tab = t;
+}
+static size_t active_tab_place(App *a) {
+    ExId g = ex_ws_active_group(a->ws), t = ex_ws_group_active(a->ws, g);
+    size_t i, n = ex_ws_group_tab_count(a->ws, g);
+    for (i = 0; i < n; i++) if (ex_ws_group_tab(a->ws, g, i) == t) return i;
+    return 0;
+}
+#define GOTO_TAB_CMD(N) static void cmd_go_tab_##N(void *u) { goto_tab(u, N - 1); }
+GOTO_TAB_CMD(1) GOTO_TAB_CMD(2) GOTO_TAB_CMD(3) GOTO_TAB_CMD(4) GOTO_TAB_CMD(5) GOTO_TAB_CMD(6) GOTO_TAB_CMD(7) GOTO_TAB_CMD(8)
+#undef GOTO_TAB_CMD
+static void cmd_go_tab_last(void *u) { App *a = u; size_t n = ex_ws_group_tab_count(a->ws, ex_ws_active_group(a->ws)); if (n) goto_tab(a, n - 1); }
+static void cmd_go_tab_next(void *u) {
+    App *a = u;
+    size_t n = ex_ws_group_tab_count(a->ws, ex_ws_active_group(a->ws));
+    if (n > 1) goto_tab(a, (active_tab_place(a) + 1) % n);                          /* after the last, the first */
+}
+static void cmd_go_tab_prev(void *u) {
+    App *a = u;
+    size_t n = ex_ws_group_tab_count(a->ws, ex_ws_active_group(a->ws));
+    if (n > 1) goto_tab(a, (active_tab_place(a) + n - 1) % n);
+}
+
+static void tab_list_chosen(size_t index, void *arg) {
+    App *a = arg;
+    ExId t = ex_ws_group_tab(a->ws, a->menu_group, index);
+    if (!t) return;
+    ex_ws_activate(a->ws, t);
+    a->focus_tab = t;
+}
+/* The list of every tab of a pane, the active one selected: the way to a tab that the strip has scrolled out of sight (the chevron and app.show-open-tabs). */
+static void show_tab_list(App *a, ExId group) {
+    size_t n = ex_ws_group_tab_count(a->ws, group), i, selected = 0;
+    char (*text)[320];
+    const char **labels;
+    if (!a->panels || n == 0) return;
+    text = malloc(n * sizeof *text); labels = malloc(n * sizeof *labels);
+    if (!text || !labels) { free(text); free(labels); return; }
+    for (i = 0; i < n; i++) {
+        const ExTab *t = ex_ws_tab(a->ws, ex_ws_group_tab(a->ws, group, i));
+        text[i][0] = 0;
+        if (t) ex_panes_tab_title(t, text[i], sizeof text[i]);
+        labels[i] = text[i];
+        if (t && t->id == ex_ws_group_active(a->ws, group)) selected = i;
+    }
+    a->menu_group = group;
+    ex_panels_ask_choice_at(a->panels, "Open tabs", labels, n, selected, tab_list_chosen, a);
+    free(text); free(labels);                                                      /* the dialog copied the labels */
+}
+static void tab_list_hook(ExPanes *p, ExId group, float x, float y, void *u) { (void)p; (void)x; (void)y; show_tab_list(u, group); }
+static void cmd_show_open_tabs(void *u) { App *a = u; show_tab_list(a, ex_ws_active_group(a->ws)); }
+
 static int has_side_tab(void *u) { App *a = u; ExId sg = ex_ws_side_group(a->ws, EX_SIDE_RIGHT); return sg && ex_ws_active_group(a->ws) == sg && ex_ws_group_active(a->ws, sg) != 0; }
 static int has_tab(void *u) { App *a = u; return ex_ws_group_active(a->ws, ex_ws_active_group(a->ws)) != 0; }
 
@@ -3046,6 +3107,18 @@ static void register_features_and_commands(App *a) {
     ex_commands_bind(a->commands, "app.navigate-forward", cmd_nav_forward, NULL, a);
     ex_commands_bind(a->commands, "app.create-new-note", cmd_new_note, has_notes, a);
     ex_commands_bind(a->commands, "app.close-current-tab", cmd_close_tab, has_tab, a);
+    ex_commands_bind(a->commands, "app.go-to-tab-1", cmd_go_tab_1, has_tab, a);                /* W2 */
+    ex_commands_bind(a->commands, "app.go-to-tab-2", cmd_go_tab_2, has_tab, a);
+    ex_commands_bind(a->commands, "app.go-to-tab-3", cmd_go_tab_3, has_tab, a);
+    ex_commands_bind(a->commands, "app.go-to-tab-4", cmd_go_tab_4, has_tab, a);
+    ex_commands_bind(a->commands, "app.go-to-tab-5", cmd_go_tab_5, has_tab, a);
+    ex_commands_bind(a->commands, "app.go-to-tab-6", cmd_go_tab_6, has_tab, a);
+    ex_commands_bind(a->commands, "app.go-to-tab-7", cmd_go_tab_7, has_tab, a);
+    ex_commands_bind(a->commands, "app.go-to-tab-8", cmd_go_tab_8, has_tab, a);
+    ex_commands_bind(a->commands, "app.go-to-last-tab", cmd_go_tab_last, has_tab, a);
+    ex_commands_bind(a->commands, "app.go-to-next-tab", cmd_go_tab_next, has_tab, a);
+    ex_commands_bind(a->commands, "app.go-to-previous-tab", cmd_go_tab_prev, has_tab, a);
+    ex_commands_bind(a->commands, "app.show-open-tabs", cmd_show_open_tabs, has_tab, a);
     ex_commands_bind(a->commands, "workspaces.save-workspace-layout", cmd_layout_save, has_layouts, a);
     ex_commands_bind(a->commands, "workspaces.load-workspace-layout", cmd_layout_load, has_saved_layouts, a);
     ex_commands_bind(a->commands, "workspaces.manage-workspace-layouts", cmd_layout_manage, has_saved_layouts, a);
@@ -3408,6 +3481,7 @@ static void fill_pane_hooks(App *a, ExPanesHooks *h, int popout) {
     h->popout = pane_popout;
     h->navigate = pane_navigate; h->toggle_reading = pane_toggle_reading;
     h->pane_menu = popout ? NULL : pane_menu;
+    h->tab_list = popout ? NULL : tab_list_hook;           /* the list is a dialog of the main window */
 }
 
 static ExPopWin *find_pop(App *a, ExId window) {
@@ -4489,6 +4563,8 @@ int main(int argc, char **argv) {
                 float density = SDL_GetWindowPixelDensity(ex_renderer_window(app.r));
                 ExWidget *wheel_root = app.panels && ex_panels_modal(app.panels) ? ex_panels_overlay(app.panels) : app.root;
                 ExWidget *under = ex_ui_widget_at(wheel_root, e.wheel.mouse_x * density, e.wheel.mouse_y * density);
+                ExWidget *sideways = ex_ui_hscroll_at(wheel_root, e.wheel.mouse_x * density, e.wheel.mouse_y * density);
+                if (sideways) { ex_ui_hscroll(app.ui, sideways, (e.wheel.x - e.wheel.y) * 3.0f * (float)ex_px(app.r, 24)); break; }          /* a tab strip (W2): the wheel moves it sideways */
                 while (under && !under->scrollable && (under->no_wheel || (under->type != EX_WIDGET_EDITOR && under->type != EX_WIDGET_READING && under->type != EX_WIDGET_LIST && under->type != EX_WIDGET_TREE && under->type != EX_WIDGET_GRAPH && under->type != EX_WIDGET_CANVAS && under->type != EX_WIDGET_BASE && under->type != EX_WIDGET_IMAGE && under->type != EX_WIDGET_PDF))) under = under->parent;   /* the editor, reading view or list under the pointer, not only the active one */
                 if (under && under->parent && (under->parent->type == EX_WIDGET_EDITOR || under->parent->type == EX_WIDGET_READING)) under = under->parent;   /* over the title: the note scrolls */
                 if (!under && wheel_root == app.root && app.editor && pop_of_widget(&app, app.editor) == app.cur_pop) under = app.editor;
