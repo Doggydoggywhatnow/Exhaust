@@ -180,6 +180,27 @@ int main(void) {
     CHECK(ASKS == 2);
     CHECK(until(ok_stopped));
 
+    /* ISSUES 92: the page is rebuilt while the plugin thread is still changing state, and must end up showing the state the plugin ends in. The page used to
+     * take its signature ("what I was built from") from a second snapshot after it had drawn the cards from the first: a change between the two left the
+     * old cards on screen for ever, and the wait above gave up after 30 s on some sanitizer runs. 25 cycles of on and off give that window many chances. */
+    {
+        int cycle;
+        for (cycle = 0; cycle < 25; cycle++) {
+            b = find_button(ex_settingsview_widget(SV), "Turn on: Hello");
+            CHECK(b != NULL);
+            if (!b) break;
+            click(b);
+            if (ASK_DONE) ASK_DONE(ASK_ARG, 1);
+            ASK_DONE = NULL;
+            if (!until(ok_running)) { fprintf(stderr, "cycle %d: turning on\n", cycle); break; }
+            b = find_button(ex_settingsview_widget(SV), "Turn off: Hello");
+            CHECK(b != NULL);
+            if (!b) break;
+            click(b);
+            if (!until(ok_stopped)) { fprintf(stderr, "cycle %d: turning off\n", cycle); break; }
+        }
+    }
+
     ex_plugins_free(P);
     ex_settingsview_widget(SV);
     ex_settings_close(S);

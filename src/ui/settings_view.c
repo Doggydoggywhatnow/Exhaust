@@ -901,22 +901,34 @@ static void select_nav(ExSettingsView *sv) {
 
 typedef struct PlugBtn { ExSettingsView *sv; char id[64], name[120], message[700]; int on; } PlugBtn;
 
-static unsigned long plugins_signature(ExSettingsView *sv) {
-    ExPluginInfo *all;
-    size_t n, i;
+/* What the page shows of the plugins, as one number: a hash of a snapshot. The page is rebuilt when a new snapshot hashes differently from the one it was
+ * built from. **The number a page stores must come from the snapshot its cards were drawn from**, not from a second one taken afterwards: the plugin thread
+ * changes state meanwhile, a second snapshot then records the new state against cards that show the old one, no later tick sees a difference, and the page
+ * stays wrong for ever (ISSUES 92: "Turn on" never appeared after "Turn off"; found in the output of two failed CI runs and reproduced). */
+static unsigned long plugins_hash(const ExPluginInfo *all, size_t n) {
+    size_t i;
     unsigned long h = 5381;
-    if (!sv->host.plugins) return 0;
-    all = malloc(64 * sizeof *all);
-    if (!all) return 0;
-    n = ex_plugins_snapshot(sv->host.plugins, all, 64);
-    for (i = 0; i < n && i < 64; i++) {
+    if (n > 64) n = 64;
+    for (i = 0; i < n; i++) {
         const char *c;
         for (c = all[i].id; *c; c++) h = h * 33 + (unsigned char)*c;
         for (c = all[i].status; *c; c++) h = h * 33 + (unsigned char)*c;
         h = h * 33 + (unsigned long)(all[i].enabled * 4 + all[i].approved * 2 + all[i].running);
     }
-    free(all);
     return h * 31 + n;
+}
+
+static unsigned long plugins_signature(ExSettingsView *sv) {
+    ExPluginInfo *all;
+    size_t n;
+    unsigned long h;
+    if (!sv->host.plugins) return 0;
+    all = malloc(64 * sizeof *all);
+    if (!all) return 0;
+    n = ex_plugins_snapshot(sv->host.plugins, all, 64);
+    h = plugins_hash(all, n);
+    free(all);
+    return h;
 }
 
 static void plug_done(void *arg, int yes) {
@@ -952,6 +964,7 @@ static void build_plugins_cards(ExSettingsView *sv) {
     if (!all) return;
     n = ex_plugins_snapshot(sv->host.plugins, all, 64);
     if (n > 64) n = 64;
+    sv->pl_sig = plugins_hash(all, n);                               /* of THIS snapshot, which the cards below are drawn from (ISSUES 92) */
     if (n == 0) {
         note = label(sv, "No plugins found. A plugin is a folder with a manifest.ini and a Lua file in .exhaust/plugins of the vault.", EX_COLOR_TEXT_MUTED, 1.0f, 0);
         if (note) ex_widget_add(sv->col, note);
@@ -1002,7 +1015,6 @@ static void build_plugins_cards(ExSettingsView *sv) {
         ex_widget_add(cd, top);
     }
     free(all);
-    sv->pl_sig = plugins_signature(sv);
 }
 
 static void rebuild(ExSettingsView *sv) {

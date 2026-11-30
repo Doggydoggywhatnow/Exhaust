@@ -192,11 +192,47 @@ static void t_results(void) {
       CHECK(ex_search_parse("tag:", err, sizeof err) == NULL); }
 }
 
+/* The notes of the generated vault (the first few thousand paths), for the baseline of search_perf: how long this machine takes to read that many files. */
+typedef struct NoteList { char **p; size_t n, cap; } NoteList;
+static SDL_EnumerationResult collect_notes(void *ud, const char *dir, const char *name) {
+    NoteList *l = ud;
+    char path[1024];
+    SDL_PathInfo info;
+    size_t len = strlen(name);
+    snprintf(path, sizeof path, "%s%s%s", dir, (dir[0] && dir[strlen(dir) - 1] != '/' && dir[strlen(dir) - 1] != '\\') ? "/" : "", name);
+    if (!SDL_GetPathInfo(path, &info)) return SDL_ENUM_CONTINUE;
+    if (info.type == SDL_PATHTYPE_DIRECTORY) {
+        if (name[0] != '.') SDL_EnumerateDirectory(path, collect_notes, l);
+    } else if (len > 3 && !strcmp(name + len - 3, ".md") && l->n < 20000) {
+        if (l->n == l->cap) { l->cap = l->cap ? l->cap * 2 : 1024; l->p = realloc(l->p, l->cap * sizeof *l->p); }
+        l->p[l->n++] = SDL_strdup(path);                                    /* strdup is not C11 */
+    }
+    return SDL_ENUM_CONTINUE;
+}
+
+static double wall_s(void) { return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency(); }
+
+/* The best of three times to read the first n notes whole, one after the other: the speed of this machine's file system, with the cache as warm as the
+ * search left it (ISSUES 94). */
+static double baseline_read_s(const NoteList *l, size_t n) {
+    double best = 1e9;
+    int rep;
+    if (n > l->n) n = l->n;
+    for (rep = 0; rep < 3; rep++) {
+        size_t k;
+        double t0 = wall_s();
+        for (k = 0; k < n; k++) { size_t sz = 0; void *d = SDL_LoadFile(l->p[k], &sz); SDL_free(d); }
+        if (wall_s() - t0 < best) best = wall_s() - t0;
+    }
+    return best;
+}
+
 static void perf(const char *tool) {
     const char *args[3];
     SDL_Process *p;
     int code = -1, i;
     char err[200];
+    NoteList notes = {NULL, 0, 0};
     static const char *const queries[] = {"Notes", "\"quick brown\" -zzz", "tag:project OR file:copper", "line:(see note)", "[status:active] cobalt", "section:(see canyon)", "/Cop+er [a-z]+/"};
     ex_platform_remove_tree(g_vault); ex_platform_remove_tree(g_db);
     args[0] = tool; args[1] = g_vault; args[2] = NULL;
@@ -208,6 +244,11 @@ static void perf(const char *tool) {
     g_root = ex_platform_realpath(g_vault);
     g_ix = ex_index_open(g_index, 1, err, sizeof err);
     CHECK(g_ix && ex_index_sync(g_ix, g_root, NULL, 0, NULL, NULL, NULL) == 0);
+    {   char base[512];
+        snprintf(base, sizeof base, "%s/", g_vault);
+        SDL_EnumerateDirectory(base, collect_notes, &notes);
+        CHECK(notes.n >= 5000);
+    }
     for (i = 0; g_ix && i < (int)(sizeof queries / sizeof queries[0]); i++) {
         ExSearch *q = ex_search_parse(queries[i], err, sizeof err);
         ExSearchOptions o;
@@ -222,21 +263,29 @@ static void perf(const char *tool) {
             double best = 1e9;
             for (rep = 0; rep < 3; rep++) {
                 ex_search_results_free(res, n); res = NULL; n = 0;
-                t0 = (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
+                t0 = wall_s();
                 CHECK(ex_search_run(g_ix, g_root, q, &o, &res, &n, &reads) == 0);
-                t1 = (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
+                t1 = wall_s();
                 if (t1 - t0 < best) best = t1 - t0;
             }
-            printf("[%s]: %zu results, %zu files read, %.1f ms (best of 3)\n", queries[i], n, reads, best * 1000.0);
+            {   double base = baseline_read_s(&notes, reads);
+                printf("[%s]: %zu results, %zu files read, %.1f ms (best of 3); reading that many notes plainly takes %.1f ms: %.2f times\n", queries[i], n, reads, best * 1000.0, base * 1000.0, base > 0.0005 ? best / base : 0.0);
 #if SANITIZED
-            CHECK(best < 3.0);                                       /* the sanitizers run several times slower */
+                CHECK(best < 3.0);                                   /* the sanitizers run several times slower */
 #else
-            CHECK(best * 1000.0 < 100.0);
+                /* Not an absolute time: a runner's file system (a virus scanner on Windows) decides what reading 1,660 notes costs, and that was a wall-clock limit of
+                 * 100 ms that failed there (ISSUES 94). The search may cost at most eight times reading its own files plainly on this machine, and 50 ms more for the
+                 * index; measured here it costs 1.6 to 3.9 times, and 1 to 8 ms when it reads nothing. */
+                CHECK(best <= 8.0 * base + 0.050);
 #endif
+                CHECK(reads < 3000);                                 /* a work count, the same on every machine: the index narrows the candidates, no query reads most of the 5,000 notes (the most is 1,660) */
+            }
         }
         ex_search_results_free(res, n);
         ex_search_free(q);
     }
+    for (i = 0; (size_t)i < notes.n; i++) SDL_free(notes.p[i]);
+    free(notes.p);
 }
 
 int main(int argc, char **argv) {

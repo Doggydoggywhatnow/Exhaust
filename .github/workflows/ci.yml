@@ -56,8 +56,10 @@ jobs:
           -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           -DCMAKE_C_FLAGS_DEBUG="-O0 -g1" -DCMAKE_CXX_FLAGS_DEBUG="-O0 -g1"
-      - run: cmake --build /mnt/build-san --parallel
-      - run: df -h / /mnt
+      # An explicit number of jobs: a bare --parallel is `make -j`, no limit, and this build links more than a hundred programs of about 300 MB each with the sanitizers. The
+      # job was stopped by the runner while it built on several pushes ("The operation was canceled", "gmake: wait: No child processes": ISSUES 84, 92, 94).
+      - run: cmake --build /mnt/build-san --parallel 4
+      - run: df -h / /mnt && free -m
       - run: ctest --test-dir /mnt/build-san --output-on-failure
 
   size:
@@ -112,7 +114,7 @@ jobs:
       - run: >
           cmake -S . -B build-fuzz -DCMAKE_BUILD_TYPE=RelWithDebInfo -DEXHAUST_FUZZ=ON -DEXHAUST_A11Y=OFF
           -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-      - run: cmake --build build-fuzz --target fuzz_utf8 fuzz_markdown fuzz_html fuzz_frontmatter fuzz_canvas fuzz_base_expr fuzz_base fuzz_image fuzz_audio fuzz_math fuzz_mermaid fuzz_import --parallel
+      - run: cmake --build build-fuzz --target fuzz_utf8 fuzz_markdown fuzz_html fuzz_frontmatter fuzz_canvas fuzz_base_expr fuzz_base fuzz_image fuzz_audio fuzz_math fuzz_mermaid fuzz_import --parallel 4
       - name: UTF-8 and grapheme segmenter, 10 seconds
         run: mkdir -p corpus/utf8 && ./build-fuzz/fuzz_utf8 -max_total_time=10 corpus/utf8
       - name: Markdown tokenizer (with the incremental update), 60 seconds
