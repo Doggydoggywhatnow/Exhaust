@@ -727,6 +727,29 @@ quit" Home.md
 if grep -q ' the$' "$work/context_menu_key/Home.md" && ! grep -q 'teh' "$work/context_menu_key/Home.md"; then echo "ok: Shift+F10 opened the context menu at the caret and Enter replaced the misspelled word"; else echo "FAILED: the keyboard route of the context menu did not change the note: $(cat "$work/context_menu_key/Home.md")"; fail=1; fi
 reset_state
 
+# numbered lists keep their numbers (W4): Enter in the middle of a list renumbers the items after the new one
+run list_renumber "wait 1000
+move 500 300
+down 500 300
+up 500 300
+wait 200
+key ctrl+end
+key enter
+text 1. one
+key enter
+text two
+key enter
+text three
+key up
+key up
+key end
+key enter
+text new
+wait 2500
+quit" Home.md
+if grep -q '^1\. one$' "$work/list_renumber/Home.md" && grep -q '^2\. new$' "$work/list_renumber/Home.md" && grep -q '^3\. two$' "$work/list_renumber/Home.md" && grep -q '^4\. three$' "$work/list_renumber/Home.md"; then echo "ok: Enter in a numbered list renumbered the items after the new one"; else echo "FAILED: the numbered list was not renumbered: $(cat "$work/list_renumber/Home.md")"; fail=1; fi
+reset_state
+
 # tabs by number and by Ctrl+Tab (W2): a session with three tabs is written into the state the first run made, the program is started on it and a key pressed
 run tabs_seed 'wait 800
 quit' Home.md

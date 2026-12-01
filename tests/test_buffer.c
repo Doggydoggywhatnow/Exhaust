@@ -296,11 +296,59 @@ static void test_undo_tree(void) {
     ex_doc_free(d);
 }
 
+/* ex_doc_amend (W4): changes that join the undo step of the edit before them, as one step to undo and redo */
+static void test_amend(void) {
+    ExDoc *d = ex_doc_create("1. a\n2. b\n3. c", 14);
+    ExChange ins, ch[2];
+    ExSel s;
+    unsigned long v;
+    ins.offset = 4; ins.remove_len = 0; ins.text = "x"; ins.text_len = 1;
+    ch[0].offset = 6; ch[0].remove_len = 1; ch[0].text = "10"; ch[0].text_len = 2;
+    ch[1].offset = 11; ch[1].remove_len = 1; ch[1].text = "11"; ch[1].text_len = 2;
+    CHECK(ex_doc_amend(d, ch, 2) == -1 && doc_is(d, "1. a\n2. b\n3. c"));            /* the root has no step to join */
+    CHECK(ex_doc_apply(d, &ins, 1, 0, NULL, 0) == 0 && doc_is(d, "1. ax\n2. b\n3. c"));
+    v = ex_doc_version(d);
+    CHECK(ex_doc_amend(d, ch, 2) == 0 && doc_is(d, "1. ax\n10. b\n11. c"));
+    CHECK(ex_doc_version(d) == v + 2);                                                /* the listener (the journal) sees both changes */
+    CHECK(ex_doc_node_count(d) == 2);                                                 /* no new step */
+    CHECK(ex_doc_undo(d) == 1 && doc_is(d, "1. a\n2. b\n3. c"));                       /* one undo takes back both */
+    CHECK(ex_doc_undo(d) == 0);
+    CHECK(ex_doc_redo(d) == 1 && doc_is(d, "1. ax\n10. b\n11. c"));                    /* and one redo gives both back */
+    CHECK(ex_doc_undo(d) == 1 && ex_doc_redo(d) == 1 && doc_is(d, "1. ax\n10. b\n11. c"));
+    /* a step that has a child cannot be joined, and bad changes change nothing */
+    ins.offset = 0; ins.text = "-"; 
+    CHECK(ex_doc_apply(d, &ins, 1, 0, NULL, 0) == 0);
+    CHECK(ex_doc_undo(d) == 1);
+    CHECK(ex_doc_amend(d, ch, 1) == -1 && doc_is(d, "1. ax\n10. b\n11. c"));
+    CHECK(ex_doc_redo(d) == 1);
+    ch[0].offset = 6; ch[0].remove_len = 3; ch[1].offset = 8;                        /* overlap */
+    CHECK(ex_doc_amend(d, ch, 2) == -1 && doc_is(d, "-1. ax\n10. b\n11. c"));
+    ch[0].offset = 100; ch[0].remove_len = 0;
+    CHECK(ex_doc_amend(d, ch, 1) == -1 && doc_is(d, "-1. ax\n10. b\n11. c"));        /* out of range */
+    CHECK(ex_doc_amend(d, ch, 0) == 0);
+    ex_doc_free(d);
+    /* the selections follow the text: a caret after the changes moves with them, one before them stays, one inside goes to the end of the new text */
+    d = ex_doc_create("1. a\n2. b", 9);
+    ins.offset = 4; ins.remove_len = 0; ins.text = "!"; ins.text_len = 1;
+    s.anchor = s.head = 0;
+    ex_doc_set_selections(d, &s, 1);
+    {   ExSel after = { 10, 10 };
+        CHECK(ex_doc_apply(d, &ins, 1, 0, &after, 1) == 0); }
+    ch[0].offset = 0; ch[0].remove_len = 1; ch[0].text = "10"; ch[0].text_len = 2;
+    CHECK(ex_doc_amend(d, ch, 1) == 0 && doc_is(d, "10. a!\n2. b"));
+    CHECK(ex_doc_sel(d, 0).head == 11);                                               /* it was at the end: still at the end */
+    CHECK(ex_doc_undo(d) == 1);
+    CHECK(ex_doc_sel(d, 0).head == 0);                                                /* undo restores the selection from before the edit */
+    CHECK(ex_doc_redo(d) == 1 && ex_doc_sel(d, 0).head == 11);                        /* redo: where it ended up, after the amend */
+    ex_doc_free(d);
+}
+
 int main(void) {
     test_raw_buffer();
     test_selections();
     test_editing();
     test_typing_coalesce();
     test_undo_tree();
+    test_amend();
     return failures ? 1 : 0;
 }

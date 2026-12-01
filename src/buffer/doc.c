@@ -312,6 +312,68 @@ fail:
     return -1;
 }
 
+/* Where a position goes when the changes (sorted, in the coordinates of the text before them) are made. A position inside a replaced
+ * range goes to the end of what replaced it. */
+static size_t map_pos(const ExChange *ch, size_t n, size_t p) {
+    size_t i, shift_add = 0, shift_sub = 0;
+    for (i = 0; i < n; i++) {
+        size_t end = ch[i].offset + ch[i].remove_len;
+        if (p >= end) { shift_add += ch[i].text_len; shift_sub += ch[i].remove_len; }
+        else if (p > ch[i].offset) return ch[i].offset + ch[i].text_len + shift_add - shift_sub;
+        else break;
+    }
+    return p + shift_add - shift_sub;
+}
+
+int ex_doc_amend(ExDoc *d, const ExChange *ch, size_t n) {
+    Node *node = &d->nodes[d->cur];
+    size_t i, size = ex_buffer_size(d->buf), prev_end = 0, applied = 0;
+    Rec *grown;
+    ExSel *sel, *after;
+    if (n == 0) return 0;
+    if (d->cur == 0 || node->nkids != 0) return -1;
+    for (i = 0; i < n; i++) {
+        if (ch[i].offset < prev_end || ch[i].offset > size || ch[i].remove_len > size - ch[i].offset) return -1;
+        prev_end = ch[i].offset + ch[i].remove_len;
+    }
+    grown = realloc(node->recs, (node->nrecs + n) * sizeof *grown);
+    if (!grown) return -1;
+    node->recs = grown;
+    memset(grown + node->nrecs, 0, n * sizeof *grown);
+    /* the selections (now, and after a redo) follow the text; they are worked out before the text changes */
+    sel = dup_sels(d->sel, d->nsel);
+    after = dup_sels(node->after, node->nafter);
+    if (!sel || !after) { free(sel); free(after); return -1; }
+    for (i = 0; i < d->nsel; i++) { sel[i].anchor = map_pos(ch, n, sel[i].anchor); sel[i].head = map_pos(ch, n, sel[i].head); }
+    for (i = 0; i < node->nafter; i++) { after[i].anchor = map_pos(ch, n, after[i].anchor); after[i].head = map_pos(ch, n, after[i].head); }
+    for (i = n; i-- > 0;) {                                           /* back to front, as ex_doc_apply does */
+        Rec *r = &grown[node->nrecs + applied];
+        r->offset = ch[i].offset;
+        r->removed_len = ch[i].remove_len;
+        r->removed = malloc(r->removed_len ? r->removed_len : 1);
+        r->inserted_len = ch[i].text_len;
+        r->inserted = dup_bytes(ch[i].text, ch[i].text_len);
+        if (!r->removed || !r->inserted) goto fail;
+        ex_buffer_read(d->buf, r->offset, r->removed, r->removed_len);
+        if (apply_rec_forward(d, r)) goto fail;
+        applied++;
+    }
+    node->nrecs += n;
+    node->typing = 0;
+    node->sealed = 1;
+    free(node->after);
+    node->after = after;
+    store_sels(d, sel, d->nsel, sel[d->primary < d->nsel ? d->primary : 0].head);
+    free(sel);
+    return 0;
+fail:
+    /* the text must never be left half edited: undo what was applied here, newest first, and drop the records */
+    while (applied > 0) { applied--; (void)apply_rec_backward(d, &grown[node->nrecs + applied]); }
+    for (i = 0; i < n; i++) { free(grown[node->nrecs + i].removed); free(grown[node->nrecs + i].inserted); }
+    free(sel); free(after);
+    return -1;
+}
+
 int ex_doc_replace_selections(ExDoc *d, const char *text, size_t len, int coalesce) {
     ExChange *ch = malloc(d->nsel * sizeof *ch);
     size_t i;

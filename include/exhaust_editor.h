@@ -226,6 +226,15 @@ void ex_editor_set_indent(ExEditor *e, int use_tabs, int indent_width);
  * HTML block, where Markdown has no meaning. */
 typedef struct ExSmartOptions { int lists; int brackets; int markdown; int links; } ExSmartOptions;   /* the settings smart_lists, auto_pair_brackets, auto_pair_markdown, paste_url_on_selection */
 size_t ex_line_hang_prefix(const char *line, size_t len);   /* the column where a quote's or list item's text starts, 0 for other lines */
+/* Numbered lists (W4; docs/formats.md, "Typing helpers", *Renumbering*). ex_doc_list_probe describes the numbered item on a line (0 if there is
+ * none); ex_doc_list_removed is called after an edit took that item out of its list, with the line the item's successor is on now: the items
+ * after it that were consecutive count on. Both are used by the editor around *Delete line*. The changes join the undo step of the edit
+ * (ex_doc_amend). ex_doc_smart_tab is Tab (outdent 0) and Shift+Tab (outdent 1) on list items through ex_doc_format, and also renumbers
+ * when exactly one numbered item moved. Each returns 1 if it changed the text. */
+typedef struct ExListMark { char quote[64]; size_t qn, indent; char delim; unsigned long n; int numbered; } ExListMark;
+int ex_doc_list_probe(const ExDoc *d, size_t line, ExListMark *m);
+int ex_doc_list_removed(ExDoc *d, size_t line, const ExListMark *m);
+int ex_doc_smart_tab(ExDoc *d, int outdent, const ExFormatOptions *fmt);
 int ex_doc_smart_enter(ExDoc *d, int in_literal);
 int ex_doc_smart_type(ExDoc *d, const char *text, size_t len, const ExSmartOptions *o, int in_literal);
 int ex_doc_smart_backspace(ExDoc *d, const ExSmartOptions *o, int in_literal);

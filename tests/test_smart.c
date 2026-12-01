@@ -57,6 +57,7 @@ static void show(const char *s) {
 }
 
 static const ExSmartOptions ALL = { 1, 1, 1 };
+static const ExSmartOptions ExSmartNoLists = { 0, 1, 1 };
 
 /* kind: 'e' Enter, 't' typed character, 'b' backspace */
 static void expect(char kind, const char *before, const char *typed, const char *after, int handled) {
@@ -423,6 +424,244 @@ static void editor_cases(ExRenderer *r) {
     free_editor(e);
 }
 
+
+/* ---- W4: numbers that follow the edit, several cursors, apostrophes, and what the caret is in ---- */
+
+static void renumber_cases(void) {
+    /* Enter starts a new numbered item: the items after it that were consecutive move down one */
+    expect('e', "1. a\001\n2. b\n3. c", NULL, "1. a\n2. \001\n3. b\n4. c", 1);
+    expect('e', "1. a\n2. b\001\n3. c", NULL, "1. a\n2. b\n3. \001\n4. c", 1);
+    expect('e', "1. a\n2. b\n3. c\001", NULL, "1. a\n2. b\n3. c\n4. \001", 1);
+    /* only the items that were in step: a gap stops it, and a list with every number the same is left alone */
+    expect('e', "1. a\001\n2. b\n5. c", NULL, "1. a\n2. \001\n3. b\n5. c", 1);
+    expect('e', "1. a\001\n1. b\n1. c", NULL, "1. a\n2. \001\n1. b\n1. c", 1);
+    expect('e', "3. a\001\n4. b", NULL, "3. a\n4. \001\n5. b", 1);                   /* the first number is the author's */
+    /* children, text under an item and blank lines do not end the list; another kind of item, a shallower line and text do */
+    expect('e', "1. a\001\n   - x\n2. b", NULL, "1. a\n2. \001\n   - x\n3. b", 1);
+    expect('e', "1. a\001\n   text\n2. b", NULL, "1. a\n2. \001\n   text\n3. b", 1);
+    expect('e', "1. a\001\n\n2. b", NULL, "1. a\n2. \001\n\n3. b", 1);
+    expect('e', "1. a\001\n2. b\n- bullet\n3. c", NULL, "1. a\n2. \001\n3. b\n- bullet\n3. c", 1);
+    expect('e', "1. a\001\n2. b\ntext\n3. c", NULL, "1. a\n2. \001\n3. b\ntext\n3. c", 1);
+    expect('e', "1. a\001\n2) b", NULL, "1. a\n2. \001\n2) b", 1);                   /* another delimiter is another list */
+    /* a nested list renumbers its own level only; a quote its own marks */
+    expect('e', "1. a\n   1. x\001\n   2. y\n2. b", NULL, "1. a\n   1. x\n   2. \001\n   3. y\n2. b", 1);
+    expect('e', "> 1. a\001\n> 2. b\n2. c", NULL, "> 1. a\n> 2. \001\n> 3. b\n2. c", 1);
+    expect('e', "9. a\001\n10. b", NULL, "9. a\n10. \001\n11. b", 1);                 /* a longer number */
+    /* an empty numbered item leaves the list: the ones after it close the gap */
+    expect('e', "1. a\n2. \001\n3. b\n4. c", NULL, "1. a\n\001\n2. b\n3. c", 1);
+    expect('e', "1. \001\n2. b", NULL, "\001\n1. b", 1);
+    expect('e', "1. a\n2. \001\n5. b", NULL, "1. a\n\001\n5. b", 1);                  /* out of step: left as it was */
+    /* the numbers are part of the edit's undo step */
+    {
+        ExDoc *d = doc_from("1. a\001\n2. b\n3. c");
+        char *t;
+        ex_doc_smart_enter(d, 0);
+        t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strcmp(t, "1. a\n2. \n3. b\n4. c") == 0); free(t);
+        CHECK(ex_doc_undo(d));
+        t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strcmp(t, "1. a\n2. b\n3. c") == 0); free(t);
+        CHECK(ex_doc_redo(d));
+        t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strcmp(t, "1. a\n2. \n3. b\n4. c") == 0); free(t);
+        CHECK(ex_doc_sel(d, 0).head == 8);                                              /* the caret is in the new item, after a redo too */
+        CHECK(ex_doc_undo(d) && ex_doc_undo(d) == 0);                                   /* nothing else was left behind */
+        ex_doc_free(d);
+    }
+}
+
+/* Enter with several cursors, one undo step */
+static void multi_enter(void) {
+    ExDoc *d;
+    ExSel s[2];
+    char *t;
+    d = ex_doc_create("- a\n- b", 7);
+    s[0].anchor = s[0].head = 3; s[1].anchor = s[1].head = 7;
+    ex_doc_set_selections(d, s, 2);
+    CHECK(ex_doc_smart_enter(d, 0) == 1);
+    t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strcmp(t, "- a\n- \n- b\n- ") == 0); free(t);
+    CHECK(ex_doc_sel_count(d) == 2 && ex_doc_sel(d, 0).head == 6 && ex_doc_sel(d, 1).head == 13);
+    CHECK(ex_doc_undo(d));
+    t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strcmp(t, "- a\n- b") == 0); free(t);
+    ex_doc_free(d);
+    /* a cursor on a line that is not in a list breaks its line; one on an empty item leaves the list */
+    d = ex_doc_create("- a\nplain\n- ", 12);
+    s[0].anchor = s[0].head = 3; s[1].anchor = s[1].head = 12;
+    ex_doc_set_selections(d, s, 2);
+    CHECK(ex_doc_smart_enter(d, 0) == 1);
+    t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strcmp(t, "- a\n- \nplain\n") == 0); free(t);
+    ex_doc_free(d);
+    /* no cursor on a list line: the editor types the line breaks */
+    d = ex_doc_create("a\nb", 3);
+    s[0].anchor = s[0].head = 1; s[1].anchor = s[1].head = 3;
+    ex_doc_set_selections(d, s, 2);
+    CHECK(ex_doc_smart_enter(d, 0) == 0);
+    t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strcmp(t, "a\nb") == 0); free(t);
+    ex_doc_free(d);
+    /* in code: left to the editor, which says so */
+    d = ex_doc_create("- a\n- b", 7);
+    s[0].anchor = s[0].head = 3; s[1].anchor = s[1].head = 7;
+    ex_doc_set_selections(d, s, 2);
+    CHECK(ex_doc_smart_enter(d, 1) == 0);
+    ex_doc_free(d);
+    /* with several cursors nothing is renumbered */
+    d = ex_doc_create("1. a\n2. b", 9);
+    s[0].anchor = s[0].head = 4; s[1].anchor = s[1].head = 9;
+    ex_doc_set_selections(d, s, 2);
+    CHECK(ex_doc_smart_enter(d, 0) == 1);
+    t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strcmp(t, "1. a\n2. \n2. b\n3. ") == 0); free(t);
+    ex_doc_free(d);
+}
+
+static void apostrophes(void) {
+    expect('t', "a \001", "'", "a '\001'", 1);
+    expect('t', "\001", "'", "'\001'", 1);
+    expect('t', "(\001)", "'", "('\001')", 1);
+    expect('t', "don\001", "'", "don\001", 0);                                       /* an apostrophe in a word */
+    expect('t', "5\001", "'", "5\001", 0);
+    expect('t', "'\001", "'", "'\001", 0);                                            /* not two in a row */
+    expect('t', "(a)\001", "'", "(a)\001", 0);                                        /* (a)'s */
+    expect('t', "\\\001", "'", "\\\001", 0);                                          /* escaped */
+    expect('t', "don\001't", "'", "don\001't", 0);
+    expect('t', "'a\001'", "'", "'a'\001", 1);                                        /* the closing one is typed over */
+    expect('t', "don't 'x\001'", "'", "don't 'x'\001", 1);                           /* the apostrophe of don't does not count */
+    expect('t', "a\002bc\003d", "'", "a'\002bc\003'd", 1);                            /* a selection is wrapped */
+    expect('b', "'\001'", NULL, "\001", 1);
+    expect('b', "'a\001'", NULL, "'a\001'", 0);
+    expect('t', "a \001", "\"", "a \"\001\"", 1);                                     /* the double quote is as before */
+    expect('t', "'\001", "\"", "'\001", 0);                                           /* but not after an apostrophe or a backslash */
+    expect('t', "\\\001", "\"", "\\\001", 0);
+}
+
+static void w4_editor_cases(ExRenderer *r) {
+    ExEditor *e;
+    char *t;
+    /* Tab and Shift+Tab move one numbered item and the numbers follow, as one undo step */
+    e = new_editor(r, "1. a\n2. b\n3. c", EX_EDITOR_LIVE, &ALL);
+    ex_doc_set_caret(ex_editor_doc(e), 8);                                           /* in "b" */
+    ex_editor_key(e, r, EX_KEY_TAB, 0);
+    t = text_of(e); CHECK(strcmp(t, "1. a\n\t1. b\n2. c") == 0); free(t);
+    ex_editor_key(e, r, EX_KEY_TAB, EX_MOD_SHIFT);
+    t = text_of(e); CHECK(strcmp(t, "1. a\n2. b\n3. c") == 0); free(t);              /* back to what it was */
+    CHECK(ex_doc_undo(ex_editor_doc(e)));
+    t = text_of(e); CHECK(strcmp(t, "1. a\n\t1. b\n2. c") == 0); free(t);            /* one step each way */
+    CHECK(ex_doc_undo(ex_editor_doc(e)));
+    t = text_of(e); CHECK(strcmp(t, "1. a\n2. b\n3. c") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "1. a\n\t1. x\n2. b\n3. c", EX_EDITOR_LIVE, &ALL);            /* it joins the list beside it at its new level */
+    ex_doc_set_caret(ex_editor_doc(e), 15);                                          /* in "b" */
+    ex_editor_key(e, r, EX_KEY_TAB, 0);
+    t = text_of(e); CHECK(strcmp(t, "1. a\n\t1. x\n\t2. b\n2. c") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "1. a\n\t1. x\n\t2. y\n2. b", EX_EDITOR_LIVE, &ALL);          /* out: it takes the next number up there, and the ones after it follow */
+    ex_doc_set_caret(ex_editor_doc(e), 9);                                           /* in "x" */
+    ex_editor_key(e, r, EX_KEY_TAB, EX_MOD_SHIFT);
+    t = text_of(e); CHECK(strcmp(t, "1. a\n2. x\n\t2. y\n3. b") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "1. a\n2. b", EX_EDITOR_LIVE, &ALL);                          /* the first item moved in has no one before it: 1 */
+    ex_doc_set_caret(ex_editor_doc(e), 3);
+    ex_editor_key(e, r, EX_KEY_TAB, 0);
+    t = text_of(e); CHECK(strcmp(t, "\t1. a\n1. b") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "1. a\n1. b\n1. c", EX_EDITOR_LIVE, &ALL);                    /* every number the same: left alone */
+    ex_doc_set_caret(ex_editor_doc(e), 8);
+    ex_editor_key(e, r, EX_KEY_TAB, 0);
+    t = text_of(e); CHECK(strcmp(t, "1. a\n\t1. b\n1. c") == 0); free(t);
+    free_editor(e);
+
+    /* Delete line takes a numbered item out: the numbers after it close the gap, in the same step */
+    e = new_editor(r, "1. a\n2. b\n3. c\n4. d", EX_EDITOR_LIVE, &ALL);
+    ex_doc_set_caret(ex_editor_doc(e), 7);
+    ex_editor_perform(e, r, EX_ACT_DELETE_LINE, 0);
+    t = text_of(e); CHECK(strcmp(t, "1. a\n2. c\n3. d") == 0); free(t);
+    CHECK(ex_doc_undo(ex_editor_doc(e)));
+    t = text_of(e); CHECK(strcmp(t, "1. a\n2. b\n3. c\n4. d") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "1. a\n2. b\n3. c", EX_EDITOR_LIVE, &ALL);                    /* the first one: the list keeps its first number */
+    ex_doc_set_caret(ex_editor_doc(e), 1);
+    ex_editor_perform(e, r, EX_ACT_DELETE_LINE, 0);
+    t = text_of(e); CHECK(strcmp(t, "1. b\n2. c") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "1. a\n2. b\n3. c", EX_EDITOR_LIVE, &ALL);                    /* the last one: nothing after it */
+    ex_doc_set_caret(ex_editor_doc(e), 13);
+    ex_editor_perform(e, r, EX_ACT_DELETE_LINE, 0);
+    t = text_of(e); CHECK(strcmp(t, "1. a\n2. b") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "1. a\n2. b\n3. c", EX_EDITOR_LIVE, &ExSmartNoLists);         /* smart lists off: a plain delete */
+    ex_doc_set_caret(ex_editor_doc(e), 7);
+    ex_editor_perform(e, r, EX_ACT_DELETE_LINE, 0);
+    t = text_of(e); CHECK(strcmp(t, "1. a\n3. c") == 0); free(t);
+    free_editor(e);
+
+    /* Enter in the editor with several cursors */
+    e = new_editor(r, "- a\n- b", EX_EDITOR_LIVE, &ALL);
+    ex_doc_set_caret(ex_editor_doc(e), 3);
+    ex_doc_add_cursor(ex_editor_doc(e), 7);
+    ex_editor_key(e, r, EX_KEY_ENTER, 0);
+    t = text_of(e); CHECK(strcmp(t, "- a\n- \n- b\n- ") == 0); free(t);
+    type(e, "x");
+    t = text_of(e); CHECK(strcmp(t, "- a\n- x\n- b\n- x") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "```\n- a\n```\n- b", EX_EDITOR_LIVE, &ALL);                  /* one cursor in code: a plain line break for both */
+    ex_doc_set_caret(ex_editor_doc(e), 7);
+    ex_doc_add_cursor(ex_editor_doc(e), 15);
+    ex_editor_key(e, r, EX_KEY_ENTER, 0);
+    t = text_of(e); CHECK(strcmp(t, "```\n- a\n\n```\n- b\n") == 0); free(t);
+    free_editor(e);
+
+    /* a caret on the empty last line of a note that ends inside an open block is in it: the backtick does not pair; once it is closed it does */
+    e = new_editor(r, "```\ncode\n", EX_EDITOR_LIVE, &ALL);
+    type(e, "`");
+    t = text_of(e); CHECK(strcmp(t, "```\ncode\n`") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "```\n", EX_EDITOR_LIVE, &ALL);                                /* just opened */
+    type(e, "`");
+    t = text_of(e); CHECK(strcmp(t, "```\n`") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "```\ncode\n```\n", EX_EDITOR_LIVE, &ALL);
+    type(e, "`");
+    t = text_of(e); CHECK(strcmp(t, "```\ncode\n```\n``") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "$$\nx\n", EX_EDITOR_LIVE, &ALL);
+    type(e, "`");
+    t = text_of(e); CHECK(strcmp(t, "$$\nx\n`") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "---\ntags: a\n", EX_EDITOR_LIVE, &ALL);                       /* a "---" that is never closed is not front matter: nothing is literal */
+    type(e, "`");
+    t = text_of(e); CHECK(strcmp(t, "---\ntags: a\n``") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "---\ntags: a\n---\n", EX_EDITOR_LIVE, &ALL);                  /* closed: the empty line after it is ordinary text */
+    type(e, "`");
+    t = text_of(e); CHECK(strcmp(t, "---\ntags: a\n---\n``") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "%%\nnote\n", EX_EDITOR_LIVE, &ALL);                           /* an open comment block */
+    type(e, "`");
+    t = text_of(e); CHECK(strcmp(t, "%%\nnote\n`") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "text\n", EX_EDITOR_LIVE, &ALL);                               /* ordinary text: pairs as always */
+    type(e, "`");
+    t = text_of(e); CHECK(strcmp(t, "text\n``") == 0); free(t);
+    free_editor(e);
+
+    /* an input method's commit is typed as it is, even a single "(": never paired; a typed one after it is */
+    e = new_editor(r, "", EX_EDITOR_LIVE, &ALL);
+    ex_editor_set_composition(e, "x");
+    ex_editor_text_input(e, "(", 1);
+    t = text_of(e); CHECK(strcmp(t, "(") == 0); free(t);
+    type(e, "[");
+    t = text_of(e); CHECK(strcmp(t, "([]") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "", EX_EDITOR_LIVE, &ALL);                                     /* a composition that was cancelled commits nothing */
+    ex_editor_set_composition(e, "x");
+    ex_editor_key(e, r, EX_KEY_ESCAPE, 0);
+    type(e, "(");
+    t = text_of(e); CHECK(strcmp(t, "()") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "a bc", EX_EDITOR_LIVE, &ALL);                                 /* nor does it wrap a selection */
+    { ExSel s; s.anchor = 2; s.head = 4; ex_doc_set_selections(ex_editor_doc(e), &s, 1); }
+    ex_editor_set_composition(e, "x");
+    ex_editor_text_input(e, "(", 1);
+    t = text_of(e); CHECK(strcmp(t, "a (") == 0); free(t);
+    free_editor(e);
+}
+
 int main(void) {
     ExRenderer *r;
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
@@ -431,11 +670,15 @@ int main(void) {
     if (!r) return 1;
     lists();
     pairs();
+    renumber_cases();
+    multi_enter();
+    apostrophes();
     undo_steps();
     editor_cases(r);
     html_paste_cases(r);
     url_paste_cases(r);
     placeholder_cases(r);
+    w4_editor_cases(r);
     ex_renderer_destroy(r);
     if (failures) { fprintf(stderr, "%d check(s) failed\n", failures); return 1; }
     printf("smart_typing: ok\n");

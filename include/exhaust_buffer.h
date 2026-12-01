@@ -89,6 +89,11 @@ void ex_doc_seal(ExDoc *d);
  * if NULL a caret after each change's inserted text. With coalesce, a single
  * insertion that continues the previous one extends that undo step (typing). */
 int ex_doc_apply(ExDoc *d, const ExChange *changes, size_t n, int coalesce, const ExSel *sel_after, size_t nsel_after);
+/* Adds changes to the undo step the last ex_doc_apply made, so one undo takes both back (a list item that is renumbered because of the
+ * edit before it, W4). The step must be the current one and must have no children (nothing else may have been done since), else -1 and
+ * nothing happens. The changes are sorted, do not overlap and are in the coordinates of the text as it is now. The selections move with
+ * the text (a position inside a replaced range goes to the end of what replaced it); they are not made a new undo step. */
+int ex_doc_amend(ExDoc *d, const ExChange *changes, size_t n);
 /* Replaces every selection with text: typing, pasting. */
 int ex_doc_replace_selections(ExDoc *d, const char *text, size_t len, int coalesce);
 

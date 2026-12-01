@@ -54,6 +54,7 @@ struct ExEditor {
     float scroll_pend;          /* pixels of a wheel turn still to scroll: the view eases towards them, a frame at a time */
     float head;                 /* height of a header widget (the inline title) above the first row: it scrolls with the text */
     char composition[512];
+    int ime_active;                         /* an input method has composed text since the last commit: the commit is never paired or wrapped (W4) */
     float *goal;                 /* per selection: x to keep while moving vertically; <0 none */
     size_t ngoal;
     int last_vertical;
@@ -1537,15 +1538,60 @@ static int literal_cb(const ExMdSpan *sp, void *user) {
         sp->kind == EX_MD_COMMENT_BLOCK || sp->kind == EX_MD_HTML_BLOCK) *(int *)user = 1;
     return 0;
 }
-static int caret_in_literal(ExEditor *e) {
-    ExSel p = ex_doc_sel(e->doc, ex_doc_primary(e->doc));
-    size_t len = ex_buffer_size(buf(e)), from = p.head > 0 ? p.head - 1 : 0, to = p.head + 1 < len ? p.head + 1 : len;
+typedef struct LitEnd { size_t at; int kind; size_t start; int found; } LitEnd;
+/* A literal block whose span reaches the newline before the empty last line. */
+static int literal_end_cb(const ExMdSpan *sp, void *user) {
+    LitEnd *le = user;
+    if ((sp->kind == EX_MD_CODE_BLOCK || sp->kind == EX_MD_MATH_BLOCK || sp->kind == EX_MD_COMMENT_BLOCK || sp->kind == EX_MD_FRONTMATTER) && sp->end >= le->at && !le->found) {
+        le->found = 1; le->kind = (int)sp->kind; le->start = sp->start;
+    }
+    return 0;
+}
+
+/* Is the block that ends on the line above the empty last line still open (no closing line yet)? */
+static int literal_open_above(ExEditor *e, size_t last_nl) {
+    char ln[160];
+    size_t ls, n, i = 0;
+    LitEnd le;
+    le.at = last_nl; le.kind = 0; le.start = 0; le.found = 0;
+    ex_md_visit(e->md, last_nl > 0 ? last_nl - 1 : 0, last_nl, literal_end_cb, &le);
+    if (!le.found) return 0;
+    ls = ex_buffer_line_start(buf(e), ex_buffer_line_of_offset(buf(e), last_nl - 1));
+    if (le.start >= ls) return 1;                                  /* the line above is the one that opened it: nothing closes it yet */
+    n = ex_buffer_read(buf(e), ls, ln, last_nl - ls < sizeof ln - 1 ? last_nl - ls : sizeof ln - 1);
+    ln[n] = 0;
+    while (i < n && ln[i] == ' ' && i < 3) i++;
+    switch (le.kind) {
+    case EX_MD_CODE_BLOCK: return !(strncmp(ln + i, "```", 3) == 0 || strncmp(ln + i, "~~~", 3) == 0);
+    case EX_MD_MATH_BLOCK: return strstr(ln, "$$") == NULL;
+    case EX_MD_COMMENT_BLOCK: return strstr(ln, "%%") == NULL;
+    default: return !(strncmp(ln, "---", 3) == 0 || strncmp(ln, "...", 3) == 0);
+    }
+}
+
+/* Is the text at `off` (a caret) where Markdown has no meaning? A caret on the empty last line of a note that ends inside a fence, a math
+ * block, a comment or a front matter that is not closed is inside it too: the span ends with the last line that has text (W4). */
+static int offset_in_literal(ExEditor *e, size_t off) {
+    size_t len = ex_buffer_size(buf(e)), from = off > 0 ? off - 1 : 0, to = off + 1 < len ? off + 1 : len;
     int in = 0;
     if (e->mode == EX_EDITOR_PLAIN) return 0;
     ensure_md(e);
     if (!e->md || !e->md_valid) return 0;
     ex_md_visit(e->md, from, to, literal_cb, &in);
+    if (!in && off == len && len >= 2) {                      /* the empty last line: is the block above still open? */
+        char c;
+        if (ex_buffer_read(buf(e), len - 1, &c, 1) == 1 && c == '\n') in = literal_open_above(e, len - 1);
+    }
     return in;
+}
+static int caret_in_literal(ExEditor *e) {
+    return offset_in_literal(e, ex_doc_sel(e->doc, ex_doc_primary(e->doc)).head);
+}
+/* Any of the carets: the helpers that act on every cursor stay out when one of them is in such text. */
+static int any_caret_in_literal(ExEditor *e) {
+    size_t n = ex_doc_sel_count(e->doc), i;
+    for (i = 0; i < n; i++) if (offset_in_literal(e, ex_doc_sel(e->doc, i).head)) return 1;
+    return 0;
 }
 static int smart_on(const ExEditor *e) { return e->mode != EX_EDITOR_PLAIN && (e->smart.lists || e->smart.brackets || e->smart.markdown); }
 void ex_editor_set_smart(ExEditor *e, const ExSmartOptions *o) { if (o) e->smart = *o; else memset(&e->smart, 0, sizeof e->smart); }
@@ -1645,9 +1691,11 @@ static void slash_accept(ExEditor *e, ExRenderer *r) {
 
 void ex_editor_text_input(ExEditor *e, const char *text, size_t len) {
     if (len == 0 || e->readonly) return;
+    int ime = e->ime_active;                                       /* a commit that follows a composition is typed as it is (W4) */
+    e->ime_active = 0;
     e->scroll_pend = 0.0f;
     e->composition[0] = 0;
-    if (len == 1 && smart_on(e) && strchr("([{\")]}*_~=$`", text[0]) && ex_doc_smart_type(e->doc, text, len, &e->smart, caret_in_literal(e))) { /* paired, wrapped or typed over */ }
+    if (len == 1 && !ime && smart_on(e) && strchr("([{\")]}*_~=$`'", text[0]) && ex_doc_smart_type(e->doc, text, len, &e->smart, caret_in_literal(e))) { /* paired, wrapped or typed over */ }
     else ex_doc_replace_selections(e->doc, text, len, 1);
     e->last_vertical = 0;
     if (e->link_fn) {
@@ -1678,6 +1726,7 @@ void ex_editor_set_composition(ExEditor *e, const char *utf8) {
     if (n >= sizeof e->composition) n = sizeof e->composition - 1;
     memcpy(e->composition, utf8, n);
     e->composition[n] = 0;
+    if (n) e->ime_active = 1;                                       /* an empty one does not clear it: some systems send it before the commit */
 }
 
 char *ex_editor_selected_text(ExEditor *e, size_t *len) {
@@ -1845,7 +1894,17 @@ static void delete_lines(ExEditor *e, ExRenderer *r) {
     rg = malloc((n ? n : 1) * sizeof *rg);
     if (!rg) return;
     n = line_ranges(e, rg);
-    delete_ranges(e, r, rg, n);
+    {   /* one numbered item deleted: the numbers after it follow (W4) */
+        ExListMark m;
+        size_t line = 0;
+        int numbered = 0;
+        if (n == 1 && e->smart.lists && e->mode != EX_EDITOR_PLAIN) {
+            line = ex_buffer_line_of_offset(buf(e), ex_doc_sel(e->doc, 0).head);
+            numbered = ex_doc_list_probe(e->doc, line, &m);
+        }
+        delete_ranges(e, r, rg, n);
+        if (numbered) ex_doc_list_removed(e->doc, line, &m);
+    }
     free(rg);
 }
 
@@ -1892,13 +1951,13 @@ void ex_editor_perform(ExEditor *e, ExRenderer *r, ExEditAction act, int extend)
     case EX_ACT_DELETE_TO_LINE_END: delete_to_line_edge(e, r, 1); break;
     case EX_ACT_DELETE_LINE: delete_lines(e, r); break;
     case EX_ACT_NEWLINE:
-        if (e->smart.lists && !e->readonly && e->mode != EX_EDITOR_PLAIN && ex_doc_smart_enter(e->doc, caret_in_literal(e))) { e->last_vertical = 0; ensure_visible(e, r); break; }
+        if (e->smart.lists && !e->readonly && e->mode != EX_EDITOR_PLAIN && ex_doc_smart_enter(e->doc, any_caret_in_literal(e))) { e->last_vertical = 0; ensure_visible(e, r); break; }
         ex_editor_text_input(e, "\n", 1); ensure_visible(e, r); break;
     case EX_ACT_TAB:                                                                   /* a list item moves in one level; anywhere else Tab types a tab */
-        if (e->smart.lists && e->mode != EX_EDITOR_PLAIN && !e->readonly && ex_doc_format(e->doc, EX_FMT_INDENT, &e->fmt)) { ensure_visible(e, r); break; }
+        if (e->smart.lists && e->mode != EX_EDITOR_PLAIN && !e->readonly && ex_doc_smart_tab(e->doc, 0, &e->fmt)) { ensure_visible(e, r); break; }
         ex_editor_text_input(e, "\t", 1); break;
     case EX_ACT_BACKTAB:                                                               /* Shift+Tab: a list item moves out one level; elsewhere it does nothing */
-        if (e->mode != EX_EDITOR_PLAIN && !e->readonly && ex_doc_format(e->doc, EX_FMT_UNINDENT, &e->fmt)) ensure_visible(e, r);
+        if (e->mode != EX_EDITOR_PLAIN && !e->readonly && ex_doc_smart_tab(e->doc, 1, &e->fmt)) ensure_visible(e, r);
         break;
     case EX_ACT_SIMPLIFY: {
         ExSel s = ex_doc_sel(e->doc, ex_doc_primary(e->doc));
@@ -1922,6 +1981,7 @@ void ex_editor_perform(ExEditor *e, ExRenderer *r, ExEditAction act, int extend)
 
 void ex_editor_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
     e->scroll_pend = 0.0f;
+    if (key == EX_KEY_ESCAPE) e->ime_active = 0;                      /* a composition that was cancelled commits nothing */
     ExEditAction act;
     int extend;
     if (!e->font) return;
