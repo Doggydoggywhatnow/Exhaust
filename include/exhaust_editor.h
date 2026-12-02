@@ -235,6 +235,11 @@ typedef struct ExListMark { char quote[64]; size_t qn, indent; char delim; unsig
 int ex_doc_list_probe(const ExDoc *d, size_t line, ExListMark *m);
 int ex_doc_list_removed(ExDoc *d, size_t line, const ExListMark *m);
 int ex_doc_smart_tab(ExDoc *d, int outdent, const ExFormatOptions *fmt);
+/* The cells of one line of a Markdown table (W5, the drawn table's cells): for each cell, s..e its text without the blanks around it and from..to everything that
+ * can be typed in it, between the pipe before it (or the start of the line) and the pipe after it (or the end of the line). Returns the number of cells (at most
+ * max), or -1 if the line is not a table row, is longer than 4,000 bytes or has more than max cells. *is_delim_row is set when every cell is dashes (the delimiter row). */
+typedef struct ExTableCell { size_t s, e, from, to; } ExTableCell;
+int ex_table_row(const ExBuffer *b, size_t line, ExTableCell *out, size_t max, int *is_delim_row);
 int ex_doc_smart_enter(ExDoc *d, int in_literal);
 int ex_doc_smart_type(ExDoc *d, const char *text, size_t len, const ExSmartOptions *o, int in_literal);
 int ex_doc_smart_backspace(ExDoc *d, const ExSmartOptions *o, int in_literal);

@@ -363,7 +363,7 @@ EXHAUST_SCRIPT="$work/new_note.script" $lim "$exe" "$vault" >"$work/new_note.log
 unset EXHAUST_OPEN
 if [ -f "$vault/My Note.md" ] && [ "$(cat "$vault/My Note.md")" = "Body text here" ] && [ ! -e "$vault/Untitled.md" ] && [ ! -e "$vault/UntitledMy Note.md" ]; then echo "ok: a new note took its name from the first words typed and its text after Enter"; else echo "FAILED: new note ($(ls "$vault"); $(cat "$vault/My Note.md" 2>/dev/null))"; fail=1; fi
 
-# a table drawn in live preview (the blocks): a click on it opens its source with the caret at its first line, and typing goes there; nothing else of the note changes
+# a table drawn in live preview (the blocks): a click on a cell puts the caret in that cell and the table stays drawn (W5); typing goes into the cell; nothing else of the note changes
 vault="$work/table_block"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"
 printf '# Tbl\n\n| Name | Qty |\n| :--- | --: |\n| a    | 1   |\n| bb   | 22  |\n\nafter\n' > "$vault/Table.md"
 printf '%s\n' 'wait 1200
@@ -377,7 +377,29 @@ quit' > "$work/table_block.script"
 export EXHAUST_OPEN=Table.md
 EXHAUST_SCRIPT="$work/table_block.script" $lim "$exe" "$vault" >"$work/table_block.log" 2>&1
 unset EXHAUST_OPEN
-if grep -qxF 'X| Name | Qty |' "$vault/Table.md" && grep -qxF '| bb   | 22  |' "$vault/Table.md" && grep -qxF 'after' "$vault/Table.md" && [ "$(wc -l < "$vault/Table.md")" -eq 8 ]; then echo "ok: a click on a table drawn in live preview opened its source and the typing went into its first line"; else echo "FAILED: click on a drawn table"; cat "$vault/Table.md"; fail=1; fi
+if grep -qxF '| a    | X1   |' "$vault/Table.md" && grep -qxF '| Name | Qty |' "$vault/Table.md" && grep -qxF '| bb   | 22  |' "$vault/Table.md" && grep -qxF 'after' "$vault/Table.md" && [ "$(wc -l < "$vault/Table.md")" -eq 8 ]; then echo "ok: a click on a cell of a table drawn in live preview put the caret in the cell and the typing went into it"; else echo "FAILED: click on a drawn table"; cat "$vault/Table.md"; fail=1; fi
+
+# the same table, edited with the keys (W5): Tab and Enter move between the cells, and Enter in the last row adds a row
+vault="$work/table_keys"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"
+printf '# Tbl\n\n| Name | Qty |\n| :--- | --: |\n| a    | 1   |\n| bb   | 22  |\n\nafter\n' > "$vault/Table.md"
+printf '%s\n' 'wait 1200
+move 350 258
+down 350 258
+up 350 258
+wait 300
+text Z
+key tab
+text Y
+key enter
+text W
+key enter
+text N
+wait 2200
+quit' > "$work/table_keys.script"
+export EXHAUST_OPEN=Table.md
+EXHAUST_SCRIPT="$work/table_keys.script" $lim "$exe" "$vault" >"$work/table_keys.log" 2>&1
+unset EXHAUST_OPEN
+if grep -qxF '| aZ    | 1Y   |' "$vault/Table.md" && grep -qxF '| bb   | 22W  |' "$vault/Table.md" && grep -q '^|  *|  *N *|$' "$vault/Table.md" && grep -qxF '| Name | Qty |' "$vault/Table.md" && grep -qxF 'after' "$vault/Table.md" && [ "$(wc -l < "$vault/Table.md")" -eq 9 ]; then echo "ok: Tab and Enter moved between the cells of a drawn table, and Enter in the last row added a row"; else echo "FAILED: table keys"; cat "$vault/Table.md"; fail=1; fi
 
 # the default note to open (7a, [files] default_file): a chosen note opens at start instead of the last session; `empty` starts with no note; a note that is not there gives the empty tab
 vault="$work/default_file"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"

@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "exhaust_editor.h"
+#include "exhaust_find.h"
 #include "exhaust_render.h"
 #include "exhaust_text.h"
 #include "exhaust_theme.h"
@@ -56,6 +57,31 @@ static void free_editor(ExEditor *e) { ExDoc *d = ex_editor_doc(e); ex_editor_fr
 static size_t offset_of_line(ExEditor *e, size_t line) { return ex_buffer_line_start(ex_doc_buffer(ex_editor_doc(e)), line); }
 static void caret_line(ExEditor *e, size_t line) { ex_doc_set_caret(ex_editor_doc(e), offset_of_line(e, line)); }
 static char *text_of(ExEditor *e) { return ex_buffer_text(ex_doc_buffer(ex_editor_doc(e)), NULL); }
+
+
+static size_t find_off(ExEditor *e, const char *needle) { char *t = text_of(e); char *p = strstr(t, needle); size_t o = p ? (size_t)(p - t) : (size_t)-1; free(t); return o; }
+static size_t caret_of(ExEditor *e) { return ex_doc_sel(ex_editor_doc(e), 0).head; }
+static int has_text(ExEditor *e, const char *needle) { char *t = text_of(e); int ok = strstr(t, needle) != NULL; free(t); return ok; }
+static size_t line_of(ExEditor *e, size_t off) { return ex_buffer_line_of_offset(ex_doc_buffer(ex_editor_doc(e)), off); }
+static char *g_clip_text;
+static char *clip_get(void *u) { char *c; (void)u; c = malloc(strlen(g_clip_text) + 1); strcpy(c, g_clip_text); return c; }
+static void clip_set(void *u, const char *t) { (void)u; (void)t; }
+
+/* Pixels in a rectangle that differ between two frames (the editor drawn before and after a change). */
+static uint8_t *g_shot;
+static void snap(ExEditor *e, ExRenderer *r, const ExTheme *th) { int w, h; frame(e, r, th); free(g_shot); g_shot = ex_renderer_read_rgb(r, &w, &h); }
+static size_t diff_in(ExRenderer *r, const uint8_t *before, int x0, int y0, int x1, int y1) {
+    int w, h, x, y;
+    uint8_t *now = ex_renderer_read_rgb(r, &w, &h);
+    size_t n = 0;
+    for (y = y0; y < y1 && y < h; y++)
+        for (x = x0; x < x1 && x < w; x++) {
+            const uint8_t *a = before + ((size_t)y * (size_t)w + (size_t)x) * 3, *b = now + ((size_t)y * (size_t)w + (size_t)x) * 3;
+            if (a[0] != b[0] || a[1] != b[1] || a[2] != b[2]) n++;
+        }
+    free(now);
+    return n;
+}
 
 int main(void) {
     ExRenderer *r;
@@ -235,6 +261,255 @@ int main(void) {
             ExSel sel = ex_doc_sel(ex_editor_doc(e), 0);
             CHECK(ex_buffer_line_of_offset(ex_doc_buffer(ex_editor_doc(e)), sel.head) == 4);
         }
+        free_editor(e);
+    }
+
+
+    /* W5: a table is edited where it is drawn. The caret in a cell keeps the table drawn (its lines stay hidden); the keys and typing work on the cell. */
+    {
+        static const char *W5T = "intro\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nend\n";
+        char *t0;
+        e = new_editor(r, W5T, 1, 0);
+        ex_doc_set_caret(ex_editor_doc(e), strlen(W5T));
+        frames(e, r, &th, 4);
+        CHECK(ex_editor_blocks_drawn(e) == 1);
+        ex_doc_set_caret(ex_editor_doc(e), find_off(e, "1 |"));              /* the start of the text of a body cell */
+        frames(e, r, &th, 3);
+        CHECK(ex_editor_blocks_drawn(e) == 1 && ex_editor_line_hidden(e, 4) && ex_editor_line_hidden(e, 5) && !ex_editor_line_hidden(e, 2));
+        t0 = text_of(e);
+        ex_editor_text_input(e, "x", 1);                                    /* typed into the cell, at the caret; nothing else is written */
+        CHECK(has_text(e, "| x1 | 2 |\n| 3 | 4 |\n") && has_text(e, "| a | b |\n|---|---|\n"));
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 1);
+        ex_editor_key(e, r, EX_KEY_TAB, 0);                                  /* the next cell, the caret at the end of its text */
+        ex_editor_text_input(e, "y", 1);
+        CHECK(has_text(e, "| x1 | 2y |"));
+        ex_editor_key(e, r, EX_KEY_TAB, 0);                                  /* past the end of the row: the first cell of the next */
+        ex_editor_text_input(e, "z", 1);
+        CHECK(has_text(e, "| 3z | 4 |"));
+        ex_editor_key(e, r, EX_KEY_TAB, EX_MOD_SHIFT);                       /* back: the end of the cell before it, over the row break */
+        ex_editor_text_input(e, "w", 1);
+        CHECK(has_text(e, "| x1 | 2yw |"));
+        ex_editor_key(e, r, EX_KEY_ENTER, 0);                                /* Enter: the cell below */
+        ex_editor_text_input(e, "e", 1);
+        CHECK(has_text(e, "| 3z | 4e |"));
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 1 && ex_buffer_line_count(ex_doc_buffer(ex_editor_doc(e))) == 9);
+        ex_editor_key(e, r, EX_KEY_ENTER, 0);                                /* Enter in the last row: a new row, and the same column of it */
+        CHECK(ex_buffer_line_count(ex_doc_buffer(ex_editor_doc(e))) == 10 && line_of(e, caret_of(e)) == 6);
+        ex_editor_text_input(e, "n", 1);
+        CHECK(has_text(e, "| n    |\n"));                                  /* an empty cell: the caret is one blank in, not against the pipe */
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 1);                               /* still drawn, with the new row in it */
+        ex_editor_key(e, r, EX_KEY_TAB, 0);                                  /* Tab in the last cell of the last row adds a row too, with the caret in its first cell */
+        CHECK(ex_buffer_line_count(ex_doc_buffer(ex_editor_doc(e))) == 11 && line_of(e, caret_of(e)) == 7);
+        /* undo takes back the row and the typing, step by step: the text comes back as it was */
+        while (ex_doc_undo(ex_editor_doc(e))) {}
+        { char *t = text_of(e); CHECK(strcmp(t, t0) == 0); free(t); }
+        free(t0);
+        free_editor(e);
+    }
+    {
+        static const char *W5T = "intro\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nend\n";
+        size_t b1, c2;
+        char *t0;
+        e = new_editor(r, W5T, 1, 0);
+        ex_doc_set_caret(ex_editor_doc(e), strlen(W5T));
+        frames(e, r, &th, 4);
+        /* Left and Right pass from a cell to the next at its edges; Home and End go to the edges of the text */
+        ex_doc_set_caret(ex_editor_doc(e), find_off(e, "4 |"));
+        frames(e, r, &th, 2);
+        ex_editor_key(e, r, EX_KEY_LEFT, 0);                                 /* at the start of "4": the end of "3" */
+        CHECK(caret_of(e) == find_off(e, "3 |") + 1);
+        ex_editor_key(e, r, EX_KEY_RIGHT, 0);                                /* at the end of "3": the start of "4" */
+        CHECK(caret_of(e) == find_off(e, "4 |"));
+        ex_editor_key(e, r, EX_KEY_END, 0);
+        CHECK(caret_of(e) == find_off(e, "4 |") + 1);
+        ex_editor_key(e, r, EX_KEY_HOME, 0);
+        CHECK(caret_of(e) == find_off(e, "4 |"));
+        /* Backspace at the start of a cell and Delete at its end do nothing: a pipe is never removed, two cells never joined */
+        t0 = NULL;
+        { char *t = text_of(e); t0 = t; }
+        ex_editor_key(e, r, EX_KEY_BACKSPACE, 0);
+        { char *t = text_of(e); CHECK(strcmp(t, t0) == 0); free(t); }
+        ex_editor_key(e, r, EX_KEY_END, 0);
+        ex_editor_key(e, r, EX_KEY_DELETE, 0);
+        { char *t = text_of(e); CHECK(strcmp(t, t0) == 0); free(t); }
+        ex_editor_key(e, r, EX_KEY_BACKSPACE, 0);                            /* inside the text it works */
+        CHECK(has_text(e, "| 3 |  |"));
+        free(t0);
+        /* a pipe is escaped, a line break becomes a space, and so does one in a paste */
+        ex_editor_text_input(e, "a|b", 3);
+        CHECK(has_text(e, "a\\|b"));
+        ex_editor_text_input(e, "c\nd", 3);
+        CHECK(has_text(e, "c d"));
+        {   ExClipboard cb;
+            g_clip_text = "p|q\r\nr";
+            cb.get = clip_get; cb.set = clip_set; cb.user = NULL;
+            ex_editor_set_clipboard(e, &cb);
+            ex_editor_perform(e, r, EX_ACT_PASTE, 0);
+            CHECK(has_text(e, "p\\|q r"));
+        }
+        CHECK(ex_buffer_line_count(ex_doc_buffer(ex_editor_doc(e))) == 9);  /* no line was added by any of it */
+        /* the source shows when the caret is on the delimiter row, or the selection leaves its cell */
+        ex_doc_set_caret(ex_editor_doc(e), find_off(e, "|---|") + 2);
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 0 && !ex_editor_line_hidden(e, 4));
+        b1 = find_off(e, "a |"); c2 = find_off(e, "b |");
+        { ExSel sel; sel.anchor = b1; sel.head = c2 + 1; ex_doc_set_selections(ex_editor_doc(e), &sel, 1); }
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 0);                               /* two cells: the source */
+        { ExSel sel; sel.anchor = b1; sel.head = b1 + 1; ex_doc_set_selections(ex_editor_doc(e), &sel, 1); }
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 1);                               /* the text of one cell: drawn */
+        /* a caret on a row but not in a cell (before the first pipe) goes into the first cell */
+        caret_line(e, 4);
+        frames(e, r, &th, 3);
+        CHECK(ex_editor_blocks_drawn(e) == 1 && caret_of(e) >= find_off(e, "| 1 |") + 1);
+        free_editor(e);
+    }
+    {   /* leaving the table with Up and Down */
+        static const char *W5T = "intro\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nend\n";
+        e = new_editor(r, W5T, 1, 0);
+        ex_doc_set_caret(ex_editor_doc(e), find_off(e, "1 |"));
+        frames(e, r, &th, 3);
+        ex_editor_key(e, r, EX_KEY_UP, 0);                                   /* from a body row: the cell above (the header's), not another line */
+        CHECK(line_of(e, caret_of(e)) == 2);
+        ex_editor_key(e, r, EX_KEY_UP, 0);                                   /* from the header row: out, to the end of the line above */
+        CHECK(line_of(e, caret_of(e)) == 1);
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 1);
+        ex_doc_set_caret(ex_editor_doc(e), find_off(e, "1 |"));
+        frames(e, r, &th, 2);
+        ex_editor_key(e, r, EX_KEY_DOWN, 0);                                 /* from the last row: out, to the start of the line below */
+        CHECK(line_of(e, caret_of(e)) == 5);
+        free_editor(e);
+    }
+    {   /* the mouse: a click in a cell puts the caret in it; double and triple clicks select; a drag stays in the cell */
+        static const char *W5T = "intro\n\n| aa | bb |\n|----|----|\n| 11 | 22 |\n| 33 | 44 |\n\nend\n";
+        float hx, hy, hw, hh, cxb, cyb;
+        e = new_editor(r, W5T, 1, 0);
+        ex_doc_set_caret(ex_editor_doc(e), find_off(e, "bb |"));             /* the header cell "bb": where the drawn table has it */
+        frames(e, r, &th, 3);
+        ex_editor_caret_rect(e, r, &cxb, &cyb, &hw, &hh);
+        ex_doc_set_caret(ex_editor_doc(e), find_off(e, "intro"));            /* out of the table: it is drawn as a picture again */
+        frames(e, r, &th, 3);
+        CHECK(ex_editor_blocks_drawn(e) == 1);
+        hx = cxb + 3.0f; hy = cyb + hh * 2.5f;                               /* the row of "33 44", the column of "bb" */
+        ex_editor_mouse(e, r, EX_MOUSE_DOWN, hx, hy, 0, 1);
+        ex_editor_mouse(e, r, EX_MOUSE_UP, hx, hy, 0, 1);
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 1);                               /* the click did not open the source */
+        CHECK(caret_of(e) >= find_off(e, "44 |") && caret_of(e) <= find_off(e, "44 |") + 2);
+        ex_editor_mouse(e, r, EX_MOUSE_DOWN, hx, hy, 0, 2);                  /* double click: the word */
+        ex_editor_mouse(e, r, EX_MOUSE_UP, hx, hy, 0, 2);
+        {   ExSel sel = ex_doc_sel(ex_editor_doc(e), 0); CHECK(sel.anchor == find_off(e, "44 |") && sel.head == find_off(e, "44 |") + 2); }
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 1);                               /* a selection inside one cell keeps it drawn */
+        ex_editor_mouse(e, r, EX_MOUSE_DOWN, hx, hy, 0, 1);                  /* a drag from the cell far to the right stays in the cell */
+        ex_editor_mouse(e, r, EX_MOUSE_DRAG, hx + 400.0f, hy, 0, 1);
+        ex_editor_mouse(e, r, EX_MOUSE_UP, hx + 400.0f, hy, 0, 1);
+        {   ExSel sel = ex_doc_sel(ex_editor_doc(e), 0);
+            CHECK(sel.head <= find_off(e, "44 |") + 2 && sel.anchor <= find_off(e, "44 |") + 2 && line_of(e, sel.head) == 5); }
+        /* shift and a click do what they did: the caret goes to the source of the table */
+        free_editor(e);
+    }
+
+    /* W5: moving up into a drawn block lands on its last line, down on its first; the lines then go one by one */
+    {
+        static const char *UP = "para\n\n$$\nx\n$$\n\nafter\n";
+        e = new_editor(r, UP, 1, 0);
+        ex_doc_set_caret(ex_editor_doc(e), find_off(e, "after"));
+        frames(e, r, &th, 4);
+        CHECK(ex_editor_blocks_drawn(e) == 1);
+        caret_line(e, 5);                                                  /* the blank line under the block */
+        frames(e, r, &th, 2);
+        ex_editor_key(e, r, EX_KEY_UP, 0);
+        CHECK(line_of(e, caret_of(e)) == 4);                               /* the closing $$, not the first line */
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 0);                             /* the block shows its source */
+        ex_editor_key(e, r, EX_KEY_UP, 0);
+        CHECK(line_of(e, caret_of(e)) == 3);                               /* and the lines go one by one */
+        ex_editor_key(e, r, EX_KEY_UP, 0);
+        CHECK(line_of(e, caret_of(e)) == 2);
+        ex_editor_key(e, r, EX_KEY_UP, 0);
+        CHECK(line_of(e, caret_of(e)) == 1);
+        frames(e, r, &th, 2);
+        CHECK(ex_editor_blocks_drawn(e) == 1);                             /* out of it: drawn again */
+        ex_editor_key(e, r, EX_KEY_DOWN, 0);                               /* down into it: the first line */
+        CHECK(line_of(e, caret_of(e)) == 2);
+        free_editor(e);
+    }
+
+    /* W5: a drawn block that a selection runs over, or that holds a find match, is tinted; the last line's number is drawn in its last row */
+    {
+        static const char *TT = "intro\n\n$$\n\\frac{a}{b}\nx\n$$\n\nlast\n";
+        uint8_t *clean;
+        size_t nclean = 0;
+        int w, h;
+        ExFind *f;
+        e = new_editor(r, TT, 1, 0);
+        ex_doc_set_caret(ex_editor_doc(e), strlen(TT));
+        frames(e, r, &th, 5);
+        CHECK(ex_editor_blocks_drawn(e) == 1);
+        snap(e, r, &th);
+        clean = g_shot; g_shot = NULL;
+        (void)w; (void)h; (void)nclean;
+        /* a selection from the first line to the last covers the equation: the block gets the selection colour over its whole picture */
+        { ExSel sel; sel.anchor = offset_of_line(e, 1); sel.head = offset_of_line(e, 7); ex_doc_set_selections(ex_editor_doc(e), &sel, 1); }
+        frame(e, r, &th); frame(e, r, &th);
+        CHECK(ex_editor_blocks_drawn(e) == 1);                              /* spanned: still drawn */
+        CHECK(diff_in(r, clean, 100, 60, 650, 130) > 500);                  /* the tinted picture of the equation */
+        ex_doc_set_caret(ex_editor_doc(e), strlen(TT));
+        frames(e, r, &th, 3);
+        CHECK(diff_in(r, clean, 100, 60, 650, 130) < 50);                   /* back to the picture as it was */
+        /* a find match inside the block's source tints it in the highlight colour */
+        { ExFindOptions fo = { 0, 1, 0 }; f = ex_find_compile("frac", 4, &fo, NULL, 0); }
+        CHECK(f != NULL);
+        ex_editor_set_find(e, f);
+        frames(e, r, &th, 3);
+        CHECK(diff_in(r, clean, 100, 60, 650, 130) > 500);
+        ex_editor_set_find(e, NULL);
+        ex_find_free(f);
+        frames(e, r, &th, 3);
+        CHECK(diff_in(r, clean, 100, 60, 650, 130) < 50);
+        /* line numbers: the first and the last line of the block are numbered, and only they */
+        ex_editor_set_display(e, 1, 0);
+        frames(e, r, &th, 3);
+        free(clean);
+        snap(e, r, &th);
+        clean = g_shot; g_shot = NULL;
+        ex_editor_set_display(e, 0, 0);
+        frames(e, r, &th, 3);
+        {   /* the numbers are in the gutter: one at the first row of the block, one in its last row, none between */
+            size_t rows = (size_t)(ex_editor_content_height(e, r) / 24.0f + 0.5f), brows, k;
+            size_t band[16];
+            brows = rows >= 5 ? rows - 5 : 0;                               /* all rows less the five of the other lines */
+            for (k = 0; k < 12; k++) band[k] = diff_in(r, clean, 0, (int)k * 24, 60, (int)k * 24 + 24);
+            CHECK(brows >= 2);
+            CHECK(band[2] > 20 && band[2 + brows - 1] > 20);
+            for (k = 3; brows > 2 && k < 2 + brows - 1; k++) CHECK(band[k] == 0);
+        }
+        free(clean);
+        free_editor(e);
+    }
+
+    /* W5: in the cell that is being edited its source is drawn over the picture, so a click there places the caret and does not follow the link drawn under it */
+    {
+        static const char *T2 = "| a | b |\n|---|---|\n| [[Target]] | plain |\n\nend";
+        float cx, cy, cw, ch;
+        e = new_editor(r, T2, 1, 0);
+        ex_editor_set_block_link(e, link_seen, NULL);
+        ex_doc_set_caret(ex_editor_doc(e), strlen(T2));
+        frames(e, r, &th, 4);
+        ex_doc_set_caret(ex_editor_doc(e), find_off(e, "[[Target]]") + 4);
+        frames(e, r, &th, 3);
+        CHECK(ex_editor_blocks_drawn(e) == 1);
+        ex_editor_caret_rect(e, r, &cx, &cy, &cw, &ch);
+        g_link_calls = 0;
+        ex_editor_mouse(e, r, EX_MOUSE_DOWN, cx + 6.0f, cy + ch / 2.0f, 0, 1);
+        ex_editor_mouse(e, r, EX_MOUSE_UP, cx + 6.0f, cy + ch / 2.0f, 0, 1);
+        CHECK(g_link_calls == 0 && line_of(e, caret_of(e)) == 2);
         free_editor(e);
     }
 

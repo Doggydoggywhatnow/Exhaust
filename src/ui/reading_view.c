@@ -64,6 +64,7 @@ struct ExReadingView {
     ExDiagramCache *dgc;               /* layouts of Mermaid diagrams (6d-ii), the same way */
     int dg_budget, dg_pending;         /* at most 3 new diagrams a pass */
     int math_budget, math_pending;     /* equations made in this layout, at most 24 a pass: the rest stay source until the next frame */
+    struct TCell { float x, y, w, h; int row, col; } *tcells; size_t ntcells, captc;   /* the cells of the tables of the last layout, in content coordinates (W5) */
 };
 
 /* ---- storage helpers ---- */
@@ -136,7 +137,7 @@ void ex_readingview_free(ExReadingView *v) {
     if (!v) return;
     ex_reading_free(v->model);
     { size_t i; for (i = 0; i < v->nowned; i++) free(v->owned[i]); free(v->owned); }
-    free(v->src); free(v->plain); free(v->ops); free(v->back); free(v->links); free(v->closed);
+    free(v->src); free(v->plain); free(v->ops); free(v->back); free(v->links); free(v->closed); free(v->tcells);
     ex_mathcache_free(v->math);
     ex_diagcache_free(v->dgc);
     free(v);
@@ -148,6 +149,17 @@ float ex_readingview_scroll_y(const ExReadingView *v) { return v->scroll; }
 float ex_readingview_content_height(const ExReadingView *v) { return v->content_h; }
 int ex_readingview_math_pending(const ExReadingView *v) { return v ? v->math_pending : 0; }
 int ex_readingview_diagram_pending(const ExReadingView *v) { return v ? v->dg_pending : 0; }
+size_t ex_readingview_cell_count(const ExReadingView *v) { return v ? v->ntcells : 0; }
+int ex_readingview_cell(const ExReadingView *v, size_t i, int *row, int *col, float *x, float *y, float *w, float *h) {
+    if (!v || i >= v->ntcells) return 0;
+    if (row) *row = v->tcells[i].row;
+    if (col) *col = v->tcells[i].col;
+    if (x) *x = v->tcells[i].x;
+    if (y) *y = v->tcells[i].y;
+    if (w) *w = v->tcells[i].w;
+    if (h) *h = v->tcells[i].h;
+    return 1;
+}
 char *ex_readingview_plain_text(const ExReadingView *v) { char *p = malloc((v->plain ? strlen(v->plain) : 0) + 1); if (p) strcpy(p, v->plain ? v->plain : ""); return p; }
 
 static void clamp_scroll(ExReadingView *v) {
@@ -462,6 +474,7 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
     float readable = v->unlimited ? 1e9f : 720.0f * scale * (v->page_scale > 0 ? v->page_scale : 1.0f);
     free(v->ops); v->ops = NULL; v->nops = v->capops = 0;
     free(v->back); v->back = NULL; v->nback = v->capback = 0;
+    v->ntcells = 0;
     for (i = 0; i < v->nowned; i++) free(v->owned[i]);
     v->nowned = 0;
     v->nlinks = 0;
@@ -667,6 +680,12 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
                         push_op(&v->ops, &v->nops, &v->capops, &op);
                         xx += w;
                     }
+                    if (v->ntcells == v->captc) {                          /* where this cell is, for the editor that draws the table (W5) */
+                        size_t nc = v->captc ? v->captc * 2 : 32;
+                        struct TCell *nt = realloc(v->tcells, nc * sizeof *nt);
+                        if (nt) { v->tcells = nt; v->captc = nc; }
+                    }
+                    if (v->ntcells < v->captc) { struct TCell *tc = &v->tcells[v->ntcells++]; tc->x = x; tc->y = y; tc->w = cw[c]; tc->h = rowh; tc->row = (int)(k - i); tc->col = (int)c; }
                     x += cw[c];
                 }
                 y += rowh;

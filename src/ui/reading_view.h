@@ -47,5 +47,10 @@ float ex_readingview_content_height(const ExReadingView *v);
 int ex_readingview_math_pending(const ExReadingView *v);
 /* 1 while Mermaid diagrams are still to be laid out (a layout makes at most 3 new ones); for tests. */
 int ex_readingview_diagram_pending(const ExReadingView *v);
+/* The cells of the tables of the last layout (a block of an editor's live preview holds one table), for the editor that edits a drawn table (W5): row 0 is the
+ * header row, then the body rows (the delimiter row is not drawn); the rectangle is in the view's content coordinates, so on screen it is at (viewport x + x,
+ * viewport y + y - scroll). Empty until the view has been laid out. */
+size_t ex_readingview_cell_count(const ExReadingView *v);
+int ex_readingview_cell(const ExReadingView *v, size_t i, int *row, int *col, float *x, float *y, float *w, float *h);
 
 #endif

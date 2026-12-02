@@ -85,6 +85,10 @@ struct ExEditor {
     ExReadingMedia bmedia; int have_media;
     void (*blink)(int kind, const char *target, void *user); void *blink_user;   /* a click on a link or card inside a drawn block */
     ExReadingView *bcap;                         /* the drawn block that took a press, until the release */
+    int tc_valid, tc_ok; size_t tc_first; unsigned long tc_ver;   /* the last check that a drawn table's lines are all table rows (W5) */
+    int tv_valid, tv_ok; uint32_t tv_hash; size_t tv_nc;          /* the last check that a drawn table's picture and source agree (W5) */
+    int cell_drag; size_t cell_s, cell_e, cell_anchor; float cell_tx;   /* a press in a cell: the drag stays in its text (W5) */
+    float cell_hs;                               /* how far the text of the active cell is scrolled sideways, as last drawn */
     ExSmartOptions smart;       /* smart lists and auto-pairing (all off until the application turns them on) */
     unsigned long folds_version;
     int folds_valid;
@@ -121,6 +125,8 @@ struct ExEditor {
 };
 
 static void wrap_free_all(struct ExEditor *e);
+static void sync_goal(struct ExEditor *e, size_t n);
+static void word_bounds(struct ExEditor *e, size_t off, size_t *a, size_t *b);
 
 /* ---- clipboard default ---- */
 
@@ -1033,6 +1039,9 @@ static void blocks_collect(ExEditor *e) {
 static size_t line_of_off(const ExEditor *e, size_t off) { return ex_buffer_line_of_offset(buf(e), off); }
 
 /* A block shows its source while a caret or the end of a selection is in it. The first line of the properties does not count (a note opens with the caret there), unless the properties are hidden. */
+static void table_snap(ExEditor *e, size_t bi);
+static int find_block(const ExEditor *e, size_t line);
+static int table_edit_block(ExEditor *e);
 static int blk_revealed(const ExEditor *e, const Blk *b) {
     size_t k, ns = ex_doc_sel_count(e->doc), from = b->first + ((b->kind == BK_PROPS && e->props_mode == 0) ? 1 : 0);
     for (k = 0; k < ns; k++) {
@@ -1045,7 +1054,7 @@ static int blk_revealed(const ExEditor *e, const Blk *b) {
 
 /* Brings the blocks up to date with the text and the carets. Returns 1 when the set of hidden lines is not what it was. */
 static int blocks_sync(ExEditor *e) {
-    int changed = 0;
+    int changed = 0, edit_bi;
     size_t i;
     unsigned long sig = 2166136261u;
     unsigned long version;
@@ -1058,8 +1067,13 @@ static int blocks_sync(ExEditor *e) {
     version = ex_doc_version(e->doc);
     int rebuilt = 0;
     if (!e->blk_valid || e->blk_version != version) { blocks_collect(e); e->blk_version = version; e->blk_valid = 1; changed = 1; rebuilt = 1; }
+    if (e->nblk && ex_doc_sel_count(e->doc) == 1) {                          /* a caret on a table's row but not in a cell goes to the nearest cell (W5) */
+        int cb = find_block(e, line_of_off(e, ex_doc_sel(e->doc, 0).head));
+        if (cb >= 0 && e->blk[cb].kind == BK_TABLE) table_snap(e, (size_t)cb);
+    }
+    edit_bi = e->nblk ? table_edit_block(e) : -1;                             /* the table whose cell has the caret stays drawn (W5) */
     for (i = 0; i < e->nblk; i++) {
-        int now = !blk_revealed(e, &e->blk[i]);
+        int now = (int)i == edit_bi ? 1 : !blk_revealed(e, &e->blk[i]);
         if (!rebuilt && e->blk[i].shown && !now && e->nseg && e->blk[i].first < e->wn) { e->nseg[e->blk[i].first] = 0; e->vpre_ok = 0; }   /* the caret came in: its own rows again */
         e->blk[i].shown = now;
         sig = (sig ^ (unsigned long)(e->blk[i].shown + 2 * (int)(e->blk[i].first + 1))) * 16777619ul;
@@ -1217,7 +1231,8 @@ static size_t blocks_rows(ExEditor *e, ExRenderer *r, size_t l0, size_t l1, int 
 }
 
 /* Draws the block whose first row is at y (the top of its first row, perhaps above the window). */
-static void blocks_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t i, float y, int lh) {
+static void cell_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, float top, int focused, int blink_on);
+static void blocks_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t i, float y, int lh, int focused, int blink_on) {
     BView *bv = bview_get(e, i);
     float x, w, top, bottom, y0, y1;
     if (!bv) return;
@@ -1234,6 +1249,7 @@ static void blocks_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t i, 
     ex_readingview_draw(bv->v, r, t, e->size);
     if (ex_readingview_math_pending(bv->v) || ex_readingview_diagram_pending(bv->v)) ex_ui_request_frame();   /* the rest of its equations and diagrams come with the next frame */
     ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
+    if (e->blk[i].kind == BK_TABLE) cell_draw(e, r, t, i, top, focused, blink_on);               /* the cell that has the caret shows its text (W5) */
 }
 
 void ex_editor_set_heading_air(ExEditor *e, int on) { on = on != 0; if (e->heading_air != on) { e->heading_air = on; wrap_free_all(e); } }
@@ -1276,6 +1292,477 @@ size_t ex_editor_blocks_drawn(ExEditor *e) {
     fold_sync(e);
     for (i = 0; i < e->nblk; i++) if (blk_drawn_at(e, e->blk[i].first) == (int)i) n++;
     return n;
+}
+
+/* ---- editing a drawn table (W5; docs/formats.md, "Editing a drawn table") ----
+ * While one caret (or one selection inside one cell) is in a cell of a drawn table, the table stays drawn and the cell shows its source: the
+ * caret lives in the table's hidden lines, and what is drawn over the picture of the table is the text of the cell. */
+
+typedef struct ECell {
+    size_t bi, line, vrow, col, ncols;       /* the block, the source line of the caret's row, its row in the drawn table (0 the header), its cell, the cells of the row */
+    ExTableCell c;
+    size_t lo, hi;                           /* the selection, both inside the cell */
+} ECell;
+
+/* An empty cell has its caret one blank in, so what is typed there is not stuck to the pipe. */
+static void cell_norm(ExTableCell *c) {
+    if (c->s == c->e) { size_t p = c->from + 1 <= c->to ? c->from + 1 : c->to; c->s = c->e = p; }
+}
+
+static int find_block(const ExEditor *e, size_t line) {
+    size_t a = 0, z = e->nblk;
+    while (a < z) { size_t m = (a + z) / 2; if (e->blk[m].last < line) a = m + 1; else z = m; }
+    return a < e->nblk && e->blk[a].first <= line ? (int)a : -1;
+}
+
+static BView *bview_find(ExEditor *e, size_t bi) {
+    size_t k;
+    for (k = 0; k < BVIEWS; k++) if (e->bv[k].v && e->bv[k].hash == e->blk[bi].hash && e->bv[k].kind == e->blk[bi].kind) return &e->bv[k];
+    return NULL;
+}
+
+/* Every line of the table is a table row, the second is the delimiter row and no other is. Kept for the version of the text. */
+static int table_src_ok(ExEditor *e, size_t bi) {
+    const Blk *b = &e->blk[bi];
+    unsigned long ver = ex_doc_version(e->doc);
+    ExTableCell cells[64];
+    size_t l, hc = 0;
+    int ok = 1;
+    if (e->tc_valid && e->tc_first == b->first && e->tc_ver == ver) return e->tc_ok;
+    if (b->last < b->first + 1) ok = 0;
+    for (l = b->first; ok && l <= b->last; l++) {
+        int isd = 0, n = ex_table_row(buf(e), l, cells, 64, &isd);
+        if (n < 0) ok = 0;
+        else if (l == b->first) { hc = (size_t)n; if (isd) ok = 0; }
+        else if (l == b->first + 1) { if (!isd || (size_t)n != hc) ok = 0; }
+        else if (isd) ok = 0;
+    }
+    e->tc_valid = 1; e->tc_first = b->first; e->tc_ver = ver; e->tc_ok = ok;
+    return ok;
+}
+
+/* The picture and the source agree: as many rows, and in each row as many cells. A picture that is not made or laid out yet is taken on trust. */
+static int table_view_ok(ExEditor *e, size_t bi) {
+    const Blk *b = &e->blk[bi];
+    BView *bv = bview_find(e, bi);
+    size_t nc, i, rows = b->last - b->first, l;
+    int ok = 1;
+    int *per;
+    if (!bv || !bv->v) return 1;
+    nc = ex_readingview_cell_count(bv->v);
+    if (nc == 0) return 1;
+    if (e->tv_valid && e->tv_hash == bv->hash && e->tv_nc == nc) return e->tv_ok;
+    per = calloc(rows + 1, sizeof *per);
+    if (!per) return 0;
+    for (i = 0; i < nc; i++) {
+        int row, col;
+        if (!ex_readingview_cell(bv->v, i, &row, &col, NULL, NULL, NULL, NULL) || row < 0 || (size_t)row >= rows) { ok = 0; break; }
+        per[row]++;
+    }
+    for (l = 0; ok && l < rows; l++) {
+        ExTableCell cells[64];
+        size_t line = l == 0 ? b->first : b->first + 1 + l;
+        int n = ex_table_row(buf(e), line, cells, 64, NULL);
+        if (n < 0 || per[l] != n) ok = 0;
+    }
+    free(per);
+    e->tv_valid = 1; e->tv_hash = bv->hash; e->tv_nc = nc; e->tv_ok = ok;
+    return ok;
+}
+
+/* The cell the caret (or the selection) is in, if the table can be edited where it is drawn. */
+static int edit_cell_src(ExEditor *e, ECell *ec) {
+    ExSel s;
+    size_t lo_, hi_, line, k;
+    int bi, n, isd = 0;
+    ExTableCell cells[64];
+    if (!e->blocks_on || e->mode != EX_EDITOR_LIVE || e->nblk == 0 || ex_doc_sel_count(e->doc) != 1) return 0;
+    s = ex_doc_sel(e->doc, 0);
+    lo_ = lo(s); hi_ = hi(s);
+    line = line_of_off(e, lo_);
+    if (line_of_off(e, hi_) != line) return 0;
+    bi = find_block(e, line);
+    if (bi < 0 || e->blk[bi].kind != BK_TABLE || line == e->blk[bi].first + 1) return 0;
+    if (!table_src_ok(e, (size_t)bi)) return 0;
+    n = ex_table_row(buf(e), line, cells, 64, &isd);
+    if (n <= 0 || isd) return 0;
+    for (k = 0; k < (size_t)n; k++) if (cells[k].from <= lo_ && hi_ <= cells[k].to) break;
+    if (k == (size_t)n || cells[k].e - cells[k].s > 2000) return 0;
+    cell_norm(&cells[k]);
+    ec->bi = (size_t)bi; ec->line = line; ec->vrow = line == e->blk[bi].first ? 0 : line - e->blk[bi].first - 1;
+    ec->col = k; ec->ncols = (size_t)n; ec->c = cells[k]; ec->lo = lo_; ec->hi = hi_;
+    return 1;
+}
+
+/* The block of the table whose cell has the caret or the selection, drawn and editable where it is, or -1. */
+static int table_edit_block(ExEditor *e) {
+    ECell ec;
+    return edit_cell_src(e, &ec) && table_view_ok(e, ec.bi) ? (int)ec.bi : -1;
+}
+
+/* A caret on a header or body row that is not in any cell (before the first pipe, after the last) goes to the nearest cell. */
+static void table_snap(ExEditor *e, size_t bi) {
+    ExSel s;
+    size_t line, head;
+    ExTableCell cells[64];
+    int n, isd = 0;
+    size_t k;
+    if (e->mode != EX_EDITOR_LIVE || ex_doc_sel_count(e->doc) != 1) return;
+    s = ex_doc_sel(e->doc, 0);
+    if (s.anchor != s.head) return;
+    head = s.head;
+    line = line_of_off(e, head);
+    if (line < e->blk[bi].first || line > e->blk[bi].last || line == e->blk[bi].first + 1 || !table_src_ok(e, bi)) return;
+    n = ex_table_row(buf(e), line, cells, 64, &isd);
+    if (n <= 0 || isd) return;
+    for (k = 0; k < (size_t)n; k++) if (cells[k].from <= head && head <= cells[k].to) return;
+    ex_doc_set_caret(e->doc, head < cells[0].from ? cells[0].from : cells[n - 1].to);
+}
+
+/* Where the active cell is on the screen and how its text is laid in it. */
+typedef struct CellGeom {
+    float wx, wy, cw, ch;                    /* the cell, in window pixels */
+    float tx, inset;                         /* where the text starts (scrolled), and the room left of it */
+    float caret_x, w_total;                  /* the caret and the whole text, from tx */
+    char text[2048]; size_t n;               /* the source of the cell */
+} CellGeom;
+
+/* The geometry of the cell (line, col) of block bi; caret_off is the caret's offset in the cell, or (size_t)-1 for a cell that has none (its text starts at the left). */
+static int cell_geom(ExEditor *e, ExRenderer *r, size_t bi, size_t line, size_t col, size_t caret_off, CellGeom *g) {
+    const Blk *b = &e->blk[bi];
+    BView *bv = bview_find(e, bi);
+    ExTableCell cells[64];
+    size_t i, nc, vrow = line == b->first ? 0 : line - b->first - 1, caret_in;
+    int n = ex_table_row(buf(e), line, cells, 64, NULL), lh = line_height_px(e, r);
+    float cx = 0, cy = 0, cw = 0, ch = 0, avail, top, x0, em = e->size * ex_renderer_scale(r);
+    int found = 0;
+    if (n <= 0 || col >= (size_t)n || !bv || !bv->v || b->first >= e->wn) return 0;
+    nc = ex_readingview_cell_count(bv->v);
+    for (i = 0; i < nc; i++) {
+        int row, cl;
+        if (ex_readingview_cell(bv->v, i, &row, &cl, &cx, &cy, &cw, &ch) && (size_t)row == vrow && (size_t)cl == col) { found = 1; break; }
+    }
+    if (!found) return 0;
+    top = e->vy + (float)vrow_of_line(e, b->first) * (float)lh - ts(e);
+    x0 = e->vx + (float)pad_e(e, r);
+    g->wx = x0 + cx; g->wy = top + cy; g->cw = cw; g->ch = ch;
+    g->inset = 0.25f * em;
+    g->n = cells[col].e - cells[col].s;
+    if (g->n >= sizeof g->text) g->n = sizeof g->text - 1;
+    g->n = ex_buffer_read(buf(e), cells[col].s, g->text, g->n);
+    g->text[g->n] = 0;
+    g->w_total = ex_text_measure(r, e->font, e->size, g->text, g->n);
+    caret_in = caret_off == (size_t)-1 ? 0 : (caret_off < cells[col].s ? 0 : caret_off - cells[col].s);
+    if (caret_in > g->n) caret_in = g->n;
+    g->caret_x = ex_text_measure(r, e->font, e->size, g->text, caret_in);
+    avail = cw - 2.0f * g->inset;
+    {   /* long text scrolls so that the caret stays in view */
+        float hs = 0;
+        if (caret_off != (size_t)-1 && g->caret_x > avail - 0.5f * em) hs = g->caret_x - (avail - 0.5f * em);
+        g->tx = g->wx + g->inset - hs;
+        if (caret_off != (size_t)-1) e->cell_hs = hs;
+    }
+    return 1;
+}
+
+static size_t raw_offset_at(ExEditor *e, ExRenderer *r, const char *t, size_t n, float rel) {
+    size_t i = 0;
+    float prev = 0;
+    if (rel <= 0) return 0;
+    while (i < n) {
+        size_t j = i + 1;
+        float w;
+        while (j < n && ((unsigned char)t[j] & 0xC0) == 0x80) j++;
+        w = ex_text_measure(r, e->font, e->size, t, j);
+        if (rel < (prev + w) / 2.0f) return i;
+        prev = w; i = j;
+    }
+    return n;
+}
+
+static void cell_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, float top, int focused, int blink_on) {
+    ECell ec;
+    CellGeom g;
+    ExFontMetrics m;
+    ExColor accent = ex_theme_color(t, EX_COLOR_ACCENT);
+    float bw = (float)ex_px(r, 1.5f), y0, y1, ty;
+    (void)top;
+    if (!edit_cell_src(e, &ec) || ec.bi != bi || !table_view_ok(e, bi)) return;
+    if (!cell_geom(e, r, bi, ec.line, ec.col, ec.hi == ec.lo ? ec.lo : ec.hi, &g)) return;
+    y0 = g.wy > e->vy ? g.wy : e->vy;
+    y1 = g.wy + g.ch < e->vy + e->vh ? g.wy + g.ch : e->vy + e->vh;
+    if (y1 <= y0) return;
+    ex_set_clip(r, (int)g.wx, (int)y0, (int)g.cw + 1, (int)(y1 - y0));
+    ex_fill_rect(r, g.wx, g.wy, g.cw, g.ch, ex_theme_color(t, EX_COLOR_SURFACE));
+    if (ec.lo != ec.hi) {                                                  /* the selection, inside the cell */
+        size_t a = ec.lo > ec.c.s ? ec.lo - ec.c.s : 0, z = ec.hi > ec.c.s ? ec.hi - ec.c.s : 0;
+        float x0, x1;
+        if (a > g.n) a = g.n;
+        if (z > g.n) z = g.n;
+        x0 = ex_text_measure(r, e->font, e->size, g.text, a); x1 = ex_text_measure(r, e->font, e->size, g.text, z);
+        ex_fill_rect(r, g.tx + x0, g.wy + (float)ex_px(r, 2), x1 - x0, g.ch - (float)ex_px(r, 4), ex_theme_color(t, EX_COLOR_SELECTION));
+    }
+    ty = g.wy + g.ch / 2.0f;
+    if (ex_text_metrics(r, e->font, e->size, &m) == 0) ty = g.wy + (g.ch - (float)m.line_height) / 2.0f;
+    ex_text_draw(r, e->font, e->size, g.tx, ty, g.text, g.n, ex_theme_color(t, EX_COLOR_TEXT));
+    if (focused && blink_on) {
+        size_t off = ec.hi;                                               /* the caret is at the head of the selection */
+        ExSel sl = ex_doc_sel(e->doc, 0);
+        float cx;
+        off = sl.head;
+        { size_t in = off > ec.c.s ? off - ec.c.s : 0; if (in > g.n) in = g.n; cx = g.tx + ex_text_measure(r, e->font, e->size, g.text, in); }
+        ex_fill_rect(r, cx, g.wy + (float)ex_px(r, 3), bw, g.ch - (float)ex_px(r, 6), ex_theme_color(t, EX_COLOR_CURSOR));
+    }
+    ex_fill_rect(r, g.wx, g.wy, g.cw, bw, accent);                          /* the focus ring */
+    ex_fill_rect(r, g.wx, g.wy + g.ch - bw, g.cw, bw, accent);
+    ex_fill_rect(r, g.wx, g.wy, bw, g.ch, accent);
+    ex_fill_rect(r, g.wx + g.cw - bw, g.wy, bw, g.ch, accent);
+    ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
+}
+
+/* The source line that is `step` rows from `line` in the table (the delimiter row is passed over), or (size_t)-1 outside it. */
+static size_t table_line_step(const Blk *b, size_t line, int step) {
+    long l = (long)line + step;
+    if (step > 0 && line == b->first) l = (long)b->first + 2;
+    if (step < 0 && line == b->first + 2) l = (long)b->first;
+    if (l < (long)b->first || l > (long)b->last) return (size_t)-1;
+    return (size_t)l;
+}
+
+/* The caret goes into the cell (line, col) of the table: to the end of its text, or its start. */
+static void cell_goto(ExEditor *e, size_t line, size_t col, int at_end) {
+    ExTableCell cells[64];
+    int n = ex_table_row(buf(e), line, cells, 64, NULL);
+    if (n <= 0) return;
+    if (col >= (size_t)n) col = (size_t)n - 1;
+    cell_norm(&cells[col]);
+    ex_doc_set_caret(e->doc, at_end ? cells[col].e : cells[col].s);
+    e->last_vertical = 0;
+}
+
+static size_t cells_in_line(ExEditor *e, size_t line) {
+    ExTableCell cells[64];
+    int n = ex_table_row(buf(e), line, cells, 64, NULL);
+    return n > 0 ? (size_t)n : 0;
+}
+
+static void cell_delete(ExEditor *e, size_t from, size_t to) {
+    ExChange c;
+    ExSel after;
+    if (to <= from || e->readonly) return;
+    c.offset = from; c.remove_len = to - from; c.text = ""; c.text_len = 0;
+    after.anchor = after.head = from;
+    ex_doc_apply(e->doc, &c, 1, 0, &after, 1);
+}
+
+/* The keys of the active cell (see "Editing a drawn table"). Returns 1 if the key was taken. */
+static int cell_key(ExEditor *e, ExRenderer *r, ExEditAction act, int extend) {
+    ECell ec;
+    const Blk *b;
+    size_t line, col, t, l2;
+    int add = 0;
+    if (!e->blocks_on || e->mode != EX_EDITOR_LIVE) return 0;
+    fold_sync(e);
+    if (!edit_cell_src(e, &ec) || !table_view_ok(e, ec.bi)) return 0;
+    b = &e->blk[ec.bi];
+    line = ec.line; col = ec.col;
+    (void)r;
+    switch (act) {
+    case EX_ACT_TAB: case EX_ACT_BACKTAB: {
+        if (act == EX_ACT_TAB) {
+            if (col + 1 < ec.ncols) { cell_goto(e, line, col + 1, 1); return 1; }
+            l2 = table_line_step(b, line, 1);
+            if (l2 == (size_t)-1) add = 1; else { cell_goto(e, l2, 0, 1); return 1; }
+        } else {
+            if (col > 0) { cell_goto(e, line, col - 1, 1); return 1; }
+            l2 = table_line_step(b, line, -1);
+            if (l2 != (size_t)-1) cell_goto(e, l2, cells_in_line(e, l2) - 1, 1);
+            return 1;
+        }
+        break;
+    }
+    case EX_ACT_NEWLINE:
+        l2 = table_line_step(b, line, 1);
+        if (l2 == (size_t)-1) add = 1; else { cell_goto(e, l2, col, 1); return 1; }
+        break;
+    case EX_ACT_DOWN:
+        if (extend) return 0;
+        l2 = table_line_step(b, line, 1);
+        if (l2 != (size_t)-1) cell_goto(e, l2, col, 1);
+        else if (b->last + 1 < line_count(e)) { ex_doc_set_caret(e->doc, ex_buffer_line_start(buf(e), b->last + 1)); e->last_vertical = 0; }
+        return 1;
+    case EX_ACT_UP:
+        if (extend) return 0;
+        l2 = table_line_step(b, line, -1);
+        if (l2 != (size_t)-1) cell_goto(e, l2, col, 1);
+        else if (b->first > 0) { size_t st, en, nx; line_range(e, b->first - 1, &st, &en, &nx); ex_doc_set_caret(e->doc, en); e->last_vertical = 0; }
+        return 1;
+    case EX_ACT_LEFT:
+        if (extend || ec.lo != ec.hi || ec.lo > ec.c.s) return 0;
+        if (col > 0) { cell_goto(e, line, col - 1, 1); return 1; }
+        l2 = table_line_step(b, line, -1);
+        if (l2 != (size_t)-1) cell_goto(e, l2, cells_in_line(e, l2) - 1, 1);
+        return 1;
+    case EX_ACT_RIGHT:
+        if (extend || ec.lo != ec.hi || ec.lo < ec.c.e) return 0;
+        if (col + 1 < ec.ncols) { cell_goto(e, line, col + 1, 0); return 1; }
+        l2 = table_line_step(b, line, 1);
+        if (l2 != (size_t)-1) cell_goto(e, l2, 0, 0);
+        return 1;
+    case EX_ACT_LINE_START:
+        if (extend) return 0;
+        ex_doc_set_caret(e->doc, ec.c.s); e->last_vertical = 0; return 1;
+    case EX_ACT_LINE_END:
+        if (extend) return 0;
+        ex_doc_set_caret(e->doc, ec.c.e); e->last_vertical = 0; return 1;
+    case EX_ACT_DELETE_BACK:
+        if (ec.lo != ec.hi) return 0;
+        return ec.lo <= ec.c.s;                                            /* at the start of the text: nothing, so the blanks and a pipe are never removed */
+    case EX_ACT_DELETE_FORWARD:
+        if (ec.lo != ec.hi) return 0;
+        return ec.lo >= ec.c.e;
+    case EX_ACT_DELETE_WORD_BACK:
+        if (ec.lo != ec.hi) return 0;
+        t = word_move(e, ec.lo, -1);
+        cell_delete(e, t < ec.c.s ? ec.c.s : t, ec.lo);
+        return 1;
+    case EX_ACT_DELETE_WORD_FORWARD:
+        if (ec.lo != ec.hi) return 0;
+        t = word_move(e, ec.lo, 1);
+        cell_delete(e, ec.lo, t > ec.c.e ? ec.c.e : t);
+        return 1;
+    case EX_ACT_DELETE_TO_LINE_START: if (ec.lo != ec.hi) return 0; cell_delete(e, ec.c.s, ec.lo); return 1;
+    case EX_ACT_DELETE_TO_LINE_END: if (ec.lo != ec.hi) return 0; cell_delete(e, ec.lo, ec.c.e); return 1;
+    default: return 0;
+    }
+    if (add) {                                                             /* past the last row: a new one below, and the caret in it */
+        if (e->readonly) return 1;
+        ex_doc_set_caret(e->doc, ec.c.e);
+        if (ex_doc_table(e->doc, EX_TBL_ROW_BELOW)) cell_goto(e, act == EX_ACT_TAB ? b->last + 1 : b->last + 1, act == EX_ACT_TAB ? 0 : col, 1);
+        return 1;
+    }
+    return 1;
+}
+
+/* Text typed or pasted into a cell: a line break is a space and a pipe is an escaped one. malloc'ed, or NULL when it needs no change. */
+static char *cell_text(const char *t, size_t len, size_t *out_len) {
+    size_t i, extra = 0, w = 0;
+    char *o;
+    for (i = 0; i < len; i++) if (t[i] == '|') extra++;
+    for (i = 0; i < len; i++) if (t[i] == '\n' || t[i] == '\r' || t[i] == '|') break;
+    if (i == len) return NULL;
+    o = malloc(len + extra + 1);
+    if (!o) return NULL;
+    for (i = 0; i < len; i++) {
+        if (t[i] == '\r') { if (i + 1 < len && t[i + 1] == '\n') continue; o[w++] = ' '; }
+        else if (t[i] == '\n') o[w++] = ' ';
+        else if (t[i] == '|' && !(w > 0 && o[w - 1] == '\\')) { o[w++] = '\\'; o[w++] = '|'; }
+        else o[w++] = t[i];
+    }
+    o[w] = 0;
+    *out_len = w;
+    return o;
+}
+
+/* A press in a cell of a drawn table puts the caret in it. Returns 1 if the press was taken. */
+static int cell_press(ExEditor *e, ExRenderer *r, float x, float y, int clicks) {
+    int lh = line_height_px(e, r), bi;
+    long row;
+    size_t line, k, nc, vrow, col = 0;
+    BView *bv;
+    const Blk *b;
+    int found = 0;
+    ECell act;
+    if (!e->nblk || y < e->vy || y >= e->vy + e->vh || x < e->vx || x >= e->vx + e->vw) return 0;
+    geometry(e, r);
+    row = (long)floorf((y - e->vy + ts(e)) / (float)(lh > 0 ? lh : 1));
+    if (row < 0 || (size_t)row >= vrow_total(e)) return 0;
+    line = line_of_vrow(e, (size_t)row, NULL);
+    bi = blk_drawn_at(e, line);
+    if (bi < 0 || e->blk[bi].kind != BK_TABLE || !table_src_ok(e, (size_t)bi)) return 0;
+    b = &e->blk[bi];
+    bv = bview_find(e, (size_t)bi);
+    if (!bv || !bv->v || !table_view_ok(e, (size_t)bi)) return 0;
+    nc = ex_readingview_cell_count(bv->v);
+    {
+        float top = e->vy + (float)vrow_of_line(e, b->first) * (float)lh - ts(e), x0 = e->vx + (float)pad_e(e, r);
+        for (k = 0; k < nc; k++) {
+            int rw, cl;
+            float cx, cy, cw, ch;
+            if (!ex_readingview_cell(bv->v, k, &rw, &cl, &cx, &cy, &cw, &ch)) continue;
+            if (x >= x0 + cx && x < x0 + cx + cw && y >= top + cy && y < top + cy + ch) { vrow = (size_t)rw; col = (size_t)cl; found = 1; break; }
+        }
+    }
+    if (!found) return 0;
+    line = vrow == 0 ? b->first : b->first + 1 + vrow;
+    {
+        CellGeom g;
+        ExTableCell cells[64];
+        int n = ex_table_row(buf(e), line, cells, 64, &(int){0});
+        size_t off, a, z;
+        int active = edit_cell_src(e, &act) && act.bi == (size_t)bi && act.line == line && act.col == col;
+        if (n <= 0 || col >= (size_t)n || cells[col].e - cells[col].s > 2000) return 0;
+        cell_norm(&cells[col]);
+        if (!cell_geom(e, r, (size_t)bi, line, col, active ? ex_doc_sel(e->doc, 0).head : (size_t)-1, &g)) return 0;
+        if (!active) g.tx = g.wx + g.inset;
+        off = cells[col].s + raw_offset_at(e, r, g.text, g.n, x - g.tx);
+        a = z = off;
+        if (clicks >= 3) { a = cells[col].s; z = cells[col].e; }
+        else if (clicks == 2) {
+            size_t ws, we;
+            word_bounds(e, off, &ws, &we);
+            a = ws < cells[col].s ? cells[col].s : ws; z = we > cells[col].e ? cells[col].e : we;
+        }
+        {
+            ExSel sel;
+            sel.anchor = a; sel.head = z;
+            ex_doc_set_selections(e->doc, &sel, 1);
+        }
+        e->cell_drag = 1; e->cell_s = cells[col].s; e->cell_e = cells[col].e; e->cell_anchor = a; e->cell_tx = g.tx;
+        e->drag_anchor = a; e->dragging = 0;
+        sync_goal(e, 1);
+        e->last_vertical = 0;
+    }
+    return 1;
+}
+
+static void cell_drag(ExEditor *e, ExRenderer *r, float x) {
+    char text[2048];
+    size_t n = e->cell_e - e->cell_s, off;
+    ExSel sel;
+    if (n >= sizeof text) n = sizeof text - 1;
+    n = ex_buffer_read(buf(e), e->cell_s, text, n);
+    off = e->cell_s + raw_offset_at(e, r, text, n, x - e->cell_tx);
+    sel.anchor = e->cell_anchor; sel.head = off;
+    ex_doc_set_selections(e->doc, &sel, 1);
+}
+
+/* Is the point inside the cell that is being edited? (Its text is drawn over the picture, so a link under it is not clickable.) */
+static int in_active_cell(ExEditor *e, ExRenderer *r, float x, float y) {
+    ECell ec;
+    CellGeom g;
+    if (!edit_cell_src(e, &ec) || !table_view_ok(e, ec.bi)) return 0;
+    if (!cell_geom(e, r, ec.bi, ec.line, ec.col, ex_doc_sel(e->doc, 0).head, &g)) return 0;
+    return x >= g.wx && x < g.wx + g.cw && y >= g.wy && y < g.wy + g.ch;
+}
+
+/* Scrolls the active cell into view. Returns 1 if there is one. */
+static int cell_visible(ExEditor *e, ExRenderer *r) {
+    ECell ec;
+    CellGeom g;
+    int lh = line_height_px(e, r);
+    float top, bottom, base;
+    const Blk *b;
+    if (!edit_cell_src(e, &ec) || !table_view_ok(e, ec.bi)) return 0;
+    if (!cell_geom(e, r, ec.bi, ec.line, ec.col, ec.hi, &g)) return 0;
+    b = &e->blk[ec.bi];
+    base = (float)vrow_of_line(e, b->first) * (float)lh;
+    top = base + (g.wy - (e->vy + base - ts(e)));                          /* the cell's y in the text's own coordinates */
+    bottom = top + g.ch;
+    if (top < ts(e)) e->scroll_y = top + e->head;
+    else if (bottom > ts(e) + e->vh) e->scroll_y = bottom - e->vh + e->head;
+    if (e->scroll_y < 0) e->scroll_y = 0;
+    return 1;
 }
 
 /* Measures what the screen needs, and keeps the place the view is at when the measures change the rows above it. */
@@ -1374,6 +1861,13 @@ static void sync_goal(ExEditor *e, size_t n) {
     }
 }
 
+static int cell_visible(ExEditor *e, ExRenderer *r);
+static int cell_key(ExEditor *e, ExRenderer *r, ExEditAction act, int extend);
+static char *cell_text(const char *t, size_t len, size_t *out_len);
+static int cell_press(ExEditor *e, ExRenderer *r, float x, float y, int clicks);
+static void cell_drag(ExEditor *e, ExRenderer *r, float x);
+static int in_active_cell(ExEditor *e, ExRenderer *r, float x, float y);
+static int edit_cell_src(ExEditor *e, struct ECell *ec);
 static void ensure_visible(ExEditor *e, ExRenderer *r) {
     ExSel p;
     size_t line, seg = 0, pre;
@@ -1381,6 +1875,7 @@ static void ensure_visible(ExEditor *e, ExRenderer *r) {
     float top, bottom;
     if (e->vh <= 0 || !e->font) return;
     geometry(e, r);
+    if (cell_visible(e, r)) return;                                          /* the caret is in a cell of a drawn table (W5) */
     p = ex_doc_sel(e->doc, ex_doc_primary(e->doc));
     line = ex_buffer_line_of_offset(buf(e), p.head);
     lh = line_height_px(e, r);
@@ -1458,6 +1953,10 @@ static void move_vertical(ExEditor *e, ExRenderer *r, int lines, int shift) {
             while (t > 0 && (size_t)t + 1 < rows && vrow_is_air(e, (size_t)t)) t += lines < 0 ? -1 : 1;
         }
         target = line_of_vrow(e, (size_t)t, &tseg);
+        if (lines < 0 && e->nblk) {                                                      /* up into a drawn block: its last line (down lands on its first), and the lines then go one by one (W5) */
+            int bk = blk_drawn_at(e, target);
+            if (bk >= 0 && e->blk[bk].last > e->blk[bk].first && line > e->blk[bk].last) { target = e->blk[bk].last; tseg = 0; }
+        }
         wrap_line(e, r, target, &tw);
         if (tseg >= tw.n) tseg = tw.n - 1;
         heads[i] = offset_in_row(e, r, target, &tw, tseg, x);
@@ -1689,7 +2188,19 @@ static void slash_accept(ExEditor *e, ExRenderer *r) {
     ensure_visible(e, r);
 }
 
+static void text_input_raw(ExEditor *e, const char *text, size_t len);
 void ex_editor_text_input(ExEditor *e, const char *text, size_t len) {
+    char *cell = NULL;
+    size_t clen = 0;
+    if (len && !e->readonly && e->blocks_on && e->mode == EX_EDITOR_LIVE) {     /* typed into a cell of a drawn table: no line break, no bare pipe (W5) */
+        ECell ec;
+        fold_sync(e);
+        if (edit_cell_src(e, &ec)) cell = cell_text(text, len, &clen);
+    }
+    if (cell) { text_input_raw(e, cell, clen); free(cell); }
+    else text_input_raw(e, text, len);
+}
+static void text_input_raw(ExEditor *e, const char *text, size_t len) {
     if (len == 0 || e->readonly) return;
     int ime = e->ime_active;                                       /* a commit that follows a composition is typed as it is (W4) */
     e->ime_active = 0;
@@ -1754,6 +2265,11 @@ static void paste(ExEditor *e, int plain) {
     size_t n = ex_doc_sel_count(e->doc), lines = 1, i, len;
     if (!text) { if (e->paste_hook) e->paste_hook(e->paste_user); return; }
     len = strlen(text);
+    if (e->blocks_on && e->mode == EX_EDITOR_LIVE) {                           /* into a cell of a drawn table: one line, no bare pipe (W5) */
+        ECell ec;
+        fold_sync(e);
+        if (edit_cell_src(e, &ec)) { size_t cl = 0; char *c = cell_text(text, len, &cl); if (c) { free(text); text = c; len = cl; } }
+    }
     if (!plain && e->smart.links && e->mode != EX_EDITOR_PLAIN && ex_doc_sel_count(e->doc) == 1) {      /* a web address pasted over selected words makes them its link */
         ExSel s = ex_doc_sel(e->doc, 0);
         size_t a = lo(s), z = hi(s), tl = len;
@@ -1923,6 +2439,7 @@ void ex_editor_table(ExEditor *e, ExTableCmd c) {
 int ex_editor_table_can(ExEditor *e, ExTableCmd c) { return !e->readonly && ex_doc_table_can(e->doc, c); }
 
 void ex_editor_perform(ExEditor *e, ExRenderer *r, ExEditAction act, int extend) {
+    if (cell_key(e, r, act, extend)) { ensure_visible(e, r); sync_goal(e, ex_doc_sel_count(e->doc)); return; }      /* the active cell of a drawn table (W5) */
     switch (act) {
     case EX_ACT_LEFT: move_horizontal(e, r, -1, 0, extend); break;
     case EX_ACT_RIGHT: move_horizontal(e, r, 1, 0, extend); break;
@@ -2119,7 +2636,7 @@ void ex_editor_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y,
         }
         if (kind == EX_MOUSE_DOWN) e->slash_open = 0;                       /* a click elsewhere closes it and is then an ordinary click */
     }
-    if (e->nblk && e->blink) {                                                              /* a link or a card inside a drawn block takes the click, as in reading mode */
+    if (e->nblk && e->blink && !(kind == EX_MOUSE_DOWN && in_active_cell(e, r, x, y))) {   /* a link or a card inside a drawn block takes the click, as in reading mode (not in the cell being edited) */
         if (kind == EX_MOUSE_DOWN && !(mods & EX_MOD_PRIMARY)) {
             ExReadingView *bv = block_view_at(e, r, x, y);
             if (bv && ex_readingview_mouse(bv, EX_MOUSE_DOWN, x, y)) { e->bcap = bv; return; }
@@ -2130,6 +2647,11 @@ void ex_editor_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y,
             return;
         }
     }
+    if (e->cell_drag) {                                                                     /* a press in a cell of a drawn table: the drag stays in its text (W5) */
+        if (kind == EX_MOUSE_DRAG) { cell_drag(e, r, x); return; }
+        if (kind == EX_MOUSE_UP) { e->cell_drag = 0; return; }
+    }
+    if (kind == EX_MOUSE_DOWN && e->nblk && !(mods & (EX_MOD_PRIMARY | EX_MOD_ALT | EX_MOD_SHIFT)) && cell_press(e, r, x, y, clicks)) return;
     if (kind == EX_MOUSE_DOWN && (mods & EX_MOD_PRIMARY) && e->link_click) {              /* Ctrl or Command and click on a link */
         char target[300], heading[200], block[100];
         if (ex_editor_link_at(e, r, x, y, target, sizeof target, heading, sizeof heading, block, sizeof block)) { e->link_click(e->link_click_user, target, heading, block); return; }
@@ -2278,6 +2800,19 @@ void ex_editor_caret_rect(ExEditor *e, ExRenderer *r, float *x, float *y, float 
     float cx;
     WrapLine wl;
     geometry(e, r);
+    {   /* in a cell of a drawn table the caret is in the cell's text (W5) */
+        ECell ec;
+        CellGeom g;
+        if (edit_cell_src(e, &ec) && table_view_ok(e, ec.bi) && cell_geom(e, r, ec.bi, ec.line, ec.col, ex_doc_sel(e->doc, 0).head, &g)) {
+            size_t off = ex_doc_sel(e->doc, 0).head, in = off > ec.c.s ? off - ec.c.s : 0;
+            if (in > g.n) in = g.n;
+            if (x) *x = g.tx + ex_text_measure(r, e->font, e->size, g.text, in);
+            if (y) *y = g.wy;
+            if (w) *w = (float)ex_px(r, 1.5f);
+            if (h) *h = g.ch;
+            return;
+        }
+    }
     p = ex_doc_sel(e->doc, ex_doc_primary(e->doc));
     line = ex_buffer_line_of_offset(buf(e), p.head);
     seg = seg_of(e, r, line, p.head, &wl);
@@ -2623,6 +3158,18 @@ int ex_editor_context_at(ExEditor *e, ExRenderer *r, float x, float y, int point
 /* The fold marker of a header line: a triangle in the gutter (pointing right when folded, down when open; open ones only
  * show on the caret's line), and three dots after the text of a folded header. */
 /* Line numbers (the first row of a line) and indent guides (a thin line for each level of indentation a line has). */
+/* The number of a line in the gutter, in the row whose top is y. */
+static void draw_number(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t line, float y, int lh, int caret_line) {
+    char num[24];
+    ExFontMetrics fm;
+    float w;
+    int n = snprintf(num, sizeof num, "%zu", line + 1);
+    if (n > 0 && !ex_font_metrics(e->font, line_px(e, r), &fm)) {
+        w = ex_text_measure(r, e->font, e->size, num, (size_t)n);
+        ex_text_draw(r, e->font, e->size, e->vx + (float)gutter_px(r) + (float)numbers_px(e, r) - (float)ex_px(r, 6) - w, y + (float)(lh - fm.line_height) / 2.0f, num, (size_t)n,
+                     ex_theme_color(t, caret_line ? EX_COLOR_TEXT_MUTED : EX_COLOR_TEXT_FAINT));
+    }
+}
 static void draw_extras(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t line, float y, int lh, int caret_line, size_t seg) {
     if (seg != 0) return;
     if (e->line_numbers) {
@@ -2680,6 +3227,25 @@ static void draw_fold_marker(ExEditor *e, ExRenderer *r, const ExTheme *t, size_
     }
 }
 
+/* What is drawn over a drawn block, besides its picture (W5): with line numbers on, the number of its last line in its last row (the first row has the first's);
+ * a tint of the selection colour when a selection runs over the whole block, and of the highlight colour when a find match is inside it (its text is not on screen). */
+static void block_marks(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, float top, int lh, ExColor sel_c) {
+    const Blk *b = &e->blk[bi];
+    size_t a = ex_buffer_line_start(buf(e), b->first), z = b->last + 1 < line_count(e) ? ex_buffer_line_start(buf(e), b->last + 1) - 1 : ex_buffer_size(buf(e)), k, ns = ex_doc_sel_count(e->doc);
+    uint32_t rows = e->nseg && b->first < e->wn ? e->nseg[b->first] : 1;
+    float h = (float)(rows ? rows : 1) * (float)lh, y0 = top > e->vy ? top : e->vy, y1 = top + h < e->vy + e->vh ? top + h : e->vy + e->vh;
+    int covered = 0, matched = 0;
+    if (e->line_numbers && b->last > b->first && rows > 1) draw_number(e, r, t, b->last, top + (float)(rows - 1) * (float)lh, lh, 0);
+    for (k = 0; k < ns && !covered; k++) { ExSel s = ex_doc_sel(e->doc, k); if (lo(s) < hi(s) && lo(s) <= a && hi(s) > z) covered = 1; }
+    for (k = 0; k < e->nhl && !matched; k++) if (e->hl[k].e > a && e->hl[k].s <= z) matched = 1;
+    if (y1 <= y0 || (!covered && !matched)) return;
+    {
+        ExColor c = covered ? sel_c : ex_theme_color(t, EX_COLOR_HIGHLIGHT);
+        c.a = c.a > 90 ? 90 : c.a;
+        ex_fill_rect(r, e->vx + (float)pad_e(e, r), y0, wrap_avail(e, r), y1 - y0, c);
+    }
+}
+
 void ex_editor_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, int focused, int blink_on) {
     int lh, px, pad;
     if (e->scroll_pend != 0.0f) {                                          /* the glide of the wheel */
@@ -2723,7 +3289,13 @@ void ex_editor_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, int focused, i
         if (e->heading_air && vrow_is_air(e, row)) continue;                    /* the blank row above a heading */
         if (line != cached_line) { wl_free(&wl); wrap_line(e, r, line, &wl); cached_line = line; }
         if (e->nblk && (bi = blk_drawn_at(e, line)) >= 0) {              /* a block drawn as the reading view draws it: once, from the top of its first row */
-            if (bi != last_block) { last_block = bi; blocks_draw(e, r, t, (size_t)bi, y - (float)seg * (float)lh, lh); draw_extras(e, r, t, line, y - (float)seg * (float)lh, lh, 0, 0); }
+            if (bi != last_block) {
+                float btop = y - (float)seg * (float)lh;
+                last_block = bi;
+                blocks_draw(e, r, t, (size_t)bi, btop, lh, focused, blink_on);
+                draw_extras(e, r, t, line, btop, lh, 0, 0);
+                block_marks(e, r, t, (size_t)bi, btop, lh, sel_c);              /* the number of its last line, and a tint when a selection or a match covers it (W5) */
+            }
             continue;
         }
         if (seg >= wl.n) seg = wl.n - 1;

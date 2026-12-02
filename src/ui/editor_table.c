@@ -507,3 +507,29 @@ int ex_doc_table(ExDoc *d, ExTableCmd c) {
     tbl_free(&t);
     return rc;
 }
+
+/* ---- the cells of one row, for the drawn table (W5) ---- */
+
+int ex_table_row(const ExBuffer *b, size_t line, ExTableCell *out, size_t max, int *is_delim_row) {
+    char ln[4096];
+    size_t ls, le, n, zero = 0, k;
+    Text x;
+    Row r;
+    if (!b || line >= ex_buffer_line_count(b)) return -1;
+    ls = ex_buffer_line_start(b, line);
+    le = line + 1 < ex_buffer_line_count(b) ? ex_buffer_line_start(b, line + 1) - 1 : ex_buffer_size(b);
+    if (le < ls || le - ls >= sizeof ln) return -1;
+    n = ex_buffer_read(b, ls, ln, le - ls);
+    x.t = ln; x.len = n; x.ls = &zero; x.nl = 1;
+    if (!pipe_line(&x, 0)) return -1;
+    if (!row_parse(&x, 0, &r)) return -1;
+    if (r.n == 0 || r.n > max) { row_free(&r); return -1; }
+    for (k = 0; k < r.n; k++) {
+        out[k].s = ls + r.c[k].s; out[k].e = ls + r.c[k].e;
+        out[k].from = k == 0 ? (r.indent_end < n && ln[r.indent_end] == '|' ? ls + r.indent_end + 1 : ls) : ls + r.c[k].rs;
+        out[k].to = ls + r.c[k].re;
+    }
+    if (is_delim_row) *is_delim_row = is_delim(&x, &r);
+    row_free(&r);
+    return (int)k;
+}
