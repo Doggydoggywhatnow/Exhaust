@@ -1,16 +1,15 @@
 # Exhaust: what to build next
 
-Written 2026-11-28 by agent v.08 from `PROGRESS.md`, `ISSUES.md`, `HANDOFF-agent-v.07.md`, the README, `0.1.0.md`, `tests/hunt/README.md` and the CI runs of `4d17c58`, `cb8955f` and `62ad5d3`. It keeps the build rules of `AGENTS.md` and `0.1.0.md` and changes only **the order** (slice 9, the packaging, is split and is the last step of 0.1.0: the owner's order of 2026-11-30) and **what comes after 0.1.0**. **Nothing here is started.** The user says "go" to a slice and only that slice is built. A slice that needs the owner's yes is marked **owner**.
+Written 2026-11-28 by agent v.08 from `PROGRESS.md`, `ISSUES.md`, `HANDOFF-agent-v.07.md`, the README, `0.1.0.md`, `tests/hunt/README.md` and the CI runs of `4d17c58`, `cb8955f` and `62ad5d3`. It keeps the build rules of `AGENTS.md` and `0.1.0.md` and changes only **the order** (slice 9, the packaging, is split and is the last step of 0.1.0: the owner's order of 2026-11-30) and **what comes after 0.1.0**. **Updated 2026-12-03 by agent v.09:** W3, W4 and W5 are done (with W1 and W2 of agent v.08, W1 to W5 are done), T1 and T4 are done; **nothing else here is started.** The recommended next slice is **T2** (see [`handoff2.md`](handoff2.md)). The user says "go" to a slice and only that slice is built. A slice that needs the owner's yes is marked **owner**.
 
 ## 1. Where things stand
 
-- 62 of 67 rows are built, 175 tests, about 66,000 lines of C, a stripped program of about 17 MB (budget 25 MB for the install).
-- **Nobody has used most of it.** The user hand-tested slices up to 4d and a few things after. Everything from 5b on (graph options and dragging, canvas, Bases, media, math, Mermaid, PDF export, importers, settings, hotkeys, themes, workspaces, pop-outs, plugins) and all of 2026-11-28 (typing helpers, drawn blocks, the writing area) has been seen only through scripted runs and screenshots.
+- 62 of 67 rows are built; W1 to W5 of M2 are done; 176 tests, about 75,400 lines of C and headers, 221 commands, a Release program of about 17 MB (budget 25 MB for the install).
+- **Nobody has used most of it.** The user hand-tested slices up to 4d and a few things after. Everything from 5b on (graph options and dragging, canvas, Bases, media, math, Mermaid, PDF export, importers, settings, hotkeys, themes, workspaces, pop-outs, plugins) and everything from 2026-11-28 on (typing helpers, drawn blocks, the writing area, and now W1 to W5: wrapped headings, the tab strip, the context menu, numbered lists, editing a drawn table) has been seen only through scripted runs and screenshots.
 - **Windows and macOS have only ever run in CI.** The native watchers (7i), the screen-reader adapters (7h), the clipboard, drops, file dialogs, trash and fonts folders there are unseen on a real machine.
 - **Two README promises have no test:** warm start under 1 second and memory under 200 MB on the performance vault. `release_checks` (0.1.0.md, 9d) does not exist.
-- **CI is not yet a steady signal:** of the last six runs, three failed with no code in them: `62ad5d3` (`plugins_page` under the sanitizers, the third time: ISSUES 92), `8d1e738` (`graph_frame` and `frame_budget` on Linux: ISSUES 94) and `b8cbd29` (`search_perf` on Windows and a cancelled `sanitizers` job: ISSUES 94). The T1 run was green on all ten jobs.
-- **Unrecorded until now:** CI's `fuzz_base` job found a heap overflow in `ex_base_run` on `4d17c58` (a repeated entry in a base's `groupOrder`; ISSUES 93, slice T1). The same run's `sanitizers` job ended without finishing its build step (third time: ISSUES 84, 92); `plugins_page` still fails rarely under the sanitizers for a reason nobody has found (ISSUES 92). `cb8955f` was green on all ten jobs; `62ad5d3` was still running when read.
-- **The writing area is the product and is the thinnest part:** no right-click menu, no way to pick a spelling suggestion, tab strips that clip when full, fonts that do nothing, lists that do not renumber, tables and properties that cannot be edited where they are drawn (ISSUES 43, 47, 85, 88, 89).
+- **CI is steadier:** the last three pushes (W3, W4, W5) were green on all ten jobs the first time. The earlier flaky timing tests and `plugins_page` under the sanitizers (ISSUES 92 and 94) still need many more green pushes before they are closed. **A run takes about 30 minutes and the `sanitizers` job finishes last** (`gh api` reads it now: the GitHub MCP tools were retired on 2026-12-01).
+- **The writing area is the product and is still thin in places:** what W1 to W5 closed (wrapped headings, the tab strip, the right-click menu and spelling suggestions, lists that renumber, tables that can be edited where they are drawn) is only tried by scripts; what is left is the properties (W6), fonts that do nothing (W7), the link format and the settings that nothing reads (W8) and find in reading mode (W9) (ISSUES 47, 85, 88, 89, 100).
 - `tests/hunt/` (17 programs, written to break things) was run by another session on 2026-11-28: 16 of 18 failed at first, 16 pass after its fixes (ISSUES 95); 96 to 98 are open.
 
 ## 2. How the order was chosen
@@ -37,11 +36,13 @@ A sitting is one agent session. Slice 9 of `0.1.0.md` becomes **I1 (9b), I2 (9a)
 ## 4. M1 Trusted
 
 ### T1. The Bases `groupOrder` overflow (ISSUES 93)
+- **Status (2026-11-28): done** (`825af18`, with ISSUES 99 in `5ab6695`; CI green).
 - **Scope:** `src/base/base.c` near line 638. ASan: heap-buffer-overflow, write of 8 bytes, 0 bytes after the 96-byte `ordered` array (12 rows), `base.c:652`, found by `fuzz_base` (crash input `crash-6a130743...`, artifact `fuzz-crashes` of run 46106714545). The code copies a group's rows every time a `groupOrder` entry matches it, so an entry named twice (or `null` twice) copies them twice, `at` passes `nrows`, and then `nrows = at` is used for `rows` as well. Show each group once; read the rest of `ex_base_run` and the layouts for the same shape.
 - **Done when:** a new case in the base tests with a repeated entry fails with the fix taken out and passes with it; `fuzz_base` runs 60 s clean; ISSUES 93 is moved to fixed.
 - **Size:** S.
 
 ### T2. A build to try, round 1 (the user's hand test) **owner**
+- **Status (2026-12-03): not started, and now the most useful thing to do**: add W1 to W5 to the list below (`handoff2.md` section 6 has the lines: wrapped headings, 20 tabs, the context menu, a numbered list, a drawn table).
 - **Scope:** a Release AppImage of `dev` (recipe in `AGENTS.md`; the owner has to allow the downloaded `appimagetool`) and a short list for the user, each item "do this, expect that":
   1. New note: Ctrl+N, a name, Enter, a few lines.
   2. Write a page: lists with Enter and Tab, brackets and quotes, a long heading that wraps, scroll with the wheel and the bar.
@@ -66,6 +67,7 @@ A sitting is one agent session. Slice 9 of `0.1.0.md` becomes **I1 (9b), I2 (9a)
 - **Size:** M.
 
 ### T5. Measure what the README promises
+- **Status (2026-12-03): not started** (`release_checks` does not exist; the 1 s start and 200 MB promises are unmeasured). Do it before M2 ends.
 - **Scope:** write `release_checks` now (`0.1.0.md` 9d asks for it and nothing exists): start `exhaust` on the default `tools/gen_vault` vault with a warm cache through `EXHAUST_SCRIPT`, and report time to the first frame, peak memory after a note and the graph are open, CPU used over 5 idle seconds (caret blink and wake-ups), the cold index build time, and the size of a Release install. Run it on a 20,000-note vault too, to learn the slope. Linux gates on the limits (1 s, 200 MB); Windows and macOS only report until their first numbers have been read.
 - **Done when:** the numbers are written in `PROGRESS.md`; `ctest -R release_checks` passes on Linux. **If a number is over its limit, a slice that fixes it goes in front of M2:** this is the one place where this plan says stop and re-order.
 - **Size:** M.

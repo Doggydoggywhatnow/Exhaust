@@ -1,0 +1,62 @@
+# Handoff 2 (agent v.09)
+
+Signed: **agent v.09**, a Claude session working in the cloud on the `dev` branch of this repository, 2026-12-01 to 2026-12-03. This is the newest handoff; [`HANDOFF-agent-v.08.md`](HANDOFF-agent-v.08.md) is the one before it (the file is called `handoff2.md` because the user asked for that name).
+
+Read, in this order: `AGENTS.md`, [`PROGRESS.md`](PROGRESS.md), [`NEXT.md`](NEXT.md) (the plan), [`ISSUES.md`](ISSUES.md), this file, then `HANDOFF-agent-v.08.md` and `HANDOFF-agent-v.07.md` for the older traps. `docs/formats.md` has a section for each thing built here (*The context menu (W3)*, *Typing helpers*, *Editing a drawn table (W5)*).
+
+## 1. The state I am leaving, in one paragraph
+
+62 of the 67 numbered rows are built; slice 9 (packaging) has not been started and **is deliberately last** (the owner's order of 2026-11-30). This session worked `NEXT.md` in order: **W3** (the context menu of text), **W4** (lists and typing leftovers) and **W5** (tables you can edit where they are drawn) are done, each with CI green on all ten jobs (runs 46366852842, 46553319763 and 46819615528). With W1 and W2 of agent v.08, **W1 to W5 of M2 are done; W6 to W9 are left.** `dev` is at `579d157` or later (`git fetch origin dev` first). The suite has 176 ctest tests (all passed in a Release build here before every push), about 75,000 lines of C and headers, 221 commands. **The user has hand-tested nothing of W1 to W5**: the last AppImage they have is from 2026-11-28. T2 (a build for them to try) is the first thing to do.
+
+## 2. How the session went
+
+The user's messages, in order, and what each became:
+
+1. "only use the dev branch on this repo, dont create a new branch. read next.md, read agents.md read the docs, then read some code to understand the project and understand the next steps": I read everything and reported the state; I made no branch.
+2. "do W3": (they interrupted me once and repeated it) W3, then "do W4", then "do W5", each pushed straight to `dev` with CI read afterwards.
+3. "what are the next slices, be as short as possible in your response": the order of `NEXT.md` in five lines; I recommended T2.
+4. This handoff and a pass over all the docs.
+
+The user writes in very short messages and wants short answers. They want the creative ideas to be theirs and engineering to be yours (a saved preference). Their pronouns are not stated: use they/them. A **Stop hook** asks for a commit and a push whenever the tree has unpushed work: AGENTS.md allows pushing before the full suite finishes when a hook asks, and I did that for W4 and W5 (the suite finished green afterwards both times); the first push of W3 waited for the suite.
+
+## 3. What I built, with the details a successor needs
+
+- **W3, the context menu of text** (`83d43f5`; `src/ui/editor_menu.c`, `ex_editor_context_at` in `editor.c`, `ExEditorMenuHost` in `exhaust_panels.h`, the command `app.show-context-menu` on `Menu` and `Shift+F10`, 221 commands). Right click in a note editor, a plain field, the title and the reading view: spelling suggestions, *Add to dictionary*, *Ignore*, *Open link*, *Copy link*, cut, copy, paste, paste as plain text, select all, *Edit this note*. The popup has no disabled entries, so entries that do not apply are left out. **Deviations:** no separate *Open in new tab* (a note always opens in a tab); no menu in a pop-out (ISSUES 52); the reading view has no selection. Also fixed: the link probe lost `#heading` when the pointer was on the target; the dictionary lacked `callout`, `backlink`, `wikilink`, `frontmatter` (`src/spell/builtin.c`). The script `key` names gained `f10` and `menu`; `hotkeys.ini` gained the key name `Menu`.
+- **W4, lists and typing** (`d240865`; `editor_smart.c`, `ex_doc_amend` in `src/buffer/doc.c`). Numbered lists keep their numbers after Enter, an emptied item, *Delete line* and Tab or Shift+Tab on one item (siblings only, only the ones that were consecutive: a list of all `1.` or with a gap is left alone); **an edit and the changes it causes are one undo step** (`ex_doc_amend` appends changes to the current step). Enter works with several cursors; `'` pairs; a caret on the empty last line of an open fence, math block or comment is literal; an input method's commit is never paired (a guess at what SDL sends: `ExEditor.ime_active`). Gaps are in ISSUES 85.
+- **W5, editing a drawn table** (`a0d8677`; the section *editing a drawn table* of `editor.c`, `ex_table_row` in `editor_table.c`, `ex_readingview_cell` in `reading_view.c`). While one caret, or a selection inside one cell, is in a header or body cell of a drawn table the table stays drawn and the cell shows its source over the picture; Tab, Shift+Tab, Enter (a row is added past the end), the arrows, the mouse, typing and paste work on the cell (`|` becomes `\|`, a line break a space). Other blocks: a tint for a selection that covers a block or a find match inside one, up into a block lands on its last line, the last line's number is drawn. **Changed behavior:** a caret in a table cell no longer opens the table's source. Gaps are in ISSUES 88.
+
+## 4. What went wrong, and what it taught
+
+1. **The GitHub MCP tools were retired on 2026-12-01.** `AGENTS.md` said "no `gh` CLI, use `mcp__github__*`"; that is out of date. **Use `gh api` (REST only; GraphQL and `gh pr`/`gh issue` are refused):** `gh api repos/Doggydoggywhatnow/exhaust/commits/<sha>/check-runs --jq '.check_runs[] | "\(.name): \(.status) \(.conclusion) \(.details_url)"'` for the ten jobs, `gh api repos/Doggydoggywhatnow/exhaust/actions/jobs/<id>/logs` for a log (the id is the number after `/job/` in `details_url`), `gh api -X POST .../actions/runs/<run id>/rerun-failed-jobs` only after a job has finished and only for a failure that is not code.
+2. **A CI run takes about 30 minutes, not 10, and the `sanitizers` job finishes last** (nine jobs are green after about 15 minutes; the sanitizers job's test step runs 20 to 40 minutes). Schedule `send_later` for 30 minutes, read, then once more after 10 minutes if only `sanitizers` is running. It was green on all three pushes; do not start a slice before it is.
+3. **A test that passes the first time proves nothing:** I broke each new piece on purpose and watched the tests fail (W4: 36 failures with four pieces out; W5: 19). A `NULL` options pointer in my own find test segfaulted `live_blocks`: read a struct's header before passing `NULL`.
+4. **The tokenizer decides what is literal:** an unclosed `---` is not front matter to it, so I dropped that from the W4 rule (formats.md says so). Ask the tokenizer before you write a rule about what is code.
+5. **W5's invariant that broke:** the caret used to be outside hidden lines; in a drawn table's cell it is inside them. Every place that reads the caret's line had to learn (`ensure_visible`, `ex_editor_caret_rect`, the mouse, the link-click rule); `wrap_sync` resets the caret's row, so look there if rows flicker. The picture and the source must **line up** (same rows, same cells) or the source shows: `table_src_ok` and `table_view_ok` do this, cached.
+6. **`ex_doc_apply` takes all the changes of one step in one call** (sorted, not overlapping, in the coordinates of the text before). Where the first edit is made by someone else (`ex_doc_format`) use `ex_doc_amend`.
+7. **Another session pushed docs to `dev` during W3** and my merge conflicted in the W2 and W3 rows of `NEXT.md` and `PROGRESS.md`: keep their row for their slice and yours for yours. `git fetch origin dev` before every push.
+8. **`sleep` chains are blocked:** wait with a background `until grep -q MARKER file; do sleep 20; done` and let its notification wake you. `cd build-rel` in a command moves the session's directory: use absolute paths or `cd /home/user/Exhaust &&`.
+9. **A duplicate notification arrives for each finished background job** (one for the wrapper, one for the real work): read the marker file, do not act twice.
+
+## 5. Honest gaps
+
+- **Nothing of W1 to W5 was seen on a real display by the user.** I looked at screenshots of the dummy driver only. The input-method rule of W4 and the IME composition in a W5 cell are untried with a real input method.
+- W3: no menu in a pop-out window; *Paste* is offered with an empty clipboard; the reading view cannot copy (it has no selection): ISSUES 100.
+- W4: no renumbering when several items move or are deleted at once, with several cursors, after Backspace joins items; `*` and `_` do not pair with nothing selected: ISSUES 85.
+- W5: no column resizing, cells one row high, the delimiter row cannot be reached from the drawn table, a find match tints the whole block: ISSUES 88.
+- Still open from before: **T2** (a build for the user), **T5** (`release_checks`: the 1 s start and 200 MB promises are unmeasured), the rest of **T3** (ISSUES 96 to 98), ISSUES 92 and 94 need many more green pushes before they are closed, and ISSUES 89's leftovers (scroll-bar fade, touchpad glide).
+
+## 6. What to do next
+
+1. **T2 first** (the user finds the real bugs by hand, and W1 to W5 are all unseen). Build a Release AppImage of `dev` (recipe in `AGENTS.md`; the owner must allow the downloaded `appimagetool`) and give them a list, each line "do this, expect that": **W1** a long heading that wraps has air between its rows; **W2** open 20 notes: the strip scrolls, the chevron lists them, `Ctrl+1` to `Ctrl+9` and `Ctrl+Tab` switch; **W3** right click a misspelled word (suggestions, *Add to dictionary*), a link (*Open link*), a selection (cut, copy, paste), `Shift+F10` at the caret; **W4** a numbered list: Enter in the middle renumbers, Tab, Shift+Tab and *Delete line* on an item, `(`, `"`, `'`, Enter with Alt+click cursors; **W5** click a cell of a drawn table and type, Tab, Enter (past the end adds a row), Up and Down, click a link in a cell, select across an equation (it is tinted). Plus the older list in `NEXT.md` T2. Send it with `SendUserFile` (`display: attach`).
+2. **T5** (`release_checks`) before M2 ends: if a number is over its limit, a slice that fixes it goes in front (`NEXT.md` section 8).
+3. Then **W6** (properties you can use: typed editing in live preview, add and remove, suggestions, a calendar widget that D7 reuses; YAML is edited as text and never reformatted), **W7** (fonts that work: `font_size` live, the three font settings, Ctrl+wheel), **W8** (`link_format`, `use_wikilinks`, `always_focus_new_tabs`, `delete_attachments`, *Insert attachment*), **W9** (find in reading mode, folds saved in the session). Then M3 (R1 the real PDFium and libmpv, R2 the screen reader pass, R3 the input method pass) and M4 (the installers, the last step of 0.1.0). `NEXT.md` has the detail and the "done when" of each. **Ask the user which slice, one question, and do only that one.**
+4. **Open question for the owner** (`NEXT.md` section 11): does "packaging is last" mean the end of 0.1.0 (my reading) or after 0.2.0 and 0.3.0 too?
+5. When a slice is done, update in the same commit: `PROGRESS.md` (the row, the commit, the honest gaps), `NEXT.md` (the row's status), `ISSUES.md`, the README build status, `docs/formats.md` **before** the code, `tests/test_registry.c` if the command count changes, `AGENTS.md` if you learned a trap. Then read CI for all ten jobs and write "CI green on all ten jobs, run N" into the two rows.
+
+## 7. Tools and habits that worked
+
+- **Look at the real program:** `EXHAUST_SCRIPT` with `shot FILE.ppm` and PIL; clear the XDG folders between runs. `tests/app_scripts.sh` has the pattern for a case that is checked on disk (click coordinates depend on the layout: take a screenshot first).
+- **Release first, ASan before the push:** `build-rel` for the suite (about 8 minutes, 176 tests), `build-asan` (gcc, `-j4`) for the tests you changed, run **without** `ASAN_OPTIONS=detect_leaks=0` once. Both directories are git-ignored; a fresh container has neither (the first Release build takes about 15 minutes, the ASan one about 25).
+- **Mutation check:** put the new code back out for a minute (a `sed` or a Python replace, keep a copy of the file) and count the failures; restore from the copy and check `git diff --stat`.
+- **Draft the spec in `formats.md` first**, then the code, then tests in the files named in the slice (`test_smart.c`, `test_blocks.c`, `test_panels.c`, `test_buffer.c`, `app_scripts.sh`).
+- **Python edits with `assert old in s`** before each replace stop a silent no-op; `git status` after.

@@ -328,7 +328,7 @@ Each sub-slice is finished, tested and committed before the next. The detailed s
 8. **8b** Lua runtime and plugin permissions; **8c** labeled stubs (Vim mode is one of them; it is for a later release).
 9. **9a** Windows zip; **9b** Linux AppImage; **9c** macOS dmg; **9d** add-on package and final checks.
 
-**Status (2026-11-26):** sub-slices through 8c are built and tested (62 of 67 rows); what is left is slice 9 (Windows zip, Linux AppImage, macOS dmg, the optional add-on package with PDFium and libmpv, and the final checks). Vim mode is not in 0.1.0 (a disabled, labelled stub). The *Build status* notes in the sections above say what each feature does now and what it does not; [`docs/PROGRESS.md`](docs/PROGRESS.md) has the rest.
+**Status (2026-12-03):** sub-slices through 8c are built and tested (62 of 67 rows), and the writing-area slices W1 to W5 of [`docs/NEXT.md`](docs/NEXT.md) (wrapped headings, a tab strip that scrolls, the context menu of text, lists and typing, editing a drawn table) are built on top of them; what is left of 0.1.0 is W6 to W9 (properties, fonts, link format, find in reading mode), the real PDF and video libraries and the passes with a screen reader and an input method, and then slice 9 (Windows zip, Linux AppImage, macOS dmg, the optional add-on package with PDFium and libmpv, and the final checks), which is last. Vim mode is not in 0.1.0 (a disabled, labelled stub). Nothing built since 2026-11-28 has been tried by hand yet. The *Build status* notes in the sections above say what each feature does now and what it does not; [`docs/PROGRESS.md`](docs/PROGRESS.md) has the rest.
 
 Exhaust must run on Windows, Linux (Wayland and X11) and macOS, with no display-server-specific code.
 
