@@ -342,7 +342,7 @@ add_library(exhaust_canvas STATIC src/canvas/canvas.c)
 target_include_directories(exhaust_canvas PUBLIC include)
 target_link_libraries(exhaust_canvas PUBLIC yyjson_static)
 
-add_library(exhaust_index STATIC src/index/db.c src/index/extract.c src/index/props.c src/index/indexer.c src/index/store_extra.c src/index/store_v3.c src/index/links.c src/index/graph.c src/index/propquery.c src/index/propedit.c src/index/rename.c src/index/base_data.c src/index/base_expand.c src/index/embed_expand.c src/index/search.c src/index/query.c src/index/compose.c)
+add_library(exhaust_index STATIC src/index/db.c src/index/extract.c src/index/props.c src/index/indexer.c src/index/store_extra.c src/index/store_v3.c src/index/links.c src/index/graph.c src/index/propquery.c src/index/propsuggest.c src/index/propedit.c src/index/rename.c src/index/base_data.c src/index/base_expand.c src/index/embed_expand.c src/index/search.c src/index/query.c src/index/compose.c)
 target_include_directories(exhaust_index PUBLIC include PRIVATE src/index)
 target_link_libraries(exhaust_index PUBLIC exhaust_templates exhaust_notes exhaust_markdown exhaust_unicode exhaust_find exhaust_ini exhaust_canvas exhaust_base sqlite3_static yaml_static)
 
@@ -811,6 +811,9 @@ set_tests_properties(graph_frame PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;S
 add_executable(test_props tests/test_props.c)
 target_link_libraries(test_props PRIVATE exhaust_index exhaust_platform)
 add_test(NAME properties COMMAND test_props)
+add_executable(test_propsuggest tests/test_propsuggest.c)
+target_link_libraries(test_propsuggest PRIVATE exhaust_index exhaust_platform)
+add_test(NAME property_suggest COMMAND test_propsuggest)
 add_executable(test_switcher tests/test_switcher.c)
 target_link_libraries(test_switcher PRIVATE exhaust_nav exhaust_platform)
 add_test(NAME switcher COMMAND test_switcher)

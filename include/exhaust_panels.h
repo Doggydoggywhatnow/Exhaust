@@ -193,6 +193,9 @@ void ex_panels_history_clear(ExPanels *p, const char *dir);
 /* The suggestions for [[ typed in the editor: fills out, returns the count. */
 struct ExLinkSuggestion;
 size_t ex_panels_suggest_links(void *panels, const char *query, struct ExLinkSuggestion *out, size_t max);
+/* The suggestions of a property's box (W6e): kind 0 the names the vault uses, 1 the values of `name`, 2 the type of `name` (as ExEditorPropSuggestFn in exhaust_editor.h). */
+struct ExPropHit;
+size_t ex_panels_suggest_props(void *panels, int kind, const char *name, const char *query, const char *const *skip, size_t nskip, struct ExPropHit *out, size_t max);
 
 #ifdef __cplusplus
 }

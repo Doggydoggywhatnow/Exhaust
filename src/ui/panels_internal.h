@@ -40,6 +40,8 @@ struct ExPanels {
     ExSavedQueries *saved;
     ExSwitcher *snapshot;
     int snapshot_stale;
+    struct ExPropSuggest *psug;                 /* the names and values of the vault's properties for the boxes of the drawn properties (W6e) */
+    int psug_stale, psug_pending;
     int graph_wanted, graph_stale;   /* the graph view is open; its data is out of date */
     ExGraphOptions graph_opts;       /* the filters and groups the next graph read applies (5b) */
     int local_wanted, local_stale; char *local_center; unsigned long local_req, local_sent_at;   /* the local graph (5c) */

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "exhaust_propsuggest.h"
 #include "exhaust_platform.h"
 #include "panels_internal.h"
 
@@ -830,6 +831,7 @@ void views_result(ExPanels *p, QRes *r) {
     case QJ_OUTLINE: v = &p->views[V_OUTLINE]; if (r->req != v->req) return; take_rows(&v->rows, &r->rows); fill_list(v, v->list, &v->rows); set_summary(v, r->summary); break;
     case QJ_FILEPROPS: v = &p->views[V_FILEPROPS]; if (r->req != v->req) return; take_rows(&v->rows, &r->rows); fill_list(v, v->list, &v->rows); set_summary(v, r->summary); break;
     case QJ_FOOTNOTES: v = &p->views[V_FOOTNOTES]; if (r->req != v->req) return; take_rows(&v->rows, &r->rows); fill_list(v, v->list, &v->rows); set_summary(v, r->summary); break;
+    case QJ_PROPSUGGEST: p->psug_pending = 0; if (r->psug) { ex_propsuggest_free(p->psug); p->psug = r->psug; r->psug = NULL; } break;
     case QJ_SNAPSHOT: if (r->snapshot) { ex_switcher_free(p->snapshot); p->snapshot = r->snapshot; r->snapshot = NULL; } break;
     case QJ_PROPOP:
         p->views[V_PROPS].stale = 1; p->views[V_TAGS].stale = 1; p->index_dirty_at = now_ms();

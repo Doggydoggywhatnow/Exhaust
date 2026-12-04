@@ -5,6 +5,7 @@
 #include "exhaust_extract.h"
 #include "exhaust_fuzzy.h"
 #include "exhaust_platform.h"
+#include "exhaust_propsuggest.h"
 #include "exhaust_vault.h"
 #include "exhaust_graphview.h"
 #include "panels_internal.h"
@@ -133,6 +134,7 @@ void ex_panels_free(ExPanels *p) {
     ex_bookmarks_free(p->bookmarks);
     ex_saved_queries_free(p->saved);
     ex_switcher_free(p->snapshot);
+    ex_propsuggest_free(p->psug);
     {   /* the widgets: the explorer belongs to the application, so it is taken out first */
         View *f = &p->views[V_FILES];
         if (f->root && f->root->parent) { ex_ui_release(p->ui, f->root); ex_widget_remove(f->root->parent, f->root); }
@@ -513,7 +515,7 @@ void ex_panels_update(ExPanels *p) {
                 p->index_ready = 1;
                 if (!p->reader) p->reader = ex_index_open(p->index_path, 0, NULL, 0);
                 mark_index_views_stale(p);
-                p->snapshot_stale = 1;
+                p->snapshot_stale = 1; p->psug_stale = 1;
                 p->graph_stale = 1; p->local_stale = 1;
             }
         }
@@ -530,7 +532,7 @@ void ex_panels_update(ExPanels *p) {
     if (p->index_dirty_at && now - p->index_dirty_at >= 500) {
         p->index_dirty_at = 0;
         mark_index_views_stale(p);
-        p->snapshot_stale = 1;
+        p->snapshot_stale = 1; p->psug_stale = 1;
         p->graph_stale = 1; p->local_stale = 1;
     }
     if (p->graph_msg[0] && strcmp(p->graph_msg, p->graph_msg_shown) && now - p->graph_msg_at >= 1200) {   /* a query that does not parse, and the user has stopped typing */
@@ -715,6 +717,22 @@ static void suggest_fill(ExLinkSuggestion *o, const char *label, const char *ins
     snprintf(o->label, sizeof o->label, "%s", label);
     snprintf(o->insert, sizeof o->insert, "%s", insert);
     snprintf(o->detail, sizeof o->detail, "%s", detail ? detail : "");
+}
+
+/* The suggestions of a property's box (W6e), from the snapshot the service thread made: kind 0 names, 1 values of `name`, 2 the type the vault gives `name` (out[0].type, 1 hit, or 0). The
+ * snapshot is asked for again when the notes changed since, and the answer comes while the box is open: the box asks again every frame it is drawn, from memory. */
+size_t ex_panels_suggest_props(void *panels, int kind, const char *name, const char *query, const char *const *skip, size_t nskip, ExPropHit *out, size_t max) {
+    ExPanels *p = panels;
+    if (!p) return 0;
+    if (p->index_ready && !p->psug_pending && (p->psug_stale || !p->psug)) {
+        QJob *j = qjob_new(QJ_PROPSUGGEST, ++p->next_req);
+        if (j) { p->psug_pending = 1; p->psug_stale = 0; send_job(p, j); }
+    }
+    if (!p->psug) return 0;
+    if (kind == 0) return ex_propsuggest_names(p->psug, query, skip, nskip, out, max);
+    if (kind == 1) return ex_propsuggest_values(p->psug, name, query, skip, nskip, out, max);
+    if (kind == 2 && max) { int t = ex_propsuggest_type(p->psug, name); if (t < 0) return 0; memset(&out[0], 0, sizeof out[0]); out[0].type = t; return 1; }
+    return 0;
 }
 
 size_t ex_panels_suggest_links(void *panels, const char *query, ExLinkSuggestion *out, size_t max) {

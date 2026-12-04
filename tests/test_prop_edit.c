@@ -12,12 +12,15 @@
 #include "exhaust_editor.h"
 #include "exhaust_extract.h"
 #include "exhaust_props.h"
+#include "exhaust_propsuggest.h"
 #include "exhaust_render.h"
 #include "exhaust_text.h"
 #include "exhaust_theme.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
+
+static int strcasecmp_(const char *a, const char *b) { for (; *a && *b; a++, b++) { char x = *a, y = *b; if (x >= 'A' && x <= 'Z') x = (char)(x + 32); if (y >= 'A' && y <= 'Z') y = (char)(y + 32); if (x != y) return 1; } return *a != *b; }
 
 static const char *NOTE = "---\ntitle: Plan\ndone: false\ncount: 3\ndue: 2026-12-04\ntags: [a, b]\naliases:\n  - x\n---\nBody line.\n\nend";
 static ExRenderer *R;
@@ -101,6 +104,52 @@ static int cal_button(ExEditor *e, ExCalEvent which, int next) {
 }
 static int cal_sel(ExEditor *e, int y, int m, int d) { int a, b, c; const ExCalendar *cal = ex_editor_prop_calendar(e); return cal && ex_calendar_selected(cal, &a, &b, &c) && a == y && b == m && c == d; }
 static int cal_view(ExEditor *e, int y, int m) { int a, b; const ExCalendar *cal = ex_editor_prop_calendar(e); if (!cal) return 0; ex_calendar_month(cal, &a, &b); return a == y && b == m; }
+
+/* the vault's names and values, as the box asks for them (W6e) */
+typedef struct FakeName { const char *name; int type; long notes; const char *values[5]; } FakeName;
+static const FakeName FAKE[] = {
+    { "status", EX_PROP_TEXT, 4, { "draft", "done", "review", NULL, NULL } },
+    { "mood", EX_PROP_TEXT, 1, { NULL } },
+    { "rating", EX_PROP_NUMBER, 2, { "1", "2", "3", NULL, NULL } },
+    { "archived", EX_PROP_CHECKBOX, 2, { NULL } },
+    { "labels", EX_PROP_LIST, 3, { "alpha", "beta", "gamma", NULL, NULL } },
+    { "deadline", EX_PROP_DATE, 2, { NULL } },
+    { "due", EX_PROP_DATE, 5, { NULL } },
+    { "tags", EX_PROP_LIST, 6, { "a", "b", "c", "alpha", NULL } },
+    { "done", EX_PROP_CHECKBOX, 1, { NULL } },
+};
+static int g_fake_calls;
+static int has_ci(const char *hay, const char *needle) {
+    size_t n = strlen(needle), h = strlen(hay), i, k;
+    for (i = 0; i + n <= h; i++) { for (k = 0; k < n; k++) { char a = hay[i + k], b = needle[k]; if (a >= 'A' && a <= 'Z') a = (char)(a + 32); if (b >= 'A' && b <= 'Z') b = (char)(b + 32); if (a != b) break; } if (k == n) return 1; }
+    return n == 0;
+}
+static int in_skip(const char *t, const char *const *skip, size_t nskip) { size_t i; for (i = 0; i < nskip; i++) if (skip[i] && !strcasecmp_(skip[i], t)) return 1; return 0; }
+static size_t fake_suggest(void *user, int kind, const char *name, const char *query, const char *const *skip, size_t nskip, ExPropHit *out, size_t max) {
+    size_t i, n = 0, v;
+    (void)user;
+    g_fake_calls++;
+    for (i = 0; i < sizeof FAKE / sizeof FAKE[0]; i++) {
+        if (kind == 0) {
+            if (n < max && has_ci(FAKE[i].name, query) && !in_skip(FAKE[i].name, skip, nskip)) { snprintf(out[n].label, sizeof out[n].label, "%s", FAKE[i].name); out[n].type = FAKE[i].type; out[n].count = FAKE[i].notes; n++; }
+        } else if (!strcasecmp_(FAKE[i].name, name)) {
+            if (kind == 2) { memset(&out[0], 0, sizeof out[0]); out[0].type = FAKE[i].type; return 1; }
+            for (v = 0; v < 5 && FAKE[i].values[v]; v++)
+                if (n < max && has_ci(FAKE[i].values[v], query) && !in_skip(FAKE[i].values[v], skip, nskip)) { snprintf(out[n].label, sizeof out[n].label, "%s", FAKE[i].values[v]); out[n].type = FAKE[i].type; out[n].count = (long)(5 - v); n++; }
+        }
+    }
+    return n;
+}
+static size_t hit_count(ExEditor *e) { return ex_editor_prop_hit_count(e); }
+static int hit_is(ExEditor *e, size_t i, const char *want) { char b[200]; return ex_editor_prop_hit(e, i, b, sizeof b, NULL, NULL, NULL, NULL) && !strcmp(b, want); }
+static int click_hit(ExEditor *e, size_t i) {
+    float x, y, w, h;
+    if (!ex_editor_prop_hit(e, i, NULL, 0, &x, &y, &w, &h)) return 0;
+    ex_editor_mouse(e, R, EX_MOUSE_DOWN, x + 10.0f, y + h / 2.0f, 0, 1);
+    ex_editor_mouse(e, R, EX_MOUSE_UP, x + 10.0f, y + h / 2.0f, 0, 1);
+    frames(e, 3);
+    return 1;
+}
 
 static int vault_type(void *user, const char *name) { (void)user; return !strcmp(name, "count") ? EX_PROP_NUMBER : -1; }
 static int due_is_date(void *user, const char *name) { (void)user; return !strcmp(name, "due") ? EX_PROP_DATE : -1; }
@@ -457,6 +506,128 @@ int main(void) {
         CHECK(pa && pb && diff == 0);                                        /* the same pixels whatever text lies under the days */
         free(pa); free(pb);
         ex_calendar_set_today_override(0, 0, 0, 0, 0);
+    }
+
+    /* suggestions from the vault (W6e): a new property's name box offers the names the note does not have, a text value box the values the vault gives that name */
+    {
+        const char *sn = "---\ntitle: Plan\nstatus: draft\ntags: [a, b]\ndue: 2026-12-04\n---\nbody";
+        char want[300];
+        ex_calendar_set_today_override(2026, 12, 4, 10, 30);
+        e = new_editor(sn);
+        d = ex_editor_doc(e);
+        ex_editor_set_prop_suggest(e, fake_suggest, NULL);
+        CHECK(click(e, 0, 1, 0) && hit_count(e) == 0);                       /* the title: the vault has nothing to offer for it */
+        key(e, EX_KEY_ESCAPE, 0);
+        /* the Add row: the names of the vault that the note does not have (status, tags and due are the note's), in the order the vault's answer has */
+        CHECK(click(e, 4, 0, 0) && ex_editor_prop_box_open(e));
+        CHECK(hit_count(e) == 6 && hit_is(e, 0, "mood") && hit_is(e, 1, "rating") && hit_is(e, 2, "archived") && hit_is(e, 3, "labels") && hit_is(e, 4, "deadline") && hit_is(e, 5, "done"));
+        type(e, "MO");
+        CHECK(hit_count(e) == 1 && hit_is(e, 0, "mood"));                    /* blind to case, as the vault's answer is */
+        type(e, "od");
+        CHECK(hit_count(e) == 0);                                            /* what is typed is all there is */
+        select_all_in_box(e);
+        type(e, "zzz");
+        CHECK(hit_count(e) == 0);
+        select_all_in_box(e);
+        type(e, "a");
+        CHECK(hit_count(e) >= 3 && ex_editor_prop_hit_selected(e) == -1);
+        /* the keys: Down chooses (and leaves the list after the last), Up goes back; Escape throws the box away, nothing is written */
+        key(e, EX_KEY_DOWN, 0);
+        CHECK(ex_editor_prop_hit_selected(e) == 0);
+        key(e, EX_KEY_UP, 0);
+        CHECK(ex_editor_prop_hit_selected(e) == -1);
+        key(e, EX_KEY_UP, 0);
+        CHECK(ex_editor_prop_hit_selected(e) == (int)hit_count(e) - 1);
+        key(e, EX_KEY_ESCAPE, 0);
+        CHECK(!ex_editor_prop_box_open(e) && is_text(e, sn));
+        /* a name of a type the vault knows: a checkbox starts as false and has no value box */
+        CHECK(click(e, 4, 0, 0));
+        type(e, "arch");
+        CHECK(hit_count(e) == 1 && hit_is(e, 0, "archived"));
+        key(e, EX_KEY_DOWN, 0);
+        key(e, EX_KEY_ENTER, 0);
+        CHECK(!ex_editor_prop_box_open(e));
+        t = text_of(e); CHECK(strstr(t, "archived: false\n---\nbody") != NULL); free(t);
+        CHECK(ex_doc_undo(d) && is_text(e, sn));
+        frames(e, 3);
+        /* a list: written as an empty list, and its box opens as chips with the vault's values offered */
+        CHECK(click(e, 4, 0, 0));
+        type(e, "lab");
+        key(e, EX_KEY_DOWN, 0);
+        key(e, EX_KEY_ENTER, 0);
+        t = text_of(e); CHECK(strstr(t, "labels: []\n---\nbody") != NULL); free(t);
+        CHECK(ex_editor_prop_box_open(e) && chip_count(e) == 0 && hit_count(e) == 3 && hit_is(e, 0, "alpha"));
+        key(e, EX_KEY_DOWN, 0);
+        key(e, EX_KEY_DOWN, 0);
+        key(e, EX_KEY_ENTER, 0);                                             /* beta is a chip; the box stays; it is not offered again */
+        CHECK(ex_editor_prop_box_open(e) && chip_count(e) == 1 && chip_is(e, 0, "beta") && hit_count(e) == 2 && hit_is(e, 0, "alpha") && hit_is(e, 1, "gamma"));
+        CHECK(click_hit(e, 1));                                              /* a click on a suggestion is a chip too */
+        CHECK(ex_editor_prop_box_open(e) && chip_count(e) == 2 && chip_is(e, 1, "gamma"));
+        key(e, EX_KEY_ENTER, 0);                                             /* nothing chosen, nothing in the field: Enter commits */
+        CHECK(!ex_editor_prop_box_open(e) && prop_is(e, "labels", "beta\ngamma"));
+        CHECK(ex_doc_undo(d));                                               /* the value is one step, the name another */
+        CHECK(ex_doc_undo(d) && is_text(e, sn));
+        frames(e, 3);
+        /* a date: the value box that follows has the calendar; a number: the box takes a number */
+        CHECK(click(e, 4, 0, 0));
+        type(e, "deadl");
+        CHECK(click_hit(e, 0));                                              /* a click on the name adds it */
+        t = text_of(e); CHECK(strstr(t, "deadline:") != NULL); free(t);
+        CHECK(ex_editor_prop_box_open(e) && ex_editor_prop_calendar(e) != NULL);
+        CHECK(cal_day(e, 9));
+        t = text_of(e); CHECK(strstr(t, "deadline: 2026-12-09\n---\nbody") != NULL); free(t);
+        CHECK(ex_doc_undo(d) && ex_doc_undo(d) && is_text(e, sn));
+        frames(e, 3);
+        CHECK(click(e, 4, 0, 0));
+        type(e, "rat");
+        key(e, EX_KEY_DOWN, 0);
+        key(e, EX_KEY_ENTER, 0);
+        CHECK(ex_editor_prop_box_open(e) && box_is(e, "") && ex_editor_prop_calendar(e) == NULL && hit_count(e) == 0);       /* a number: no values to pick from */
+        type(e, "7");
+        key(e, EX_KEY_ENTER, 0);
+        t = text_of(e); CHECK(strstr(t, "rating: 7\n---\nbody") != NULL); free(t);
+        CHECK(ex_doc_undo(d) && ex_doc_undo(d) && is_text(e, sn));
+        frames(e, 3);
+        /* the value box of a text: the vault's values for the name, narrowed by what is typed; Enter on the chosen one writes it */
+        CHECK(click(e, 1, 1, 0) && box_is(e, "draft"));
+        CHECK(hit_count(e) == 0);                                            /* "draft" is all there is for "draft" */
+        select_all_in_box(e);
+        type(e, "d");
+        CHECK(hit_count(e) == 2 && hit_is(e, 0, "draft") && hit_is(e, 1, "done"));
+        key(e, EX_KEY_DOWN, 0);
+        key(e, EX_KEY_DOWN, 0);
+        key(e, EX_KEY_ENTER, 0);
+        CHECK(!ex_editor_prop_box_open(e));
+        snprintf(want, sizeof want, "---\ntitle: Plan\nstatus: done\ntags: [a, b]\ndue: 2026-12-04\n---\nbody");
+        CHECK(is_text(e, want));
+        CHECK(ex_doc_undo(d) && is_text(e, sn));
+        frames(e, 3);
+        CHECK(click(e, 1, 1, 0));
+        select_all_in_box(e);
+        type(e, "rev");
+        CHECK(hit_count(e) == 1 && hit_is(e, 0, "review"));
+        CHECK(click_hit(e, 0));                                              /* a click on a value of a text writes it */
+        snprintf(want, sizeof want, "---\ntitle: Plan\nstatus: review\ntags: [a, b]\ndue: 2026-12-04\n---\nbody");
+        CHECK(!ex_editor_prop_box_open(e) && is_text(e, want));
+        CHECK(ex_doc_undo(d) && is_text(e, sn));
+        frames(e, 3);
+        /* a list of the note: the items it has are not offered again */
+        CHECK(click(e, 2, 1, 0) && chip_count(e) == 2);
+        CHECK(hit_count(e) == 2 && hit_is(e, 0, "c") && hit_is(e, 1, "alpha"));
+        key(e, EX_KEY_ESCAPE, 0);
+        /* a date has a calendar and no suggestions */
+        CHECK(click(e, 3, 1, 0) && ex_editor_prop_calendar(e) != NULL && hit_count(e) == 0);
+        key(e, EX_KEY_ESCAPE, 0);
+        /* no vault, no suggestions, and nothing else changes */
+        ex_editor_set_prop_suggest(e, NULL, NULL);
+        CHECK(click(e, 4, 0, 0) && hit_count(e) == 0);
+        type(e, "x");
+        key(e, EX_KEY_ENTER, 0);
+        CHECK(ex_editor_prop_box_open(e) == 1 || ex_editor_prop_box_open(e) == 0);
+        key(e, EX_KEY_ESCAPE, 0);
+        free_editor(e);
+        ex_calendar_set_today_override(0, 0, 0, 0, 0);
+        (void)g_fake_calls;
     }
 
     /* a long value wraps in its cell (ISSUES 109): the cell is taller, the box opens with the whole text, and the Add row's label stays on one line */

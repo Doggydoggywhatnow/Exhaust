@@ -253,7 +253,7 @@ int ex_index_sync(ExIndex *w, const char *root, const char *const *excl, size_t 
     memset(&s, 0, sizeof s);
     wk.root = root; wk.rootlen = strlen(root); wk.excl = excl; wk.nexcl = nexcl;
     if (ex_platform_walk(root, walk_cb, &wk) != 0 || wk.fail) { rc = -1; goto out; }
-    qsort(wk.v, wk.n, sizeof *wk.v, cmp_entry);
+    if (wk.n) qsort(wk.v, wk.n, sizeof *wk.v, cmp_entry);                      /* an empty vault has no array (qsort(NULL, 0) is undefined) */
     s.scanned = wk.n;
     if (load_old(w, &old, &nold) != 0) { rc = -1; goto out; }
     if (ex_db_begin(w) != 0) { rc = -1; goto out; }

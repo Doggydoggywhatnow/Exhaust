@@ -188,6 +188,15 @@ void ex_editor_set_block_link(ExEditor *e, void (*fn)(int kind, const char *targ
 /* Editing the drawn properties in place (W6b, docs/formats.md "Editing the properties where they are drawn (W6)"). The hook gives the vault's type of a property name (an
  * ExPropType, or -1 if the vault has none), asked once for each text of the properties. A box is open while a value (or the name of a new property) is being edited. */
 void ex_editor_set_prop_type_hook(ExEditor *e, int (*fn)(void *user, const char *name), void *user);
+/* What the vault already uses, for the box of a property (W6e): kind 0 the names (query: what is typed; skip: the names the note has), 1 the values of `name` (skip: the items
+ * a list has), 2 the type of `name` (out[0].type; 0 hits if the vault does not use the name). Answered from memory: the box asks again every frame it is drawn. */
+struct ExPropHit;
+typedef size_t (*ExPropSuggestFn)(void *user, int kind, const char *name, const char *query, const char *const *skip, size_t nskip, struct ExPropHit *out, size_t max);
+void ex_editor_set_prop_suggest(ExEditor *e, ExPropSuggestFn fn, void *user);
+/* The suggestions under the open box: how many, which is chosen (-1 none), and suggestion i's text and rectangle in window pixels as the last draw placed it. */
+size_t ex_editor_prop_hit_count(const ExEditor *e);
+int ex_editor_prop_hit_selected(const ExEditor *e);
+int ex_editor_prop_hit(const ExEditor *e, size_t i, char *label, size_t cap, float *x, float *y, float *w, float *h);
 int ex_editor_prop_box_open(const ExEditor *e);
 void ex_editor_prop_box_commit(ExEditor *e);                       /* writes what is in the open box and closes it (a note is closing) */
 /* The chips of a list's box (W6c): how many, and chip i's text and rectangle in window pixels as the last draw placed it. */

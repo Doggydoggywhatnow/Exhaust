@@ -20,7 +20,7 @@ typedef struct QRows { QRow *v; size_t n, cap; } QRows;
 void qrows_free(QRows *r);
 size_t qrows_add(QRows *r, const char *text, const char *detail, const char *key, int indent, int glyph, int muted, int bold, int64_t id, size_t aux1, size_t aux2);
 
-enum { QJ_SEARCH = 1, QJ_BACKLINKS, QJ_UNLINKED, QJ_OUTGOING, QJ_TAGS, QJ_PROPS, QJ_OUTLINE, QJ_FOOTNOTES, QJ_PREVIEW, QJ_SNAPSHOT, QJ_REWRITE, QJ_PLAN, QJ_PROPOP, QJ_LINKIT, QJ_EXPAND, QJ_FILEPROPS, QJ_GRAPH, QJ_HISTORY, QJ_FILETEXT, QJ_BASE, QJ_IMAGE, QJ_AUDIO, QJ_MPV, QJ_PDF, QJ_MERGE };
+enum { QJ_SEARCH = 1, QJ_BACKLINKS, QJ_UNLINKED, QJ_OUTGOING, QJ_TAGS, QJ_PROPS, QJ_OUTLINE, QJ_FOOTNOTES, QJ_PREVIEW, QJ_SNAPSHOT, QJ_REWRITE, QJ_PLAN, QJ_PROPOP, QJ_LINKIT, QJ_EXPAND, QJ_FILEPROPS, QJ_GRAPH, QJ_HISTORY, QJ_FILETEXT, QJ_BASE, QJ_IMAGE, QJ_AUDIO, QJ_MPV, QJ_PDF, QJ_MERGE, QJ_PROPSUGGEST };
 enum { EX_MSG_SERVICE = 0x200 };
 
 typedef struct QJob {
@@ -60,6 +60,7 @@ typedef struct QRes {
     QRows rows2;                   /* unlinked mentions, unresolved links */
     char *text;                    /* a preview */
     ExSwitcher *snapshot;
+    struct ExPropSuggest *psug;    /* QJ_PROPSUGGEST (W6e): the names and values of the vault's properties (the receiver takes it and sets this to NULL) */
     struct ExPdf *pdf;             /* QJ_PDF (6c-iv): the opened document (the receiver takes it and sets this to NULL); summary is the error when pdf is NULL */
     struct ExMpv *mpv;             /* QJ_MPV (6c-iii): the opened libmpv player (the receiver takes it and sets this to NULL); summary is the error when mpv is NULL */
     struct ExAudioDecoder *audio;  /* QJ_AUDIO (6c-ii): the opened decoder (the receiver takes it and sets this to NULL); summary is the error when audio is NULL */

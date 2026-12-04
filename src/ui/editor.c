@@ -16,6 +16,7 @@
 #include "exhaust_calendar.h"
 #include "exhaust_datefmt.h"
 #include "exhaust_props.h"
+#include "exhaust_propsuggest.h"
 #include "exhaust_slash.h"
 #include "exhaust_spell.h"
 #include "exhaust_shape.h"
@@ -104,9 +105,12 @@ struct ExEditor {
     float cell_hs;                               /* how far the text of the active cell is scrolled sideways, as last drawn */
     struct { int on, adding, bad, drag, chips; size_t row; char name[200]; unsigned long ver; ExEditor *fe; ExDoc *fd;
              char **items; size_t nitems, capitems; struct { float x, y, w, h; } *pos; size_t cappos;
-             ExCalendar *cal; int cal_kind, cal_press; } pe;   /* the edit box of a drawn property (W6b); chips: a list's items, and fe is the field for the next one (W6c) */
+             ExCalendar *cal; int cal_kind, cal_press;
+             ExPropHit hits[8]; size_t nhits; int hsel, hkind; float sx, sy, sw, srow; } pe;                  /* the suggestions under the box (W6e) */   /* the edit box of a drawn property (W6b); chips: a list's items, and fe is the field for the next one (W6c) */
     PInfo *pi; size_t pi_n; uint32_t pi_hash; int pi_ok, pi_valid;                        /* the rows of the drawn properties, for the block text with this hash */
     int (*ptype_fn)(void *user, const char *name); void *ptype_user;                      /* the vault's type of a property name, or -1 */
+    ExPropSuggestFn psug_fn; void *psug_user;    /* where the box of a property gets the names and values the vault uses (W6e) */
+    char force_name[200]; int force_type;        /* a property just added under a name the vault knows: the type its value box takes (the note holds only an empty value) */
     int tight;                                   /* the editor is a small box (the property's edit box): little room at the sides */
     ExSmartOptions smart;       /* smart lists and auto-pairing (all off until the application turns them on) */
     unsigned long folds_version;
@@ -1995,6 +1999,7 @@ static char *pe_text_of(const PInfo *p) {
 
 static void pe_layout(ExEditor *e, ExRenderer *r, size_t bi, float *x, float *y, float *w, float *h);
 static int pe_commit(ExEditor *e, size_t bi, int *added);
+static int pe_key(ExEditor *e, ExRenderer *r, ExKey key, int mods);
 
 /* ---- a list's items as chips while its box is open (W6c) ---- */
 /* Adds an item (blanks at the ends cut off; nothing for an empty one or one that is already there). */
@@ -2114,6 +2119,59 @@ static void pe_cal_set_text(ExEditor *e, int y, int m, int d, int now) {
 /* What follows a change of the field: chips from commas, the calendar's day. */
 static void pe_changed(ExEditor *e) { pe_split_field(e); pe_cal_sync(e); }
 
+/* ---- suggestions under a property's box (W6e): the names the vault uses for a new property, the values it gives to this one ---- */
+static int pe_ieq(const char *a, const char *b) {
+    for (; *a && *b; a++, b++) { char x = *a, y = *b; if (x >= 'A' && x <= 'Z') x = (char)(x + 32); if (y >= 'A' && y <= 'Z') y = (char)(y + 32); if (x != y) return 0; }
+    return *a == *b;
+}
+
+/* The type the vault gives a name (an ExPropType), or -1. */
+static int pe_psug_type(ExEditor *e, const char *name) {
+    ExPropHit h;
+    if (!e->psug_fn || e->psug_fn(e->psug_user, 2, name, "", NULL, 0, &h, 1) < 1) return -1;
+    return h.type;
+}
+
+/* What is offered now: from memory, each frame the box is drawn (the vault's snapshot may arrive while it is open). A new property's name box offers the names the vault uses that
+ * the note does not have; a value box of a text or a list offers the values the vault gives that name (not the chips it has). */
+static void pe_sug_refresh(ExEditor *e, size_t bi) {
+    const char *skip[64];
+    size_t nskip = 0, i = 0, fn = 0, n;
+    char *f;
+    int kind = 0, cnt, k, type = -1;
+    e->pe.nhits = 0;
+    if (!e->psug_fn || !e->pe.on || e->pe.cal) return;
+    cnt = pinfo_get(e, bi);
+    if (cnt < 0) return;
+    if (e->pe.adding) { for (k = 0; k < cnt && nskip < 64; k++) skip[nskip++] = e->pi[k].name; }
+    else {
+        for (k = 0; k < cnt; k++) if (!strcmp(e->pi[k].name, e->pe.name)) type = e->pi[k].type;
+        if (type != EX_PROP_TEXT && type != EX_PROP_LIST && type != EX_PROP_LINKS) return;          /* dates, checkboxes and numbers have nothing to pick from */
+        kind = 1;
+        if (e->pe.chips) for (i = 0; i < e->pe.nitems && nskip < 64; i++) skip[nskip++] = e->pe.items[i];
+    }
+    f = ex_buffer_text(ex_doc_buffer(e->pe.fd), &fn);
+    if (!f) return;
+    while (fn && (f[fn - 1] == ' ' || f[fn - 1] == '\n' || f[fn - 1] == '\t')) f[--fn] = 0;
+    for (i = 0; i < fn && (f[i] == ' ' || f[i] == '\t'); i++) {}
+    n = e->psug_fn(e->psug_user, kind, e->pe.name, f + i, skip, nskip, e->pe.hits, 8);
+    if (n == 1 && pe_ieq(e->pe.hits[0].label, f + i)) n = 0;                                      /* what is typed is all there is to offer */
+    free(f);
+    e->pe.nhits = n;
+    e->pe.hkind = kind;
+    if (e->pe.hsel >= (int)n) e->pe.hsel = -1;
+}
+
+/* Takes suggestion i: a name or a value fills the field, a list's value is a chip. */
+static void pe_sug_pick(ExEditor *e, size_t i) {
+    char label[160];
+    if (i >= e->pe.nhits) return;
+    snprintf(label, sizeof label, "%s", e->pe.hits[i].label);
+    if (e->pe.chips && !e->pe.adding) { pe_item_add(e, label, strlen(label)); pe_field_set(e, "", 0); }
+    else pe_field_set(e, label, strlen(label));
+    e->pe.hsel = -1; e->pe.nhits = 0;
+}
+
 /* Opens the box of the value of row `row` (0 .. n-1; n is the Add row, whose box takes a name). A checkbox is toggled instead. Returns 1 if something was done. */
 static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select_all) {
     (void)r;
@@ -2121,6 +2179,8 @@ static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select
     char *text = NULL, *value = NULL;
     size_t tn;
     if (n < 0 || row > (size_t)n) return 0;
+    if (row < (size_t)n && e->force_name[0] && !strcmp(e->pi[row].name, e->force_name) && !e->pi[row].fixed && !e->pi[row].value[0]) e->pi[row].type = e->force_type;   /* a property just added under a name the vault knows */
+    e->force_name[0] = 0;
     if (row < (size_t)n && e->pi[row].type == EX_PROP_CHECKBOX) {
         int on = !strcmp(e->pi[row].value, "true");
         char name[200];
@@ -2144,7 +2204,7 @@ static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select
     ex_editor_set_wrap(e->pe.fe, 1);
     ex_editor_set_font(e->pe.fe, e->font, e->size, e->line_pct);
     ex_editor_set_clipboard(e->pe.fe, &e->clip);
-    e->pe.on = 1; e->pe.row = row; e->pe.adding = row == (size_t)n; e->pe.ver = ex_doc_version(e->doc);
+    e->pe.on = 1; e->pe.hsel = -1; e->pe.row = row; e->pe.adding = row == (size_t)n; e->pe.ver = ex_doc_version(e->doc);
     if (row < (size_t)n) snprintf(e->pe.name, sizeof e->pe.name, "%s", e->pi[row].name);
     if (select_all && tn) { ExSel s; s.anchor = 0; s.head = tn; ex_doc_set_selections(e->pe.fd, &s, 1); }
     else ex_doc_set_caret(e->pe.fd, tn);
@@ -2203,10 +2263,15 @@ static int pe_commit(ExEditor *e, size_t bi, int *added) {
         for (k = 0; k < (size_t)n; k++) if (!strcmp(e->pi[k].name, name)) ok = -1;
         if (!*name || ok < 0 || strchr(name, ':') || strchr(name, '#') || strchr(name, '"') || strchr(name, '\'') || name[0] == '-' || name[0] == '[' || name[0] == '{') { free(name); e->pe.bad = 1; return 0; }
         snprintf(e->pe.name, sizeof e->pe.name, "%s", name);
-        ok = pe_write(e, bi, 0, name, EX_PROP_TEXT, "", 0);
+        {   /* a name the vault already uses has its type: a checkbox starts as false, a list as an empty list; a date, a number... start empty and their box is the type's */
+            int vt = pe_psug_type(e, name);
+            int wtype = vt == EX_PROP_CHECKBOX ? EX_PROP_CHECKBOX : vt == EX_PROP_LIST ? EX_PROP_LIST : EX_PROP_TEXT;
+            ok = pe_write(e, bi, 0, name, wtype, vt == EX_PROP_CHECKBOX ? "false" : "", 0);
+            if (ok && vt >= 0 && vt != EX_PROP_TEXT && vt != EX_PROP_CHECKBOX) { snprintf(e->force_name, sizeof e->force_name, "%s", name); e->force_type = vt; }
+            if (ok && added) *added = vt == EX_PROP_CHECKBOX ? 2 : 1;                   /* 2: there is no value box to open */
+        }
         free(name);
         if (!ok) { e->pe.bad = 1; return 0; }
-        if (added) *added = 1;
         return 1;
     }
     v = e->pe.chips ? pe_chip_value(e) : pe_value(e, e->pi[row].type == EX_PROP_LIST || e->pi[row].type == EX_PROP_LINKS);
@@ -2358,6 +2423,31 @@ static void pe_overlay(ExEditor *e, ExRenderer *r, const ExTheme *t, int blink_o
         ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
         ex_fill_rect(r, x, y, w, bw, edge); ex_fill_rect(r, x, y + h - bw, w, bw, edge);
         ex_fill_rect(r, x, y, bw, h, edge); ex_fill_rect(r, x + w - bw, y, bw, h, edge);
+        pe_sug_refresh(e, (size_t)bi);
+        if (e->pe.nhits) {                                                  /* the suggestions stand under the box, or over it when there is no room below (W6e) */
+            float rowh = (float)line_height_px(e, r), sw = w < 14.0f * em ? 14.0f * em : w, sh = rowh * (float)e->pe.nhits + 2.0f * (float)ex_px(r, 3), sx = x, sy = y + h + 0.3f * em;
+            size_t k;
+            ExFontMetrics sfm;
+            if (sx + sw > e->vx + e->vw) sx = e->vx + e->vw - sw;
+            if (sx < e->vx) sx = e->vx;
+            if (sy + sh > e->vy + e->vh) sy = y - sh - 0.3f * em;
+            if (sy < e->vy) sy = e->vy;
+            e->pe.sx = sx; e->pe.sy = sy + (float)ex_px(r, 3); e->pe.sw = sw; e->pe.srow = rowh;
+            ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
+            ex_fill_round_rect(r, sx, sy, sw, sh, 0.4f * em, ex_theme_color(t, EX_COLOR_SURFACE));
+            ex_stroke_round_rect(r, sx, sy, sw, sh, 0.4f * em, (float)ex_px(r, 1), ex_theme_color(t, EX_COLOR_BORDER));
+            for (k = 0; k < e->pe.nhits; k++) {
+                float ry = e->pe.sy + rowh * (float)k, ty2 = ry + rowh / 2.0f;
+                char detail[48];
+                int dn;
+                if (ex_text_metrics(r, e->font, e->size, &sfm) == 0) ty2 = ry + (rowh - (float)sfm.line_height) / 2.0f;
+                if ((int)k == e->pe.hsel) ex_fill_round_rect(r, sx + (float)ex_px(r, 2), ry, sw - (float)ex_px(r, 4), rowh, 0.3f * em, ex_theme_color(t, EX_COLOR_SELECTION));
+                ex_text_draw(r, e->font, e->size, sx + 0.7f * em, ty2, e->pe.hits[k].label, strlen(e->pe.hits[k].label), ex_theme_color(t, EX_COLOR_TEXT));
+                if (e->pe.hkind == 0) dn = snprintf(detail, sizeof detail, "%s", ex_prop_type_name(e->pe.hits[k].type));
+                else dn = e->pe.hits[k].count > 0 ? snprintf(detail, sizeof detail, "%ld", e->pe.hits[k].count) : 0;
+                if (dn > 0) ex_text_draw(r, e->font, e->size * 0.85f, sx + sw - 0.7f * em - ex_text_measure(r, e->font, e->size * 0.85f, detail, (size_t)dn), ty2, detail, (size_t)dn, ex_theme_color(t, EX_COLOR_TEXT_MUTED));
+            }
+        }
         if (e->pe.cal) {                                                    /* the calendar stands under the box, or over it when there is no room below (W6d) */
             float cw, ch, cx = x, cy, gap = 0.3f * em;
             ex_calendar_size(e->pe.cal, r, e->size, &cw, &ch);
@@ -2386,6 +2476,13 @@ static int pe_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y, 
         pe_layout(e, r, (size_t)bi, &bx, &by, &bw, &bh);
         if (e->pe.drag && kind != EX_MOUSE_DOWN) { ex_editor_mouse(e->pe.fe, r, kind, x, y, mods, clicks); if (kind == EX_MOUSE_UP) e->pe.drag = 0; return 1; }
         if (e->pe.cal_press && kind != EX_MOUSE_DOWN) { if (kind == EX_MOUSE_UP) e->pe.cal_press = 0; return 1; }
+        if (e->pe.nhits && kind == EX_MOUSE_DOWN && x >= e->pe.sx && x < e->pe.sx + e->pe.sw && y >= e->pe.sy && e->pe.srow > 0 && y < e->pe.sy + e->pe.srow * (float)e->pe.nhits) {   /* a suggestion (W6e) */
+            int chip = e->pe.chips && !e->pe.adding;
+            pe_sug_pick(e, (size_t)((y - e->pe.sy) / e->pe.srow));
+            e->pe.bad = 0;
+            if (!chip) pe_key(e, r, EX_KEY_ENTER, 0);                      /* a name or a text is complete: as if Enter was pressed */
+            return 1;
+        }
         if (e->pe.cal && kind == EX_MOUSE_DOWN && ex_calendar_contains(e->pe.cal, x, y)) {              /* a press in the calendar (W6d) */
             int cy, cm, cd;
             ExCalEvent ev = ex_calendar_press(e->pe.cal, x, y, &cy, &cm, &cd);
@@ -2416,7 +2513,7 @@ static int pe_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y, 
             int added = 0;
             size_t row = e->pe.row;
             if (!pe_commit(e, (size_t)bi, &added)) pe_close(e);
-            else if (added) { ex_doc_seal(e->doc); pe_close(e); fold_sync(e); bi = pe_block(e); if (bi >= 0) pe_open(e, r, (size_t)bi, row, 0); return 1; }
+            else if (added) { ex_doc_seal(e->doc); pe_close(e); fold_sync(e); bi = pe_block(e); if (bi >= 0 && added == 1) pe_open(e, r, (size_t)bi, row, 0); return 1; }
             else { ex_doc_seal(e->doc); pe_close(e); }
             if (ex_doc_version(e->doc) != ver0) return 0;                     /* the picture is about to change: this click is an ordinary one */
         }
@@ -2458,6 +2555,15 @@ static int pe_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
     if (!pe_alive(e)) return 0;
     bi = pe_block(e);
     if (key == EX_KEY_ESCAPE) { pe_close(e); return 1; }
+    if (e->pe.nhits && !(mods & (EX_MOD_PRIMARY | EX_MOD_ALT | EX_MOD_SHIFT))) {                    /* the suggestions (W6e): Up and Down choose, Enter and Tab take the chosen one */
+        if (key == EX_KEY_DOWN) { e->pe.hsel++; if (e->pe.hsel >= (int)e->pe.nhits) e->pe.hsel = -1; return 1; }
+        if (key == EX_KEY_UP) { e->pe.hsel--; if (e->pe.hsel < -1) e->pe.hsel = (int)e->pe.nhits - 1; return 1; }
+        if ((key == EX_KEY_ENTER || key == EX_KEY_TAB) && e->pe.hsel >= 0) {
+            int chip = e->pe.chips && !e->pe.adding;
+            pe_sug_pick(e, (size_t)e->pe.hsel);
+            if (chip && key == EX_KEY_ENTER) return 1;                    /* a chip: the box stays; Enter on the empty field then commits */
+        }
+    }
     if (e->pe.cal && !(mods & (EX_MOD_PRIMARY | EX_MOD_ALT | EX_MOD_SHIFT)) && (key == EX_KEY_UP || key == EX_KEY_DOWN || key == EX_KEY_PAGE_UP || key == EX_KEY_PAGE_DOWN)) {
         int y, m, d;                                                        /* Up and Down: a week back and on; Page Up and Page Down: a month (W6d) */
         ex_calendar_move(e->pe.cal, key == EX_KEY_UP ? -7 : key == EX_KEY_DOWN ? 7 : 0, key == EX_KEY_PAGE_UP ? -1 : key == EX_KEY_PAGE_DOWN ? 1 : 0);
@@ -2481,7 +2587,7 @@ static int pe_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
         size_t row = e->pe.row;
         int tab = key == EX_KEY_TAB, back = tab && (mods & EX_MOD_SHIFT);
         if (!pe_commit(e, (size_t)bi, &added)) return 1;
-        if (added) { ex_doc_seal(e->doc); pe_close(e); fold_sync(e); bi = pe_block(e); if (bi >= 0) pe_open(e, r, (size_t)bi, row, 0); return 1; }
+        if (added) { ex_doc_seal(e->doc); pe_close(e); fold_sync(e); bi = pe_block(e); if (bi >= 0 && added == 1) pe_open(e, r, (size_t)bi, row, 0); return 1; }
         if (tab) { (void)row; pe_step(e, r, back ? -1 : 1); }
         else { ex_doc_seal(e->doc); pe_close(e); }
         return 1;
@@ -2492,6 +2598,18 @@ static int pe_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
     return 1;
 }
 
+void ex_editor_set_prop_suggest(ExEditor *e, ExPropSuggestFn fn, void *user) { e->psug_fn = fn; e->psug_user = user; }
+size_t ex_editor_prop_hit_count(const ExEditor *e) { return e->pe.on ? e->pe.nhits : 0; }
+int ex_editor_prop_hit_selected(const ExEditor *e) { return e->pe.on && e->pe.nhits ? e->pe.hsel : -1; }
+int ex_editor_prop_hit(const ExEditor *e, size_t i, char *label, size_t cap, float *x, float *y, float *w, float *h) {
+    if (!e->pe.on || i >= e->pe.nhits) return 0;
+    if (label && cap) snprintf(label, cap, "%s", e->pe.hits[i].label);
+    if (x) *x = e->pe.sx;
+    if (y) *y = e->pe.sy + e->pe.srow * (float)i;
+    if (w) *w = e->pe.sw;
+    if (h) *h = e->pe.srow;
+    return 1;
+}
 int ex_editor_prop_box_open(const ExEditor *e) { return e->pe.on; }
 const ExCalendar *ex_editor_prop_calendar(const ExEditor *e) { return e->pe.on ? e->pe.cal : NULL; }
 size_t ex_editor_prop_chip_count(const ExEditor *e) { return e->pe.on ? e->pe.nitems : 0; }

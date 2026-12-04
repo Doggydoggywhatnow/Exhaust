@@ -11,6 +11,7 @@
 #include "exhaust_image.h"
 #include "exhaust_history.h"
 #include "exhaust_platform.h"
+#include "exhaust_propsuggest.h"
 #include "exhaust_notes.h"
 #include "service.h"
 
@@ -38,6 +39,7 @@ void qres_free(QRes *r) {
     qrows_free(&r->rows); qrows_free(&r->rows2);
     free(r->text);
     ex_switcher_free(r->snapshot);
+    ex_propsuggest_free(r->psug);
     if (r->graph) { ex_graph_free(r->graph); free(r->graph); }
     if (r->base) { ex_base_result_free(r->base); free(r->base); }
     if (r->image) { ex_image_free(r->image); free(r->image); }
@@ -676,6 +678,7 @@ static void service_job(ExWorker *self, const ExMessage *m, void *user) {
         break;
     }
     case QJ_SNAPSHOT: res->snapshot = ex_switcher_load(s->r, j->include_attachments); res->ok = res->snapshot != NULL; break;
+    case QJ_PROPSUGGEST: res->psug = ex_propsuggest_load(s->r, s->root); res->ok = res->psug != NULL; break;
     case QJ_PLAN: do_rewrite(s, j, res, 0); break;
     case QJ_REWRITE: do_rewrite(s, j, res, 1); break;
     case QJ_MERGE: do_merge(s, j, res); break;
