@@ -31,13 +31,69 @@ static void free_name(ExPanels *p, const char *folder, const char *base, const c
     snprintf(out, cap, "%s%s%s%s", folder, folder[0] ? "/" : "", base, ext);
 }
 
-static void delete_confirmed(ExPanels *p, int button, void *arg) {
-    const char *path = arg;
-    if (button != 1) return;
-    if (op(p, EX_FILEOP_DELETE, path, NULL) == 0) {
-        say(p, "Deleted.");
+void delete_state_free(ExPanels *p) {
+    size_t i;
+    for (i = 0; i < p->ndel_files; i++) free(p->del_files[i]);
+    free(p->del_files); free(p->del_note);
+    p->del_files = NULL; p->del_note = NULL; p->ndel_files = 0;
+}
+
+/* Deletes `path` and, when asked, the attachments that only it used (each by the same host operation, so the tabs close and the trash setting applies). */
+static void delete_run(ExPanels *p, const char *path, int with_attachments) {
+    size_t i, gone = 0;
+    int rc = op(p, EX_FILEOP_DELETE, path, NULL);
+    if (rc == 0 && with_attachments) for (i = 0; i < p->ndel_files; i++) if (op(p, EX_FILEOP_DELETE, p->del_files[i], NULL) == 0) gone++;
+    if (rc == 0) {
+        char msg[200];
+        if (gone) snprintf(msg, sizeof msg, "Deleted, and %zu attachment%s only it used.", gone, gone == 1 ? "" : "s");
+        else snprintf(msg, sizeof msg, "Deleted.");
+        say(p, msg);
         ex_panels_tree_changed(p);
     } else say(p, "The file could not be deleted.");
+}
+
+static void attached_asked(ExPanels *p, int button, void *arg) {
+    char *path = p->del_note;
+    (void)arg;
+    if (!path || button == 3) { delete_state_free(p); return; }                  /* Cancel: nothing is deleted */
+    delete_run(p, path, button == 1);
+    delete_state_free(p);
+}
+
+/* The answer to QJ_ATTACHED (W8): the attachments only the note used, found on the service thread. By delete_attachments: never (not asked), always, or a question. */
+void finish_attached(ExPanels *p, QRes *r) {
+    const char *mode = ex_settings_get(p->in.settings, "files", "delete_attachments");
+    size_t i;
+    if (r->req != p->req_attached || !p->del_note) return;
+    for (i = 0; i < p->ndel_files; i++) free(p->del_files[i]);
+    free(p->del_files);
+    p->del_files = r->ok && r->rows.n ? calloc(r->rows.n, sizeof *p->del_files) : NULL;
+    p->ndel_files = 0;
+    for (i = 0; p->del_files && i < r->rows.n; i++) { char *c = dup_s(r->rows.v[i].text); if (c) p->del_files[p->ndel_files++] = c; }
+    if (!p->ndel_files) { char *path = dup_s(p->del_note); delete_run(p, path ? path : p->del_note, 0); free(path); delete_state_free(p); return; }
+    if (mode && !strcmp(mode, "always")) { char *path = dup_s(p->del_note); delete_run(p, path ? path : p->del_note, 1); free(path); delete_state_free(p); return; }
+    {
+        char msg[900];
+        size_t o = (size_t)snprintf(msg, sizeof msg, "Delete the %s only \"%.80s\" used too?\n", p->ndel_files == 1 ? "file" : "files", p->del_note);
+        for (i = 0; i < p->ndel_files && i < 8 && o + 120 < sizeof msg; i++) o += (size_t)snprintf(msg + o, sizeof msg - o, "\n%.100s", p->del_files[i]);
+        if (p->ndel_files > 8) snprintf(msg + o, sizeof msg - o, "\n... and %zu more", p->ndel_files - 8);
+        dialog_confirm(p, "Delete attachments?", msg, "Delete them too", "Keep them", "Cancel", attached_asked, NULL);
+    }
+}
+
+static void delete_confirmed(ExPanels *p, int button, void *arg) {
+    const char *path = arg;
+    const char *mode = ex_settings_get(p->in.settings, "files", "delete_attachments");
+    if (button != 1) return;
+    if (ex_file_kind(path) == EX_KIND_MARKDOWN && mode && strcmp(mode, "never") != 0 && p->index_ready && p->in.host.flush_notes) {   /* a note: its attachments first (the index says which only it used) */
+        QJob *j;
+        p->in.host.flush_notes(p->in.host.user);
+        delete_state_free(p);
+        p->del_note = dup_s(path);
+        j = p->del_note ? qjob_new(QJ_ATTACHED, ++p->req_attached) : NULL;
+        if (j) { j->a = dup_s(path); send_job(p, j); say(p, "Looking for the attachments only this note uses..."); return; }
+    }
+    delete_run(p, path, 0);
 }
 
 static void do_delete(ExPanels *p, const char *given) {

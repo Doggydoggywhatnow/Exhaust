@@ -6,6 +6,7 @@
 #include "exhaust_compose.h"
 #include "exhaust_audio.h"
 #include "exhaust_embed.h"
+#include "exhaust_linkwrite.h"
 #include "exhaust_mpv.h"
 #include "exhaust_pdf.h"
 #include "exhaust_image.h"
@@ -257,7 +258,7 @@ static void do_tags(QService *s, QRes *res) {
                     snprintf(d, sizeof d, "%zu", np);
                     qrows_add(&res->rows, name ? name : prefix, d, prefix, depth, EX_GLYPH_NONE, 0, 0, (int64_t)np, 0, 0);
                     free(name);
-                    ex_paths_free(paths, np);
+                    ex_attached_free(paths, np);
                 }
                 (void)seg;
                 free(prefix);
@@ -344,10 +345,23 @@ static void do_linkit(QService *s, QJob *j, QRes *res) {
         size_t tl;
         const char *target = j->b;
         memcpy(shown, text + at, end - at); shown[end - at] = 0;
-        ins = malloc(strlen(target) + strlen(shown) + 8);
+        {   /* the link the way link_format and use_wikilinks ask (W8): a wikilink, or a Markdown link whose text is what was written */
+            ExLinkFiles files;
+            char *made = NULL;
+            if (j->c && ex_linkfiles_load(s->r, &files) == 0) {
+                made = ex_linkfmt_link(&files, ex_linkfmt_parse(j->fmt1), j->fmt2 && j->fmt2[0] == '1', j->a, j->c, "", strcmp(shown, target) ? shown : NULL, 0);
+                ex_linkfiles_free(&files);
+            }
+            if (made) { ins = made; }
+            else {
+                ins = malloc(strlen(target) + strlen(shown) + 8);
+                if (ins) {
+                    if (!strcmp(shown, target)) snprintf(ins, strlen(target) + strlen(shown) + 8, "[[%s]]", target);
+                    else snprintf(ins, strlen(target) + strlen(shown) + 8, "[[%s|%s]]", target, shown);
+                }
+            }
+        }
         if (ins) {
-            if (!strcmp(shown, target)) snprintf(ins, strlen(target) + strlen(shown) + 8, "[[%s]]", target);
-            else snprintf(ins, strlen(target) + strlen(shown) + 8, "[[%s|%s]]", target, shown);
             tl = strlen(ins);
             out = malloc(len - (end - at) + tl + 1);
             if (out) {
@@ -363,6 +377,18 @@ static void do_linkit(QService *s, QJob *j, QRes *res) {
     free(text);
     ex_note_io_free(&io);
     snprintf(res->summary, sizeof res->summary, res->ok ? "Linked" : "Could not link the mention");
+}
+
+/* QJ_ATTACHED (W8): the attachments only the note `a` uses; the rows' texts are their paths, `ok` is 1 when the question could be answered. */
+static void do_attached(QService *s, QJob *j, QRes *res) {
+    char **v = NULL;
+    size_t n = 0, i;
+    if (ex_index_attached_only(s->r, s->root, j->a, &v, &n) == 0) {
+        for (i = 0; i < n; i++) qrows_add(&res->rows, v[i], NULL, v[i], 0, EX_GLYPH_NONE, 0, 0, 0, 0, 0);
+        res->total = n;
+        res->ok = 1;
+        ex_attached_free(v, n);
+    }
 }
 
 static void do_rewrite(QService *s, QJob *j, QRes *res, int write) {
@@ -684,6 +710,7 @@ static void service_job(ExWorker *self, const ExMessage *m, void *user) {
     case QJ_MERGE: do_merge(s, j, res); break;
     case QJ_PROPOP: do_propop(s, j, res); break;
     case QJ_LINKIT: do_linkit(s, j, res); break;
+    case QJ_ATTACHED: do_attached(s, j, res); break;
     case QJ_EXPAND: do_expand(s, j, res); break;
     case QJ_BASE: do_base(s, j, res); break;
     case QJ_GRAPH:

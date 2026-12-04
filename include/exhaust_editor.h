@@ -122,8 +122,15 @@ int ex_editor_slash_open(const ExEditor *e);
  * or Tab or a click inserts the item and closes the brackets, Escape, "]" or "|" or a line break closes the list. NULL: off.
  * Typing "](" (after a Markdown link's text) opens the same list for the address: the function is called with the query prefixed by the
  * character '\x02' and answers with paths from the vault; accepting inserts the path and ")". */
-typedef struct ExLinkSuggestion { char label[160]; char insert[200]; char detail[64]; } ExLinkSuggestion;
+/* An item of the list after `[[` or `](`. `insert` is what goes between the brackets (or after the parenthesis) as it stands; `kind` says what the item names so the application can write the link the
+ * way the settings ask when it is chosen (W8): 0 nothing more (`insert` is used), 1 a link to the file `path` (with `sub`: "#Heading" or "#^id", and `alias`, which may be empty), 2 the destination of a
+ * Markdown link to `path`. */
+typedef struct ExLinkSuggestion { char label[160]; char insert[420]; char detail[64]; int kind; char path[300]; char sub[160]; char alias[120]; } ExLinkSuggestion;
 typedef size_t (*ExLinkSuggestFn)(void *user, const char *query, ExLinkSuggestion *out, size_t max);
+/* Called once, when the user chooses an item with a kind: writes into `out` the text that replaces what was typed, and sets *whole to 1 when it is a whole link that also replaces the two brackets
+ * already typed (a Markdown link written in place of `[[`), or to 0 when it goes between the brackets (a wikilink's inside) or after `](` (a destination). Returns 0 to use `insert`. */
+typedef int (*ExLinkFormatFn)(void *user, const ExLinkSuggestion *item, char *out, size_t cap, int *whole);
+void ex_editor_set_link_format(ExEditor *e, ExLinkFormatFn fn, void *user);
 void ex_editor_set_link_suggest(ExEditor *e, ExLinkSuggestFn fn, void *user);
 int ex_editor_link_suggest_open(const ExEditor *e);
 /* The target of the wikilink or Markdown link at a window position, for the page preview: path part, heading and block (each may

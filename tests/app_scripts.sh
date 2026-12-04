@@ -717,7 +717,64 @@ printf '[files]\nattachment_location = folder\nattachment_folder = Files/Pics\n'
 printf 'wait 1000\ndrop %s/dropsrc/pic.png 500 300\nwait 3500\nquit\n' "$work" > "$work/drop_folder2.script"
 rm -f "$vault/pic.png"
 EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/drop_folder2.script" $lim "$exe" "$vault" >"$work/drop_folder2.log" 2>&1
-if cmp -s "$work/dropsrc/pic.png" "$vault/Files/Pics/pic.png" && grep -q '!\[\[Files/Pics/pic.png\]\]' "$vault/Home.md"; then echo "ok: with an attachment folder the copy goes there and the link says where"; else echo "FAILED: the attachment folder was not used: $(cat "$vault/Home.md")"; fail=1; fi
+if cmp -s "$work/dropsrc/pic.png" "$vault/Files/Pics/pic.png" && grep -q '!\[\[pic.png\]\]' "$vault/Home.md"; then echo "ok: with an attachment folder the copy goes there and the link, written as link_format shortest says, names it by its name"; else echo "FAILED: the attachment folder was not used: $(cat "$vault/Home.md")"; fail=1; fi
+reset_state
+
+# links the way you ask (W8, formats.md "Links the way you ask (W8)"): link_format absolute writes the path from the vault, use_wikilinks off writes Markdown links, the command
+# Insert attachment copies a chosen file and links it at the caret, a click follows a Markdown link to a note in another folder, and always_focus_new_tabs off opens a linked
+# note behind the one you are in
+vault="$work/drop_absolute"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"
+printf '# Welcome\n\nHello.\n' > "$vault/Home.md"
+printf '[files]\nattachment_location = folder\nattachment_folder = Files/Pics\nlink_format = absolute\n' > "$vault/.exhaust/settings.ini"
+reset_state
+printf 'wait 1000\ndrop %s/dropsrc/pic.png 500 300\nwait 3500\nquit\n' "$work" > "$work/drop_abs.script"
+EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/drop_abs.script" $lim "$exe" "$vault" >"$work/drop_abs.log" 2>&1
+if cmp -s "$work/dropsrc/pic.png" "$vault/Files/Pics/pic.png" && grep -q '!\[\[Files/Pics/pic.png\]\]' "$vault/Home.md"; then echo "ok: link_format absolute writes the path from the vault"; else echo "FAILED: link_format absolute: $(cat "$vault/Home.md")"; fail=1; fi
+vault="$work/drop_md"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"
+printf '# Welcome\n\nHello.\n' > "$vault/Home.md"
+printf '[files]\nuse_wikilinks = false\n' > "$vault/.exhaust/settings.ini"
+reset_state
+printf 'wait 1000\ndrop %s/dropsrc/pic.png 500 300\nwait 1500\ndrop %s/dropsrc/readme.txt 500 300\nwait 3000\nquit\n' "$work" "$work" > "$work/drop_md.script"
+EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/drop_md.script" $lim "$exe" "$vault" >"$work/drop_md.log" 2>&1
+if grep -q '!\[\](pic.png)' "$vault/Home.md" && grep -q '\[readme.txt\](readme.txt)' "$vault/Home.md" && ! grep -q '\[\[' "$vault/Home.md"; then echo "ok: use_wikilinks off writes Markdown links for a dropped picture and file"; else echo "FAILED: use_wikilinks off: $(cat "$vault/Home.md")"; fail=1; fi
+vault="$work/insert_att"; rm -rf "$vault"; mkdir -p "$vault"
+printf '# Welcome\n\nHello.\n' > "$vault/Home.md"
+reset_state
+printf 'wait 1000\nkey mod+p\nwait 400\ntext Insert attachment\nwait 400\nkey enter\nwait 3000\nquit\n' > "$work/insert_att.script"
+EXHAUST_INSERT_ATTACHMENT="$work/dropsrc/pic.png" EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/insert_att.script" $lim "$exe" "$vault" >"$work/insert_att.log" 2>&1
+if cmp -s "$work/dropsrc/pic.png" "$vault/pic.png" && grep -q '!\[\[pic.png\]\]' "$vault/Home.md" && grep -q '# Welcome' "$vault/Home.md" && grep -q 'Hello\.' "$vault/Home.md"; then echo "ok: Insert attachment from the command palette copies the chosen file and links it in the note"; else echo "FAILED: Insert attachment (note: $(cat "$vault/Home.md"); log: $(tail -2 "$work/insert_att.log"))"; fail=1; fi
+sess_tabs() {   # the path of the active tab and the paths of all tabs, from the session file
+python3 - "$(find "$work/data" -name session.ini | head -1)" <<'PY'
+import sys,re
+t=open(sys.argv[1],encoding='utf-8').read()
+secs={}; cur=None
+for l in t.splitlines():
+    m=re.match(r'\[(.+)\]$',l)
+    if m: cur=m.group(1); secs[cur]={}; continue
+    if cur and '=' in l:
+        k,v=l.split('=',1); secs[cur][k.strip()]=v.strip()
+a=secs.get('layout',{}).get('active_tab','')
+tabs=sorted(secs[s].get('path','') for s in secs if s.startswith('tab.'))
+print(secs.get('tab.'+a,{}).get('path','?') + ' ' + ','.join(tabs))
+PY
+}
+for mode in true false; do
+    vault="$work/link_follow_$mode"; rm -rf "$vault"; mkdir -p "$vault/.exhaust" "$vault/Notes"
+    printf '# Welcome\n\nGo to [[Alpha]] and [Beta](Notes/Beta.md).\n' > "$vault/Home.md"
+    printf 'Alpha\n' > "$vault/Alpha.md"; printf 'Beta\n' > "$vault/Notes/Beta.md"
+    printf '[editor]\ndefault_view = reading\n[files]\nalways_focus_new_tabs = %s\n' "$mode" > "$vault/.exhaust/settings.ini"
+    reset_state
+    printf 'wait 1500\nmove 402 228\ndown 402 228\nup 402 228\nwait 1200\nquit\n' > "$work/link_alpha.script"
+    EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/link_alpha.script" $lim "$exe" "$vault" >"$work/link_alpha_$mode.log" 2>&1
+    got=$(sess_tabs)
+    if [ "$mode" = true ]; then want="Alpha.md Alpha.md,Home.md"; else want="Home.md Alpha.md,Home.md"; fi
+    if [ "$got" = "$want" ]; then echo "ok: always_focus_new_tabs = $mode: a click on [[Alpha]] leaves the tabs as '$got'"; else echo "FAILED: always_focus_new_tabs = $mode: tabs are '$got', expected '$want'"; fail=1; fi
+done
+reset_state
+printf 'wait 1500\nmove 472 228\ndown 472 228\nup 472 228\nwait 1200\nquit\n' > "$work/link_beta.script"
+EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/link_beta.script" $lim "$exe" "$work/link_follow_true" >"$work/link_beta.log" 2>&1
+got=$(sess_tabs)
+if [ "$got" = "Notes/Beta.md Home.md,Notes/Beta.md" ] || echo "$got" | grep -q "^Notes/Beta.md "; then echo "ok: a click on [Beta](Notes/Beta.md) opens the note in the other folder ($got)"; else echo "FAILED: a Markdown link to a note in another folder was not followed: '$got' ($(tail -1 "$work/link_beta.log"))"; fail=1; fi
 reset_state
 
 # pasting a picture (formats.md, "Dropping files into a note"): with no text on the clipboard and a picture there, Ctrl+V saves it as "Pasted image ...png"

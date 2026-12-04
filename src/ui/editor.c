@@ -123,6 +123,7 @@ struct ExEditor {
     int slash_open;
     size_t slash_start;           /* offset of the "/" that opened the menu */
     ExLinkSuggestFn link_fn; void *link_user;
+    ExLinkFormatFn link_fmt; void *link_fmt_user;      /* writes the link of a chosen item the way the settings ask (W8) */
     ExEditorLinkClickFn link_click; void *link_click_user;
     int link_open, link_md; size_t link_start;       /* the offset after the "[[" that opened the list */
     ExLinkSuggestion link_items[8]; size_t link_n, link_sel;
@@ -3018,6 +3019,7 @@ void ex_editor_set_link_suggest(ExEditor *e, ExLinkSuggestFn fn, void *user) {
     e->link_fn = fn; e->link_user = user; e->link_open = 0;
 }
 int ex_editor_link_suggest_open(const ExEditor *e) { return e->link_fn && e->link_open; }
+void ex_editor_set_link_format(ExEditor *e, ExLinkFormatFn fn, void *user) { e->link_fmt = fn; e->link_fmt_user = user; }
 
 static void link_refresh(ExEditor *e) {
     ExSel p;
@@ -3038,14 +3040,30 @@ static void link_accept(ExEditor *e, ExRenderer *r) {
     ExSel p = ex_doc_sel(e->doc, ex_doc_primary(e->doc));
     ExChange c;
     ExSel after;
-    char ahead[2] = {0, 0}, text[260];
-    size_t k;
+    char ahead[2] = {0, 0}, text[900], ins[600];
+    size_t k, from, cut;
+    int whole = 0;
     if (e->link_sel >= e->link_n) { e->link_open = 0; return; }
     k = ex_buffer_read(buf(e), p.head, ahead, 2);
-    if (e->link_md) snprintf(text, sizeof text, "%s%s", e->link_items[e->link_sel].insert, (k >= 1 && ahead[0] == ')') ? "" : ")");
-    else snprintf(text, sizeof text, "%s%s", e->link_items[e->link_sel].insert, (k == 2 && ahead[0] == ']' && ahead[1] == ']') ? "" : "]]");
-    c.offset = e->link_start; c.remove_len = p.head - e->link_start; c.text = text; c.text_len = strlen(text);
-    after.anchor = after.head = e->link_start + strlen(e->link_items[e->link_sel].insert) + (e->link_md ? 1 : 2);
+    snprintf(ins, sizeof ins, "%s", e->link_items[e->link_sel].insert);
+    if (e->link_fmt && e->link_items[e->link_sel].kind) {                   /* the link the settings ask for (W8): a whole Markdown link, or the inside of a wikilink, or a destination */
+        char made[600];
+        if (e->link_fmt(e->link_fmt_user, &e->link_items[e->link_sel], made, sizeof made, &whole)) snprintf(ins, sizeof ins, "%s", made);
+        else whole = 0;
+        if (e->link_md) whole = 0;
+    }
+    from = e->link_start; cut = p.head - e->link_start;
+    if (whole) {                                                             /* the two brackets typed and the pair the editor wrote with them go; the link replaces them all */
+        from = e->link_start >= 2 ? e->link_start - 2 : e->link_start;
+        cut = p.head - from + ((k == 2 && ahead[0] == ']' && ahead[1] == ']') ? 2 : 0);
+        snprintf(text, sizeof text, "%s", ins);
+        after.anchor = after.head = from + strlen(ins);
+    } else {
+        if (e->link_md) snprintf(text, sizeof text, "%s%s", ins, (k >= 1 && ahead[0] == ')') ? "" : ")");
+        else snprintf(text, sizeof text, "%s%s", ins, (k == 2 && ahead[0] == ']' && ahead[1] == ']') ? "" : "]]");
+        after.anchor = after.head = e->link_start + strlen(ins) + (e->link_md ? 1 : 2);
+    }
+    c.offset = from; c.remove_len = cut; c.text = text; c.text_len = strlen(text);
     e->link_open = 0;
     ex_doc_apply(e->doc, &c, 1, 0, &after, 1);
     ensure_visible(e, r);

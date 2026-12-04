@@ -89,7 +89,8 @@ struct ExPanels {
     /* a rename in progress */
     char rename_from[512], rename_to[512];
     int rename_is_dir;
-    unsigned long req_plan, req_rewrite, req_propop, req_merge;
+    unsigned long req_plan, req_rewrite, req_propop, req_merge, req_attached;
+    char *del_note; char **del_files; size_t ndel_files;     /* a note being deleted and the attachments only it used, while the question is asked (W8) */
     char merge_from[512], merge_into[512];     /* the merge in flight (6e-ii) */
     ExMove *pending_moves; size_t npending;
     int link_mode;                   /* 0 ask, 1 automatic, 2 off, as read when the rename started */
@@ -144,6 +145,8 @@ ExWidget *make_button(ExPanels *p, const char *text, const char *name, ExClickFn
 char *field_text_of(ExDoc *d);
 void set_doc_text(ExDoc *d, const char *text);
 void send_job(ExPanels *p, QJob *j);
+void finish_attached(ExPanels *p, QRes *r);               /* QJ_ATTACHED: the attachments only the note being deleted used (fileactions.c) */
+void delete_state_free(ExPanels *p);
 void link_update_mode(ExPanels *p);
 void do_rename_flow(ExPanels *p, const char *from, const char *to);
 void panels_open_note(ExPanels *p, const char *path, size_t offset, int new_tab);

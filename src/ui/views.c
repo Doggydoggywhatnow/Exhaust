@@ -111,6 +111,9 @@ static void on_link_action(ExWidget *w, size_t row, void *user) {       /* "Link
     j = qjob_new(QJ_LINKIT, ++p->next_req);
     if (!j) return;
     j->a = dup_s(r->key); j->b = dup_s(name); j->i1 = (int)r->aux1; j->i2 = (int)r->aux2;
+    j->c = dup_s(p->cur_path);                                                  /* the note that is linked to (W8: the link is written the way link_format and use_wikilinks ask) */
+    j->fmt1 = dup_s(ex_settings_get(p->in.settings, "files", "link_format"));
+    j->fmt2 = dup_s(ex_settings_get_bool(p->in.settings, "files", "use_wikilinks") ? "1" : "0");
     send_job(p, j);
 }
 

@@ -304,6 +304,13 @@ int main(void) {
         snprintf(msg, sizeof msg, "The layout \"%s\" was saved on 2026-11-16 00:45:15.", name60);
         ex_panels_ask_confirm(g_p, "Manage workspace layouts", msg, "Cancel", "Replace with the current layout", "Delete", ask_nothing_confirm, NULL); pump(100); check_layout(r, root, "manage layout dialog, three buttons");
         ex_panels_close_dialog(g_p);
+        {   /* the question of delete_attachments (W8): the note's name, eight long paths and a count */
+            size_t o = (size_t)snprintf(msg, sizeof msg, "Delete the files only \"%.80s\" used too?\n", name60), q;
+            for (q = 0; q < 8 && o + 140 < sizeof msg; q++) o += (size_t)snprintf(msg + o, sizeof msg - o, "\nFolder/%.100s %zu.png", name60, q);
+            snprintf(msg + o, sizeof msg - o, "\n... and 4 more");
+            ex_panels_ask_confirm(g_p, "Delete attachments?", msg, "Delete them too", "Keep them", "Cancel", ask_nothing_confirm, NULL); pump(100); check_layout(r, root, "delete attachments dialog, long names");
+            ex_panels_close_dialog(g_p);
+        }
         {
             const char *hd = "long_names_hist";
             ExSnapshot *l = NULL;

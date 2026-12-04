@@ -42,6 +42,12 @@ void ex_mentions_free(ExMention *m, size_t n);
  * are not looked for. */
 int ex_links_unlinked(ExIndex *r, const char *vault_root, const char *path, ExMention **out, size_t *n);
 
+/* The attachments only the note `path` uses (W8, delete_attachments): files that are not notes, bases or canvases, that the note links or embeds, that no other file links, and whose
+ * name no canvas or base of the vault mentions (those files are read as text and searched for the name, case blind). *out is an array of malloc'ed paths (NULL when there are none), freed
+ * with ex_attached_free. 0, or -1 on a failure. */
+int ex_index_attached_only(ExIndex *r, const char *vault_root, const char *path, char ***out, size_t *n);
+void ex_attached_free(char **v, size_t n);
+
 /* The text of a line of a note (malloc'ed, without the line break), for showing a link in context. */
 char *ex_links_line_text(const char *vault_root, const char *path, uint32_t line);
 /* The page preview of a link's target: the section under a heading, the block of a ^id, or the start of the note;

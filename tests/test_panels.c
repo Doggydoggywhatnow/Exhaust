@@ -557,7 +557,57 @@ int main(void) {
         pick(ex_panels_overlay(F.p), "Doomed.md", "Delete");
         del = find(ex_panels_overlay(F.p), EX_WIDGET_BUTTON, "Delete");
         if (del) del->on_click(del, del->on_click_user);
+        pump(1500);                                                                  /* a note's attachments are looked for on the service thread first (W8) */
         CHECK(ex_platform_path_info(V "/Doomed.md", &pi2) != 0);
+    }
+    /* W8: deleting a note and the attachments only it used (delete_attachments: never, always, ask with its three answers; shared files and files a canvas mentions stay) */
+    {
+        static const char *const modes[] = { "never", "always", "ask", "ask", "ask" };
+        static const char *const answers[] = { "", "", "Delete them too", "Keep them", "Cancel" };
+        int k;
+        for (k = 0; k < 5; k++) {
+            ExPathInfo pi;
+            int note_gone, snap_gone, shared_gone, held_gone;
+            put("Gallery.md", "# Gallery\n\n![[snap.png]]\n![[shared.png]]\n![[held.png]]\n");
+            put("Elsewhere.md", "![[shared.png]]\n");
+            put("Board.canvas", "{\"nodes\":[{\"id\":\"a\",\"type\":\"file\",\"file\":\"held.png\",\"x\":0,\"y\":0,\"width\":100,\"height\":100}],\"edges\":[]}");
+            put("snap.png", "snap"); put("shared.png", "shared"); put("held.png", "held");
+            ex_vault_rescan(F.vault);
+            ex_panels_tree_changed(F.p);
+            pump(1500);
+            ex_settings_set(settings, "files", "delete_attachments", modes[k]);
+            ex_panels_file_menu(F.p, "Gallery.md");
+            pick(ex_panels_overlay(F.p), "Gallery.md", "Delete");
+            {
+                ExWidget *del = find(ex_panels_overlay(F.p), EX_WIDGET_BUTTON, "Delete");
+                CHECK(del != NULL);
+                if (del) del->on_click(del, del->on_click_user);
+            }
+            pump(1500);
+            if (answers[k][0]) {
+                ExWidget *ans = find(ex_panels_overlay(F.p), EX_WIDGET_BUTTON, answers[k]);
+                CHECK(ans != NULL && ex_panels_modal(F.p));
+                if (ans) ans->on_click(ans, ans->on_click_user);
+                pump(300);
+            }
+            note_gone = ex_platform_path_info(V "/Gallery.md", &pi) != 0;
+            snap_gone = ex_platform_path_info(V "/snap.png", &pi) != 0;
+            shared_gone = ex_platform_path_info(V "/shared.png", &pi) != 0;
+            held_gone = ex_platform_path_info(V "/held.png", &pi) != 0;
+            if (k == 0) CHECK(note_gone && !snap_gone);                              /* never: only the note */
+            if (k == 1) CHECK(note_gone && snap_gone);                               /* always: the note and its own picture */
+            if (k == 2) CHECK(note_gone && snap_gone);                               /* ask, delete them too */
+            if (k == 3) CHECK(note_gone && !snap_gone);                              /* ask, keep them */
+            if (k == 4) CHECK(!note_gone && !snap_gone);                             /* ask, cancel: nothing */
+            CHECK(!shared_gone && !held_gone);                                       /* a file another note links, or a canvas names, is never deleted here */
+            ex_panels_close_dialog(F.p);
+            ex_platform_remove_tree(V "/Gallery.md"); ex_platform_remove_tree(V "/snap.png");
+        }
+        ex_platform_remove_tree(V "/Elsewhere.md"); ex_platform_remove_tree(V "/shared.png"); ex_platform_remove_tree(V "/held.png"); ex_platform_remove_tree(V "/Board.canvas");
+        ex_settings_set(settings, "files", "delete_attachments", "ask");
+        ex_vault_rescan(F.vault);
+        ex_panels_tree_changed(F.p);
+        pump(300);
     }
     /* the context menu: a right click on a row of the tree */
     ex_panels_show(F.p, "files");

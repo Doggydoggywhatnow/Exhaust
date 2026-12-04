@@ -149,6 +149,7 @@ void ex_panels_free(ExPanels *p) {
     }
     ex_queue_destroy(p->results);
     for (i = 0; i < p->nrecent; i++) free(p->recent[i]);
+    delete_state_free(p);
     free(p->cur_path); free(p->local_center); free(p->root); free(p->index_path); free(p->dialog_arg_text);
     for (i = 0; i < p->npending; i++) { free((char *)p->pending_moves[i].from); free((char *)p->pending_moves[i].to); }
     free(p->pending_moves);
@@ -497,6 +498,7 @@ void ex_panels_update(ExPanels *p) {
                 }
                 break;
             case QJ_HISTORY: history_result(p, r); break;
+            case QJ_ATTACHED: finish_attached(p, r); break;
             case QJ_FILETEXT: if (p->in.host.file_text && r->rows.n) p->in.host.file_text(p->in.host.user, r->rows.v[0].text, r->ok ? r->text : NULL); break;
             case QJ_IMAGE: if (p->in.host.image_result && r->rows.n) { struct ExImage *im = r->ok ? r->image : NULL; if (im) r->image = NULL; p->in.host.image_result(p->in.host.user, r->rows.v[0].text, (int)r->total, im, im ? NULL : r->summary); } break;
             case QJ_PDF: if (p->in.host.pdf_result && r->rows.n) { struct ExPdf *pd = r->ok ? r->pdf : NULL; if (pd) r->pdf = NULL; p->in.host.pdf_result(p->in.host.user, r->rows.v[0].text, pd, pd ? NULL : r->summary); } break;
@@ -713,7 +715,16 @@ static int strcasecmp_ascii(const char *a, const char *b) {
     return *a != *b;
 }
 
+/* What an item names, so that the application can write the link the settings ask for when it is chosen (W8). */
+static void suggest_names(ExLinkSuggestion *o, int kind, const char *path, const char *sub, const char *alias) {
+    o->kind = kind;
+    snprintf(o->path, sizeof o->path, "%s", path ? path : "");
+    snprintf(o->sub, sizeof o->sub, "%s", sub ? sub : "");
+    snprintf(o->alias, sizeof o->alias, "%s", alias ? alias : "");
+}
+
 static void suggest_fill(ExLinkSuggestion *o, const char *label, const char *insert, const char *detail) {
+    memset(o, 0, sizeof *o);
     snprintf(o->label, sizeof o->label, "%s", label);
     snprintf(o->insert, sizeof o->insert, "%s", insert);
     snprintf(o->detail, sizeof o->detail, "%s", detail ? detail : "");
@@ -765,8 +776,12 @@ size_t ex_panels_suggest_links(void *panels, const char *query, ExLinkSuggestion
                 for (i = 0; i < nh && n < max; i++) {
                     char ins[420];
                     if (want[0] && ex_fuzzy_score(want, h[i].text) < 0) continue;
+                    char sub[200];
                     snprintf(ins, sizeof ins, "%s#%s", note, h[i].text);
-                    suggest_fill(&out[n++], h[i].text, ins, "heading");
+                    snprintf(sub, sizeof sub, "#%s", h[i].text);
+                    suggest_fill(&out[n], h[i].text, ins, "heading");
+                    if (note[0]) suggest_names(&out[n], 1, path, sub, NULL);          /* a heading of this very note stays `[[#Heading]]` (kind 0) */
+                    n++;
                 }
                 ex_outline_free(h, nh);
             }
@@ -776,8 +791,12 @@ size_t ex_panels_suggest_links(void *panels, const char *query, ExLinkSuggestion
                 for (i = 0; i < x->nblocks && n < max; i++) {
                     char ins[420];
                     if (want[0] && ex_fuzzy_score(want, x->blocks[i].id) < 0) continue;
+                    char sub[200];
                     snprintf(ins, sizeof ins, "%s#^%s", note, x->blocks[i].id);
-                    suggest_fill(&out[n++], x->blocks[i].id, ins, "block");
+                    snprintf(sub, sizeof sub, "#^%s", x->blocks[i].id);
+                    suggest_fill(&out[n], x->blocks[i].id, ins, "block");
+                    if (note[0]) suggest_names(&out[n], 1, path, sub, NULL);          /* a heading of this very note stays `[[#Heading]]` (kind 0) */
+                    n++;
                 }
                 ex_extract_free(x);
             }
@@ -802,7 +821,9 @@ size_t ex_panels_suggest_links(void *panels, const char *query, ExLinkSuggestion
                     else ins[o++] = *q;
                 }
                 ins[o] = 0;
-                suggest_fill(&out[n++], it[i].is_note ? title : it[i].path, ins, slash ? it[i].path : "");
+                suggest_fill(&out[n], it[i].is_note ? title : it[i].path, ins, slash ? it[i].path : "");
+                suggest_names(&out[n], 2, it[i].path, NULL, NULL);
+                n++;
                 continue;
             }
             if (!it[i].is_note) snprintf(ins, sizeof ins, "%s", slash ? slash + 1 : it[i].path);
@@ -810,7 +831,9 @@ size_t ex_panels_suggest_links(void *panels, const char *query, ExLinkSuggestion
             else snprintf(ins, sizeof ins, "%s", title);
             snprintf(detail, sizeof detail, "%s", it[i].via_alias ? "alias" : slash ? it[i].path : "");
             if (!it[i].is_note) snprintf(detail, sizeof detail, "file");
-            suggest_fill(&out[n++], it[i].via_alias ? it[i].label : (it[i].is_note ? title : it[i].path), ins, detail);
+            suggest_fill(&out[n], it[i].via_alias ? it[i].label : (it[i].is_note ? title : it[i].path), ins, detail);
+            suggest_names(&out[n], 1, it[i].path, NULL, it[i].via_alias ? it[i].label : NULL);
+            n++;
         }
     }
     return n;

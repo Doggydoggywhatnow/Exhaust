@@ -59,10 +59,11 @@
 #include "exhaust_workspace.h"
 #include "exhaust_plugins.h"
 #include "exhaust_attach.h"
+#include "exhaust_linkwrite.h"
 
 /* The system font scan runs on a worker thread and hands its result to the UI
  * thread as a message; the queue wakes the UI loop with an SDL event. */
-enum { MSG_FONTS_READY = 1, MSG_EXPORT_PATH = 2, MSG_IMPORT_PATH = 3, MSG_ATTACH = 4, MSG_WORDCOUNT_JOB = 5, MSG_WORDCOUNT = 6 };
+enum { MSG_FONTS_READY = 1, MSG_EXPORT_PATH = 2, MSG_IMPORT_PATH = 3, MSG_ATTACH = 4, MSG_WORDCOUNT_JOB = 5, MSG_WORDCOUNT = 6, MSG_ATTACH_PICK = 7 };
 static Uint32 g_wake_event;
 static volatile sig_atomic_t g_signal; /* SIGTERM or SIGHUP arrived: flush and leave */
 
@@ -197,6 +198,7 @@ typedef struct App {
     int right_tabs, had_side_tabs;   /* the right sidebar shows its tabs, not its panels; it had tabs the frame before (5e) */
     Banner banner_kind;
     int blink_on;
+    char attach_note[700];                                                  /* the note the command Insert attachment was given in: the files are linked there (W8) */
     float font_wheel;                                                       /* the part of a notch of Ctrl and the wheel not yet turned into a step of the font size (W7) */
 } App;
 
@@ -543,13 +545,15 @@ static ExWidget *info_label(App *a, const char *text) {
 /* ---- the graph view (sub-slice 5a) ---- */
 
 static void host_open_note(void *u, const char *path, size_t offset, int new_tab);
+static void host_open_linked(App *a, const char *path);
 static void follow_note_link(App *a, const char *target, int create);
 static void set_status(App *a, const char *text);
 
 /* A click on a node: a note opens, a name that is not a note yet is made (written when something is typed), other files are a later slice. */
 static void graph_open(void *u, const char *path, int kind, int new_tab) {
     App *a = u;
-    if (kind == EX_GRAPH_NOTE) host_open_note(a, path, (size_t)-1, new_tab);
+    (void)new_tab;
+    if (kind == EX_GRAPH_NOTE) host_open_linked(a, path);
     else if (kind == EX_GRAPH_UNRESOLVED) follow_note_link(a, path, 1);
     else set_status(a, "Images and other files open in a tab in a later sub-slice.");
 }
@@ -649,6 +653,98 @@ static const ExNode *find_note_node(const ExNode *n, const char *name, size_t le
     return NULL;
 }
 
+/* ---- links the way the settings ask, and following a link by the link rules (W8) ---- */
+
+typedef struct LinkFiles { const char **v; size_t n, cap; } LinkFiles;
+static void link_files_walk(const ExNode *n, LinkFiles *l) {
+    size_t i;
+    if (!n) return;
+    if (!n->is_dir) {
+        if (n->excluded) return;
+        if (l->n == l->cap) { size_t nc = l->cap ? l->cap * 2 : 256; const char **nv = realloc(l->v, nc * sizeof *nv); if (!nv) return; l->v = nv; l->cap = nc; }
+        l->v[l->n++] = n->rel;
+        return;
+    }
+    for (i = 0; i < n->nkids; i++) link_files_walk(n->kids[i], l);
+}
+/* Every file of the explorer's tree, for the link rules; the strings are the tree's own, good until the next rescan. Free with link_files_free. */
+static int link_files_get(App *a, LinkFiles *l, ExLinkFiles *out) {
+    memset(l, 0, sizeof *l);
+    if (!a->vault) return 0;
+    link_files_walk(ex_vault_root(a->vault), l);   /* ui-ok: the tree is in memory; a pointer for each file, once for each link written or followed */
+    out->paths = (const char *const *)l->v; out->n = l->n;
+    return 1;
+}
+static void link_files_free(LinkFiles *l) { free(l->v); l->v = NULL; l->n = l->cap = 0; }
+/* `path` is a file of the vault even if the tree does not know it yet (a copy or a note made a moment ago). The string must outlive the list. */
+static void link_files_add(LinkFiles *l, ExLinkFiles *out, const char *path) {
+    size_t i;
+    for (i = 0; i < l->n; i++) if (!strcmp(l->v[i], path)) return;
+    if (l->n == l->cap) { size_t nc = l->cap ? l->cap * 2 : 256; const char **nv = realloc(l->v, nc * sizeof *nv); if (!nv) return; l->v = nv; l->cap = nc; }
+    l->v[l->n++] = path;
+    out->paths = (const char *const *)l->v; out->n = l->n;
+}
+static void link_style(App *a, ExLinkFormat *fmt, int *wiki) {
+    *fmt = ex_linkfmt_parse(ex_settings_get(a->settings, "files", "link_format"));
+    *wiki = ex_settings_get_bool(a->settings, "files", "use_wikilinks");
+}
+/* The text of a link to `to` written in the note `from`, as use_wikilinks and link_format ask. malloc'ed, or NULL. */
+static char *app_link_text(App *a, const char *from, const char *to, const char *sub, const char *alias, int embed) {
+    LinkFiles lf;
+    ExLinkFiles files;
+    ExLinkFormat fmt;
+    int wiki;
+    char *text;
+    if (!link_files_get(a, &lf, &files)) return NULL;
+    link_files_add(&lf, &files, to);                                              /* a file made a moment ago is not in the tree yet */
+    link_style(a, &fmt, &wiki);
+    text = ex_linkfmt_link(&files, fmt, wiki, from ? from : "", to, sub, alias, embed);
+    link_files_free(&lf);
+    return text;
+}
+/* The same with the style given (an embed of a note is a wikilink whatever use_wikilinks says). */
+static char *app_link_text_style(App *a, const char *from, const char *to, const char *sub, const char *alias, int embed, ExLinkFormat fmt, int wiki) {
+    LinkFiles lf;
+    ExLinkFiles files;
+    char *text;
+    if (!link_files_get(a, &lf, &files)) return NULL;
+    link_files_add(&lf, &files, to);
+    text = ex_linkfmt_link(&files, fmt, wiki, from ? from : "", to, sub, alias, embed);
+    link_files_free(&lf);
+    return text;
+}
+/* An item of the `[[` list was chosen: its link the way the settings ask (the editor's hook). */
+static int app_link_format(void *u, const ExLinkSuggestion *it, char *out, size_t cap, int *whole) {
+    App *a = u;
+    const char *from = host_active_path(a);
+    int ok = 0;
+    *whole = 0;
+    if (it->kind == 2) {                                                          /* the destination after "](": the path as link_format says, encoded */
+        LinkFiles lf;
+        ExLinkFiles files;
+        ExLinkFormat fmt;
+        int wiki;
+        char *t, *enc;
+        if (!link_files_get(a, &lf, &files)) return 0;
+        link_style(a, &fmt, &wiki);
+        t = ex_linkfmt_target(&files, fmt, from ? from : "", it->path, 1);
+        enc = t ? ex_link_url_encode(t, 0) : NULL;
+        if (enc) { snprintf(out, cap, "%s", enc); ok = 1; }
+        free(t); free(enc);
+        link_files_free(&lf);
+    } else if (it->kind == 1) {
+        char *link = app_link_text(a, from, it->path, it->sub, it->alias, 0);
+        if (link) {
+            size_t n = strlen(link);
+            if (ex_settings_get_bool(a->settings, "files", "use_wikilinks") && n > 4) { snprintf(out, cap, "%.*s", (int)(n - 4), link + 2); }   /* what goes between [[ and ]] */
+            else { snprintf(out, cap, "%s", link); *whole = 1; }                  /* a Markdown link replaces the brackets typed */
+            ok = 1;
+        }
+        free(link);
+    }
+    return ok;
+}
+
 /* Follows a link to a note. A note that does not exist is made only when the user asked for it with Ctrl (Command on a Mac) and a
  * click: nothing creates a note by itself. */
 static void follow_note_link(App *a, const char *target, int create) {
@@ -665,8 +761,27 @@ static void follow_note_link(App *a, const char *target, int create) {
             if (fn) { open_file_target(a, fn->rel, frag); return; }
         }
     }
+    {   /* the link rules, in memory (W8): a wikilink by name or by the end of a path (the folder of the note first), then a Markdown link as a path from the note's folder or the vault */
+        LinkFiles lf;
+        ExLinkFiles files;
+        char raw[700], dec[700], found[1000];
+        const char *from = host_active_path(a);
+        int hit = 0;
+        size_t di = 0;
+        snprintf(raw, sizeof raw, "%.*s", (int)(len < sizeof raw - 1 ? len : sizeof raw - 1), target);
+        for (i = 0; raw[i] && di + 1 < sizeof dec; i++) {
+            if (raw[i] == '%' && isxdigit((unsigned char)raw[i + 1]) && isxdigit((unsigned char)raw[i + 2])) { char h[3] = {raw[i + 1], raw[i + 2], 0}; dec[di++] = (char)strtol(h, NULL, 16); i += 2; }
+            else dec[di++] = raw[i];
+        }
+        dec[di] = 0;
+        if (link_files_get(a, &lf, &files)) {
+            hit = ex_linkfmt_resolve(&files, from ? from : "", raw, 0, found, sizeof found) || ex_linkfmt_resolve(&files, from ? from : "", dec, 1, found, sizeof found);
+            link_files_free(&lf);
+        }
+        if (hit) { host_open_linked(a, found); return; }
+    }
     n = find_note_node(ex_vault_root(a->vault), target, len);
-    if (n) { host_open_note(a, n->rel, (size_t)-1, 0); return; }
+    if (n) { host_open_linked(a, n->rel); return; }
     for (i = 0; i < len && o + 1 < sizeof name; i++) {                       /* a Markdown link's address: %20 and the extension */
         if (target[i] == '%' && i + 2 < len + 0 && isxdigit((unsigned char)target[i + 1]) && isxdigit((unsigned char)target[i + 2])) { char h[3] = {target[i + 1], target[i + 2], 0}; name[o++] = (char)strtol(h, NULL, 16); i += 2; }
         else name[o++] = target[i];
@@ -683,7 +798,7 @@ static void follow_note_link(App *a, const char *target, int create) {
         return;
     }
     snprintf(path, sizeof path, "%s.md", name);
-    host_open_note(a, path, (size_t)-1, 0);                                  /* made now, written when something is typed */
+    host_open_linked(a, path);                                               /* made now, written when something is typed */
     snprintf(msg, sizeof msg, "New note \"%s\". It is written when you type something.", name);
     set_status(a, msg);
 }
@@ -708,6 +823,8 @@ static void on_reading_link(ExRSpanKind kind, const char *target, void *user) {
         follow_note_link(a, target, (ex_mods_from_sdl() & EX_MOD_PRIMARY) != 0);
     } else if (kind == EX_RSK_TAG && target) {
         if (a->panels) { char q[300]; snprintf(q, sizeof q, "tag:#%s", target[0] == '#' ? target + 1 : target); ex_panels_search_for(a->panels, q); }
+    } else if (kind == EX_RSK_LINK_EXTERNAL && target && target[0] && a->vault && !strchr(target, ':') && target[0] != '/') {
+        follow_note_link(a, target, (ex_mods_from_sdl() & EX_MOD_PRIMARY) != 0);      /* a Markdown link with no scheme names a file of the vault: [Note](Folder/Note.md) (W8) */
     } else if (kind == EX_RSK_LINK_EXTERNAL) set_status(a, "Only web and e-mail links are opened.");
 }
 
@@ -771,7 +888,7 @@ static void on_open_file(ExWidget *w, const char *rel, void *user);
 
 static void canvas_want_text(void *u, const char *key) { App *a = u; if (a->panels) ex_panels_file_text(a->panels, key); }
 static void host_file_text(void *u, const char *key, const char *text) { App *a = u; ex_canvascache_set(a->ccache, key, text); }
-static void canvas_open_file(void *u, const char *path, const char *sub, int new_tab) { (void)sub; host_open_note(u, path, (size_t)-1, new_tab); }
+static void canvas_open_file(void *u, const char *path, const char *sub, int new_tab) { (void)sub; (void)new_tab; host_open_linked(u, path); }
 static void canvas_open_url(void *u, const char *url) { on_reading_link(EX_RSK_LINK_EXTERNAL, url, u); }
 static void canvas_message(void *u, const char *text) { set_status(u, text); }
 static int host_file_op(void *u, int what, const char *path, const char *arg);
@@ -789,10 +906,17 @@ static void pdf_open_url(void *u, const char *url) {
 static void pdf_clipboard(void *u, const char *text) { (void)u; SDL_SetClipboardText(text); }
 static void pdf_link_name(void *u, const char *path, char *out, size_t cap) {
     App *a = u;
-    const char *base = strrchr(path, '/');
-    (void)a;
-    base = base ? base + 1 : path;
-    snprintf(out, cap, "%s", base);                                                   /* the file name; the path is written only when the name is not unique (the link rules of 4a) */
+    LinkFiles lf;
+    ExLinkFiles files;
+    char *t = NULL;
+    if (link_files_get(a, &lf, &files)) {                                            /* the name link_format asks for: the file name, or the path when the name is not unique (W8) */
+        link_files_add(&lf, &files, path);
+        t = ex_linkfmt_target(&files, ex_linkfmt_parse(ex_settings_get(a->settings, "files", "link_format")), host_active_path(a) ? host_active_path(a) : "", path, 0);
+        link_files_free(&lf);
+    }
+    if (t) snprintf(out, cap, "%s", t);
+    else { const char *base = strrchr(path, '/'); snprintf(out, cap, "%s", base ? base + 1 : path); }
+    free(t);
 }
 static void host_pdf_result(void *u, const char *path, ExPdf *doc, const char *err) {
     App *a = u;
@@ -999,7 +1123,7 @@ static void canvas_save_views(App *a) {
 /* ---- the Bases view (6b-iii) ---- */
 
 static unsigned long base_run(void *u, const char *text, size_t len, size_t view, const char *this_path) { App *a = u; return a->panels ? ex_panels_run_base(a->panels, text, len, view, this_path) : 0; }
-static void base_open_file(void *u, const char *path, int new_tab) { host_open_note(u, path, (size_t)-1, new_tab); }
+static void base_open_file(void *u, const char *path, int new_tab) { (void)new_tab; host_open_linked(u, path); }
 static void base_message(void *u, const char *text) { set_status(u, text); }
 
 /* Export as CSV: a save dialog comes with the PDF export (6e); until then the file is written beside the base, under a name that is not taken. */
@@ -1525,7 +1649,11 @@ static void cmd_unique_link(void *u) {
     if (make_unique(a, rel, sizeof rel) < 0) { set_status(a, "The unique note could not be made: check the folder and the prefix format in the Unique note creator settings."); return; }
     slash = strrchr(rel, '/'); name = slash ? slash + 1 : rel; n = strlen(name);
     if (n > 3 && !strcmp(name + n - 3, ".md")) n -= 3;
-    snprintf(link, sizeof link, "[[%.*s]]", (int)n, name);
+    {   /* the link as use_wikilinks and link_format ask (W8) */
+        char *made = app_link_text(a, host_active_path(a), rel, "", NULL, 0);
+        if (made) snprintf(link, sizeof link, "%s", made); else snprintf(link, sizeof link, "[[%.*s]]", (int)n, name);
+        free(made);
+    }
     insert_text_at_carets(a, link);
     ex_panels_tree_changed(a->panels);
 }
@@ -1558,6 +1686,14 @@ static void extract_done(const char *name, void *arg) {
     if (!ed || !a->vault || !a->ex_content || !name) return;
     cfg = composer_config(a, &tpl);
     rc = ex_compose_extract(a->vault, a->ex_source, a->ex_content, a->ex_content_len, name, &cfg, &rel, &rep);
+    if (rc == 0 && rel && rep && rep[0] && cfg.after_extract != EX_AFTER_NONE) {   /* the link or embed left behind, written as use_wikilinks and link_format ask (W8); an embed of a note is always `![[...]]` */
+        ExLinkFormat fmt;
+        int wiki;
+        char *made;
+        link_style(a, &fmt, &wiki);
+        made = app_link_text_style(a, a->ex_source, rel, "", NULL, cfg.after_extract == EX_AFTER_EMBED, fmt, cfg.after_extract == EX_AFTER_EMBED ? 1 : wiki);
+        if (made) { free(rep); rep = made; }
+    }
     if (rc == 0) {
         ExChange ch;
         ExSel sel;
@@ -2032,7 +2168,13 @@ static void attach_message(App *a, AttachMsg *m) {
     ExNote *n = open_note_object(a, m->note);
     if (a->attach_pending > 0) a->attach_pending--;
     if (!m->ok) { snprintf(status, sizeof status, "The file was not saved. %s", m->r.error); set_status(a, status); return; }
-    snprintf(text, sizeof text, "%s%s", m->r.link, a->attach_pending > 0 ? "\n" : "");          /* several files: one link a line */
+    {   /* the link as use_wikilinks and link_format ask (W8); the picture, sound, video and PDF are embedded, other files linked */
+        ExFileKind k = ex_file_kind(m->r.rel);
+        int embed = k == EX_KIND_IMAGE || k == EX_KIND_AUDIO || k == EX_KIND_VIDEO || k == EX_KIND_PDF;
+        char *link = app_link_text(a, m->note, m->r.rel, "", NULL, embed);
+        snprintf(text, sizeof text, "%s%s", link ? link : m->r.link, a->attach_pending > 0 ? "\n" : "");          /* several files: one link a line */
+        free(link);
+    }
     if (n) {
         ExDoc *d = ex_note_doc(n);
         ExSel sel = ex_doc_sel(d, ex_doc_primary(d));
@@ -2043,6 +2185,61 @@ static void attach_message(App *a, AttachMsg *m) {
         snprintf(status, sizeof status, "Copied the dropped file to %s", m->r.rel);
     } else snprintf(status, sizeof status, "The dropped file was copied to %s (the note is closed: no link was written)", m->r.rel);
     set_status(a, status);
+}
+
+/* ---- Insert attachment (W8): the system's file dialog, then the same copy and link as a drop ---- */
+
+typedef struct AttachPick { char note[700]; int n; char files[32][1100]; } AttachPick;
+
+static void attach_pick_cb(void *u, const char *const *files, int filter) {            /* any thread: only a message to the interface */
+    App *a = u;
+    AttachPick *p;
+    ExMessage m;
+    int i;
+    (void)filter;
+    if (!files || !files[0] || !a->results) return;
+    p = calloc(1, sizeof *p);
+    if (!p) return;
+    snprintf(p->note, sizeof p->note, "%s", a->attach_note);
+    for (i = 0; files[i] && p->n < 32; i++) snprintf(p->files[p->n++], sizeof p->files[0], "%s", files[i]);
+    memset(&m, 0, sizeof m);
+    m.type = MSG_ATTACH_PICK; m.payload = p; m.free_payload = free;
+    if (ex_queue_push(a->results, &m) != 0) free(p);
+}
+
+/* The files were chosen: each is copied by a thread of its own and linked at the caret of the note the command was given in. */
+static void attach_picked(App *a, const AttachPick *p) {
+    int i;
+    if (!a->vault || !a->results || !p->note[0]) return;
+    for (i = 0; i < p->n; i++) {
+        AttachJob *j = calloc(1, sizeof *j);
+        if (!j) return;
+        attach_fill(a, j, p->note);
+        snprintf(j->source, sizeof j->source, "%s", p->files[i]);
+        if (!attach_start(a, j)) return;
+    }
+    set_status(a, p->n == 1 ? "Copying the file into the vault..." : "Copying the files into the vault...");
+}
+
+static void cmd_insert_attachment(void *u) {
+    App *a = u;
+    ExId tab = a->ws ? ex_ws_group_active(a->ws, ex_ws_active_group(a->ws)) : 0;
+    ExNote *n = tab ? note_for_tab(a, tab) : NULL;
+    const char *env = getenv("EXHAUST_INSERT_ATTACHMENT");                          /* a developer's aid: no system dialog; this path */
+    if (!a->vault || !n || !a->editor || !a->editor->editor) { set_status(a, "Put the caret in a note that is open for editing to insert an attachment."); return; }
+    snprintf(a->attach_note, sizeof a->attach_note, "%s", ex_note_path(n));
+    if (env && *env) {
+        AttachPick *p = calloc(1, sizeof *p);
+        if (!p) return;
+        snprintf(p->note, sizeof p->note, "%s", a->attach_note);
+        snprintf(p->files[0], sizeof p->files[0], "%s", env);
+        p->n = 1;
+        attach_picked(a, p);
+        free(p);
+        return;
+    }
+    SDL_ShowOpenFileDialog(attach_pick_cb, a, ex_renderer_window(a->main_r ? a->main_r : a->r), NULL, 0, ex_vault_path(a->vault), true);
+    set_status(a, "Choose the files to insert in the window that opened.");
 }
 
 static int drop_file(ExPanes *p, ExId group, const char *path, void *user) {
@@ -3126,6 +3323,7 @@ static void register_features_and_commands(App *a) {
     ex_commands_bind(a->commands, "daily-notes.open-today-s-daily-note", cmd_daily_today, has_notes, a);
     ex_commands_bind(a->commands, "daily-notes.open-next-daily-note", cmd_daily_next, has_notes, a);
     ex_commands_bind(a->commands, "daily-notes.open-previous-daily-note", cmd_daily_prev, has_notes, a);
+    ex_commands_bind(a->commands, "editor.insert-attachment", cmd_insert_attachment, has_editor, a);
     ex_commands_bind(a->commands, "templates.insert-current-date", cmd_tpl_date, has_editor, a);
     ex_commands_bind(a->commands, "templates.insert-current-time", cmd_tpl_time, has_editor, a);
     ex_commands_bind(a->commands, "templates.insert-template", cmd_tpl_insert, has_editor, a);
@@ -3546,7 +3744,7 @@ static void sync_ui(App *a) {
                 ex_reading_set_options(w, strict_breaks, readable);
                 if (rt && rt->view && !strcmp(rt->view, "note")) ex_reading_set_properties(w, props_mode);          /* the properties of a note in reading mode (W6): not the slides' or a plugin's pages */
             }
-            if (w && w->type == EX_WIDGET_EDITOR && w->editor) { ex_editor_set_blocks(w->editor, blocks_on, props_mode); ex_editor_set_heading_air(w->editor, 1); ex_editor_set_block_media(w->editor, &block_media); ex_editor_set_block_link(w->editor, block_link, a); ex_editor_set_prop_type_hook(w->editor, prop_type_hook, a); if (a->panels) ex_editor_set_prop_suggest(w->editor, ex_panels_suggest_props, a->panels); ex_editor_set_placeholder(w->editor, "Start writing\xE2\x80\xA6"); w->text_max = readable ? 720.0f : 0.0f; ex_editor_set_display(w->editor, line_nums, guides); ex_editor_set_folding(w->editor, fh, fi); ex_editor_set_indent(w->editor, tabs, width); ex_editor_set_smart(w->editor, &smart); ex_editor_set_slash(w->editor, slash_on ? a->slash : NULL); ex_editor_set_spell(w->editor, spell_on ? a->spell : NULL); if (a->panels) ex_editor_set_link_suggest(w->editor, ex_panels_suggest_links, a->panels); ex_editor_set_link_click(w->editor, on_editor_link_click, a); ex_editor_set_paste_hook(w->editor, paste_picture, a); ex_editor_set_html_paste(w->editor, html_paste ? paste_html_markdown : NULL, a); }
+            if (w && w->type == EX_WIDGET_EDITOR && w->editor) { ex_editor_set_blocks(w->editor, blocks_on, props_mode); ex_editor_set_heading_air(w->editor, 1); ex_editor_set_block_media(w->editor, &block_media); ex_editor_set_block_link(w->editor, block_link, a); ex_editor_set_prop_type_hook(w->editor, prop_type_hook, a); if (a->panels) ex_editor_set_prop_suggest(w->editor, ex_panels_suggest_props, a->panels); ex_editor_set_placeholder(w->editor, "Start writing\xE2\x80\xA6"); w->text_max = readable ? 720.0f : 0.0f; ex_editor_set_display(w->editor, line_nums, guides); ex_editor_set_folding(w->editor, fh, fi); ex_editor_set_indent(w->editor, tabs, width); ex_editor_set_smart(w->editor, &smart); ex_editor_set_slash(w->editor, slash_on ? a->slash : NULL); ex_editor_set_spell(w->editor, spell_on ? a->spell : NULL); if (a->panels) { ex_editor_set_link_suggest(w->editor, ex_panels_suggest_links, a->panels); ex_editor_set_link_format(w->editor, app_link_format, a); }; ex_editor_set_link_click(w->editor, on_editor_link_click, a); ex_editor_set_paste_hook(w->editor, paste_picture, a); ex_editor_set_html_paste(w->editor, html_paste ? paste_html_markdown : NULL, a); }
         }
     }
     a->note = t ? note_for_tab(a, t) : NULL;
@@ -3931,6 +4129,18 @@ static void host_open_note(void *u, const char *path, size_t offset, int new_tab
     free(a->sel_path);
     a->sel_path = offset != (size_t)-1 ? dup_text(path) : NULL;
     a->sel_offset = offset;
+}
+
+/* Opens a file that a link, the graph, a canvas card or a base names (W8, always_focus_new_tabs): a tab that was not open comes to the front, unless the setting is off,
+ * and then it is made behind the tab the user is in. A tab that is already open is always shown. */
+static void host_open_linked(App *a, const char *path) {
+    ExId group = a->ws ? ex_ws_active_group(a->ws) : 0, prev = group ? ex_ws_group_active(a->ws, group) : 0;
+    int was_open = a->ws && ex_ws_find_tab(a->ws, path) != 0;
+    host_open_note(a, path, (size_t)-1, 0);
+    if (!was_open && prev && !ex_settings_get_bool(a->settings, "files", "always_focus_new_tabs")) {
+        ExId t = ex_ws_find_tab(a->ws, path);
+        if (t && t != prev) { ex_ws_activate(a->ws, prev); a->focus_tab = prev; }
+    }
 }
 
 /* Moves or renames a note or folder. Tabs that show it are closed first (the note is saved where it was), then opened again
@@ -4624,6 +4834,7 @@ int main(int argc, char **argv) {
                 if (m.type == EX_MSG_IMPORT && m.payload) { import_message(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
                 else if (m.type == MSG_IMPORT_PATH && m.payload) { import_start(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
                 else if (m.type == MSG_ATTACH && m.payload) { attach_message(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
+                else if (m.type == MSG_ATTACH_PICK && m.payload) { attach_picked(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
                 else if (m.type == MSG_WORDCOUNT && m.payload) { wordcount_result(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
                 else if (m.type == EX_MSG_EXPORT && m.payload) { export_message(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
                 else if (m.type == MSG_EXPORT_PATH && m.payload) { export_path_chosen(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }

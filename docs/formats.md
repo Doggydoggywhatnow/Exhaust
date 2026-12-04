@@ -95,7 +95,7 @@ A plain text INI file in the vault's `.exhaust` folder (and a global copy in the
 | --- | --- | --- | --- |
 | `default_file` | enum(last_opened\|empty\|note\|daily_note) | `last_opened` | 0.1.0. Decided in 7a: what is open when a vault is opened and nothing was asked for (an `EXHAUST_OPEN` or a note given on the command line wins): `last_opened` the tabs of the last session, `empty` one empty tab, `note` the note named by `default_file_note` (an empty tab if it does not exist), `daily_note` today's daily note (Daily notes is slice 6e-i, not built: until then it behaves as `last_opened`). |
 | `default_file_note` | path | empty | 0.1.0 (7a). The note `default_file = note` opens. |
-| `always_focus_new_tabs` | bool | `false` (stub; `true` once it is built) | 0.1.0 |
+| `always_focus_new_tabs` | bool | `true` | 0.1.0. Works since W8 (it was a stub that read as off): see *Links the way you ask (W8)*. |
 | `sort_by` | enum(name\|modified\|created) | `name` | 0.1.0 |
 | `sort_descending` | bool | `false` | 0.1.0 |
 | `new_note_location` | enum(vault\|folder\|same_folder\|subfolder) | `vault` | 0.1.0 |
@@ -103,14 +103,14 @@ A plain text INI file in the vault's `.exhaust` folder (and a global copy in the
 | `attachment_location` | enum(vault\|folder\|same_folder\|subfolder) | `vault` | 0.1.0 |
 | `attachment_folder` | path | empty | 0.1.0 |
 | `attachment_subfolder` | string | empty | 0.1.0 |
-| `link_format` | enum(shortest\|relative\|absolute) | `shortest` | 0.1.0 |
+| `link_format` | enum(shortest\|relative\|absolute) | `shortest` | 0.1.0. Works since W8: how a new link names its target (see *Links the way you ask (W8)*). |
 | `auto_update_links` | bool | `true` | 0.1.0 |
 | `link_update` | enum(ask\|automatic\|off) | `ask` | 0.1.0 (4c) |
-| `use_wikilinks` | bool | `false` (stub; `true` once it is built) | 0.1.0 |
+| `use_wikilinks` | bool | `true` | 0.1.0. Works since W8 (it was a stub that read as off): new links are `[[wikilinks]]`; off writes Markdown links. |
 | `show_all_file_types` | bool | `false` | 0.1.0 |
 | `confirm_delete` | bool | `true` | 0.1.0 |
 | `rename_folder_on_double_click` | bool | `true` | 0.1.0 (4d): double-clicking the name of a folder in the file explorer edits it in place; never for notes. The switch is on the *Files and links* page of the settings screens (7a) |
-| `delete_attachments` | enum(ask\|always\|never) | `ask` | 0.1.0 |
+| `delete_attachments` | enum(ask\|always\|never) | `ask` | 0.1.0. Works since W8: what happens to the attachments only a deleted note used (see *Links the way you ask (W8)*). |
 | `trash_mode` | enum(system\|vault_trash\|permanent) | `system` | 0.1.0 |
 | `excluded` | list | empty | 0.1.0 |
 | `config_folder` | string | `.exhaust` | 0.1.0 |
@@ -1224,6 +1224,31 @@ Not built: equations and diagrams drawn inline in a paragraph, a find match or a
 
 *Not built:* renaming a property by its key cell (the properties panel and the command do it), a property whose key is not a plain first-level key, dragging rows to reorder, adding properties to a note that has no front matter from the page (the panel's *Add property* does).
 
+## Links the way you ask (W8)
+
+*Since 0.1.0.* Four settings of `[files]` decide how links are written and what a new tab and a deleted note do. They apply to **links Exhaust writes for you**; a link you type, and every link already in a note, is never rewritten by them (a rename keeps the style of each link it changes, as before).
+
+**`use_wikilinks`** (default on). On: `[[Target]]`, `![[Target]]` for a picture, audio, video or PDF, `[[Target|alias]]`. Off: Markdown links, `[Note](Note.md)`, `![](image.png)` and `[file.ext](file.ext)`. The link text of a Markdown link is the alias, else the note's name (a note's file name without `.md`, any other file's with its extension); an embed has none. A heading or a block follows the destination as in a wikilink (`Note.md#Heading`, `Note.md#^id`). The destination is written percent-encoded (`%20` for a blank, and `%`, `(`, `)`, `<`, `>`, `#`, `?` and control characters likewise; other bytes as they are).
+
+**`link_format`** (default `shortest`). What the target names, for both kinds of link (a note's `.md` is left out of a wikilink and kept in a Markdown link):
+- `shortest`: the file name alone when no other file of the vault has the same name (compared by the name key: NFC and case folded; a note without `.md`, any other file with its extension); else the shortest tail of the path that no other file's path ends with (`Sub/Note`, then `Folder/Sub/Note`); the whole path from the vault at worst.
+- `absolute`: the path from the vault (`Folder/Sub/Note`).
+- `relative`: the path from the folder of the note that holds the link. A **Markdown link** may go up (`../Other/Note.md`: the resolver and the link-safe rename know it). A **wikilink** is never written with `../` (wikilinks are found by name or by the end of a path, not placed): a target in the note's folder or below it is `Note` or `Sub/Note`, and a target that needs `../` is written as the path from the vault. Whatever a format writes is checked against the rules of *Links resolve* (`ex_linkfmt_resolve`): if the text would find another file, the path from the vault is written instead.
+
+**Where Exhaust writes a link:** the list that opens after `[[` (and the one after `](`, which takes only `link_format`), a file dropped on a note, a picture pasted into one, *Insert attachment*, *Note composer: Extract* (the link or embed left behind), the Backlinks *Link* button on an unlinked mention, *Unique note creator: Add a unique note link* and the name in the PDF viewer's *Copy link to selection* (that link is always a wikilink: its `#page=` part is not a Markdown destination). **Not covered:** the format commands *Add internal link* and *Add embed* (they type the brackets around the selection), a link an importer writes (imported notes keep the `![[...]]` embeds of their copied assets) and `[[` suggestions for aliases written in Markdown form (an alias hit is `[alias](Note.md)` when wikilinks are off).
+
+**The `[[` list with wikilinks off.** (A heading of the very note you are writing in, `[[#Heading`, stays a wikilink.) The two brackets already typed (and the closing pair the editor wrote with them) are replaced by the whole Markdown link, with the note's name or the alias as its text; the caret is after it. A target found by a heading or a block gives `[Note > Heading](Note.md#Heading)` (the link text is the note's name, ` > `, and the heading or `^id`).
+
+**Following a link (W8).** A click, a Ctrl+click, the context menu's *Open link* and an unresolved graph node find the file by the same rules as the index, now in memory over the explorer's tree (`ex_linkfmt_resolve`): a wikilink by name or by the end of a path, the folder of the note that holds the link first, then the shorter path, then the path that sorts first; a Markdown link as a path from its note's folder (`../` allowed), then from the vault, then as a name. (Before W8 a click found a note by its name only, the first in the explorer's order, and a Markdown link or a path to a note in another folder could be reported as missing.) Aliases are still found by the index only (ISSUES 119).
+
+**`always_focus_new_tabs`** (default on). A note that a link, the graph, a canvas card or a base opens in a tab that was not open comes to the front. Off: the tab is made behind (it is in the strip, the active tab and the keyboard focus stay). Opening from the explorer, the quick switcher, the command palette, a search result, a bookmark or the outline always shows the file (you asked to see that one). A tab that is already open is always shown.
+
+**`delete_attachments`** (default `ask`). When **one note** is deleted from the explorer (never a folder), the attachments that only that note used are found first: files (not notes, canvases or bases) that the note links or embeds, that no other note links, and whose name no canvas or base mentions (a `.canvas` or `.base` file that contains the file's name keeps it: Exhaust does not parse them for this). `never`: only the note goes. `always`: the note and those files go, to the place `trash_mode` says. `ask`: a question lists them (at most 8 names, then a count) with *Delete them too* and *Keep them*; the note's own delete question (`confirm_delete`) comes first, and a note with none of these files is deleted as before. The search runs on the service thread (`QJ_ATTACHED`); nothing is deleted before its answer arrives.
+
+**Insert attachment** (`editor.insert-attachment`). With the caret in a note that is open for editing, the system's file dialog opens (several files may be chosen); each file is copied into the vault where `attachment_location` says (never replacing a file) and linked at the caret, as a dropped file is. `EXHAUST_INSERT_ATTACHMENT` names a file to use in place of the dialog (a developer's aid, as `EXHAUST_IMPORT_SOURCE` is).
+
+*Where the pieces are.* `include/exhaust_linkwrite.h`, `src/index/linkwrite.c` (`ex_linkfmt_link`, `ex_linkfmt_target`, `ex_linkfmt_resolve`, `ex_link_url_encode`); the list of every file of the vault is the argument (`ExLinkFiles`), built from the explorer's tree on the interface thread and from the index on the service thread; `ex_index_attached_only` (`src/index/links.c`) finds the attachments of a deleted note.
+
 ## Fonts (W7)
 
 *Since 0.1.0.* Three settings of `[appearance]` name the **family** each part of the program is drawn in, `font_size` is the size, and all four change what is on screen **at once**, whoever changed them (the Appearance page, the Theme page, Ctrl and the wheel, a theme file that is reloaded). Before W7 the program drew everything in the two built-in faces and read `font_size` only when it started.
@@ -1609,10 +1634,11 @@ Editing is text surgery: changing, adding, removing, renaming or retyping a prop
 - **Where the copy goes** (`[files] attachment_location`): `vault` the top folder of the vault; `folder` the folder `attachment_folder` (a path inside the vault; made when missing); `same_folder` the folder of the open note; `subfolder` the folder `attachment_subfolder` inside the folder of the open note. A folder setting that is empty, absolute, holds `..` or a backslash, or names `.exhaust` or `.trash` is not used: the copy goes to the top folder of the vault.
 - **The name** is the dropped file's name; a name a note could not have (`# ^ [ ] |` or `:`, a reserved Windows name, more than 120 bytes) has those characters replaced by `_` and is cut. A file of that name already there is **never replaced**: the copy is `name 2.ext`, `name 3.ext` and so on (also when the system folds the case of a name).
 - **The copy** is written under a temporary name in the same folder and moved into place without replacing (so a crash leaves no half file under the real name), in blocks, on a thread of its own: the interface never waits for the disk. A dropped folder or a file that cannot be read is refused with a line in the status bar and nothing is written. There is no size limit but the disk.
-- **The link** is `![[name.ext]]` for a picture, an audio file, a video file or a PDF (they show in reading mode, see *Embeds*) and `[[name.ext]]` for any other file; when the copy is not in the top folder of the vault the path from the vault is written (`![[Attachments/name.png]]`), so the link cannot match another file of the same name. It is inserted at the place of the drop (the caret goes there first) as one edit, followed by nothing: the user's text is never replaced. If the note was closed while the copy ran, the file stays and the status bar says where it is.
+- **The link** is an embed (`![[name.ext]]`, or `![](name.ext)` with wikilinks off) for a picture, an audio file, a video file or a PDF (they show in reading mode, see *Embeds*) and a link (`[[name.ext]]` or `[name.ext](name.ext)`) for any other file. **Since W8 the target follows `link_format`** (*Links the way you ask (W8)*): by default the name alone when no other file of the vault has it, else the shortest end of the path that is not shared, so the link cannot match another file with the same name (before W8 a copy outside the top folder was written with its whole path). It is inserted at the place of the drop (the caret goes there first) as one edit, followed by nothing: the user's text is never replaced. If the note was closed while the copy ran, the file stays and the status bar says where it is.
 - **Several files** dropped together make one copy and one link each, one per line when more than one.
 - **Pasting a picture.** Paste (`Ctrl+V`, `Cmd+V`, the paste command) in a note open for editing, when the clipboard has **no text** and has a picture, saves the picture as an attachment and writes its link at the caret, as a drop does. The picture is asked of the system clipboard as `image/png`, then `image/jpeg`, `image/webp` and `image/bmp` (the first the clipboard offers is used, its bytes saved as they are, never converted); the name is `Pasted image YYYYMMDDHHmmss.png` (the extension of the type; the local time; the same number rules if it exists); the place is the same as for a dropped file; the link is `![[...]]`. A clipboard with text pastes the text, as before: a picture that comes with text (a web page's *Copy image*) is not taken. The picture is read on the interface thread (as the text is) and written on the thread of the copy. Where the system offers no such type (on Windows, a clipboard that holds only the older bitmap format of some programs) paste does nothing and the status bar says there is no picture on the clipboard; this is not tested on Windows.
-- **Not done in 0.1.0:** dropping onto reading mode, a canvas or a graph (the status bar says a drop needs a note open for editing), the command `editor.insert-attachment` (a file dialog), renaming links when an attachment is renamed later (that is the link-safe rename).
+- **Since W8:** the command `editor.insert-attachment` (*Insert attachment*) opens the system's file dialog and copies the chosen files in as a drop does; the link text follows `use_wikilinks` and `link_format` (*Links the way you ask (W8)*).
+- **Not done in 0.1.0:** dropping onto reading mode, a canvas or a graph (the status bar says a drop needs a note open for editing), renaming links when an attachment is renamed later (that is the link-safe rename).
 
 ## Vault folders that Exhaust owns
 

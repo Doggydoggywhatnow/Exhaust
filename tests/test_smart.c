@@ -213,6 +213,18 @@ static size_t suggest(void *u, const char *q, ExLinkSuggestion *out, size_t max)
     return 1;
 }
 
+/* W8: an item that names a file, and the application's hook that writes its link the way the settings ask */
+static size_t suggest_kind(void *u, const char *q, ExLinkSuggestion *out, size_t max) {
+    (void)u; (void)q; (void)max;
+    memset(&out[0], 0, sizeof out[0]);
+    strcpy(out[0].label, "Target"); strcpy(out[0].insert, "Target"); out[0].kind = 1; strcpy(out[0].path, "Folder/Target.md");
+    return 1;
+}
+static int fmt_calls;
+static int fmt_md(void *u, const ExLinkSuggestion *it, char *out, size_t cap, int *whole) { (void)u; fmt_calls++; snprintf(out, cap, "[%s](%s)", it->label, it->path); *whole = 1; return 1; }
+static int fmt_wiki(void *u, const ExLinkSuggestion *it, char *out, size_t cap, int *whole) { (void)u; (void)it; fmt_calls++; snprintf(out, cap, "Folder/Target"); *whole = 0; return 1; }
+static int fmt_none(void *u, const ExLinkSuggestion *it, char *out, size_t cap, int *whole) { (void)u; (void)it; (void)out; (void)cap; fmt_calls++; *whole = 0; return 0; }
+
 static char *clip_plain(void *u) { (void)u; char *s = malloc(6); strcpy(s, "plain"); return s; }
 static char *clip_url(void *u) { (void)u; char *s = malloc(40); strcpy(s, "https://example.com/a?b=1\n"); return s; }
 static void clip_set(void *u, const char *t) { (void)u; (void)t; }
@@ -380,6 +392,51 @@ static void editor_cases(ExRenderer *r) {
     t = text_of(e); CHECK(strcmp(t, "[[Target]]") == 0); free(t);
     CHECK(ex_doc_sel(ex_editor_doc(e), 0).head == strlen("[[Target]]"));
     CHECK(!ex_editor_link_suggest_open(e));
+    free_editor(e);
+
+    /* W8: the hook writes the chosen link. A Markdown link replaces the two brackets typed and the pair written with them; a wikilink's inside goes between them; a hook that says no, and an item
+     * that names nothing, leave the item's own text */
+    e = new_editor(r, "see ", EX_EDITOR_LIVE, &ALL);
+    ex_editor_set_link_suggest(e, suggest_kind, NULL);
+    ex_editor_set_link_format(e, fmt_md, NULL);
+    ex_doc_set_caret(ex_editor_doc(e), 4);
+    type(e, "[[Tar");
+    t = text_of(e); CHECK(strcmp(t, "see [[Tar]]") == 0); free(t);
+    fmt_calls = 0;
+    ex_editor_key(e, r, EX_KEY_ENTER, 0);
+    t = text_of(e); CHECK(strcmp(t, "see [Target](Folder/Target.md)") == 0); free(t);
+    CHECK(fmt_calls == 1 && ex_doc_sel(ex_editor_doc(e), 0).head == strlen("see [Target](Folder/Target.md)") && !ex_editor_link_suggest_open(e));
+    free_editor(e);
+    e = new_editor(r, "", EX_EDITOR_LIVE, &ALL);
+    ex_editor_set_link_suggest(e, suggest_kind, NULL);
+    ex_editor_set_link_format(e, fmt_wiki, NULL);
+    type(e, "[[Tar");
+    ex_editor_key(e, r, EX_KEY_ENTER, 0);
+    t = text_of(e); CHECK(strcmp(t, "[[Folder/Target]]") == 0); free(t);
+    CHECK(ex_doc_sel(ex_editor_doc(e), 0).head == strlen("[[Folder/Target]]"));
+    free_editor(e);
+    e = new_editor(r, "", EX_EDITOR_LIVE, &ALL);
+    ex_editor_set_link_suggest(e, suggest_kind, NULL);
+    ex_editor_set_link_format(e, fmt_none, NULL);
+    type(e, "[[Tar");
+    ex_editor_key(e, r, EX_KEY_ENTER, 0);
+    t = text_of(e); CHECK(strcmp(t, "[[Target]]") == 0); free(t);
+    free_editor(e);
+    e = new_editor(r, "", EX_EDITOR_LIVE, &ALL);
+    ex_editor_set_link_suggest(e, suggest, NULL);                              /* kind 0: the hook is not asked */
+    ex_editor_set_link_format(e, fmt_md, NULL);
+    fmt_calls = 0;
+    type(e, "[[Tar");
+    ex_editor_key(e, r, EX_KEY_ENTER, 0);
+    t = text_of(e); CHECK(strcmp(t, "[[Target]]") == 0 && fmt_calls == 0); free(t);
+    free_editor(e);
+    /* the address list after "](" is never a whole link, whatever the hook says */
+    e = new_editor(r, "", EX_EDITOR_LIVE, &ALL);
+    ex_editor_set_link_suggest(e, suggest_kind, NULL);
+    ex_editor_set_link_format(e, fmt_md, NULL);
+    type(e, "[t](");
+    ex_editor_key(e, r, EX_KEY_ENTER, 0);
+    t = text_of(e); CHECK(strstr(t, "[t](") == t && strstr(t, "[Target](Folder/Target.md)") && t[0] == '[' && strchr(t, ')') != NULL); free(t);
     free_editor(e);
 
     /* typing the closing brackets by hand moves over the ones that are there */
