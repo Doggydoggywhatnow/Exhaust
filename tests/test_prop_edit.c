@@ -63,6 +63,21 @@ static int last_edit_bytes(ExEditor *e, unsigned long since, size_t *removed, si
     return 1;
 }
 
+static size_t chip_count(ExEditor *e) { return ex_editor_prop_chip_count(e); }
+static int chip_is(ExEditor *e, size_t i, const char *want) { char b[200]; return ex_editor_prop_chip(e, i, b, sizeof b, NULL, NULL, NULL, NULL) && !strcmp(b, want); }
+static int chip_rect(ExEditor *e, size_t i, float *x, float *y, float *w, float *h) { return ex_editor_prop_chip(e, i, NULL, 0, x, y, w, h); }
+/* the value of a property as the extractor reads it (a list's items one to a line) */
+static int prop_is(ExEditor *e, const char *name, const char *want) {
+    char *all = text_of(e);
+    ExExtract *x = ex_extract(all, strlen(all));
+    size_t k;
+    int ok = 0;
+    for (k = 0; x && k < x->nprops; k++) if (!strcmp(x->props[k].name, name) && x->props[k].value && !strcmp(x->props[k].value, want)) ok = 1;
+    if (x) ex_extract_free(x);
+    free(all);
+    return ok;
+}
+
 static int vault_type(void *user, const char *name) { (void)user; return !strcmp(name, "count") ? EX_PROP_NUMBER : -1; }
 
 int main(void) {
@@ -151,23 +166,56 @@ int main(void) {
     CHECK(ex_doc_undo(d));
     frames(e, 3);
     CHECK(click(e, 4, 1, 0));
-    CHECK(box_is(e, "a, b"));
-    type(e, ", c");
-    key(e, EX_KEY_ENTER, 0);
-    {
-        size_t n = 0, k;
-        char *all = text_of(e);
-        ExExtract *x2 = ex_extract(all, strlen(all));
-        int found = 0;
-        for (k = 0; x2 && k < x2->nprops; k++) if (!strcmp(x2->props[k].name, "tags")) { found = 1; CHECK(strcmp(x2->props[k].value, "a\nb\nc") == 0); }
-        CHECK(found);
-        CHECK(x2 && x2->nprops == 6);
-        if (x2) ex_extract_free(x2);
-        free(all);
-        (void)n;
-    }
+    CHECK(box_is(e, "") && chip_count(e) == 2 && chip_is(e, 0, "a") && chip_is(e, 1, "b"));      /* a list's items are chips, the field takes the next one */
+    type(e, "c");
+    key(e, EX_KEY_ENTER, 0);                                                 /* Enter with a word in the field: a chip, the box stays */
+    CHECK(ex_editor_prop_box_open(e) && chip_count(e) == 3 && chip_is(e, 2, "c") && box_is(e, ""));
+    CHECK(is_text(e, NOTE));
+    key(e, EX_KEY_ENTER, 0);                                                 /* Enter on an empty field commits */
+    CHECK(!ex_editor_prop_box_open(e));
+    CHECK(prop_is(e, "tags", "a\nb\nc"));
     CHECK(ex_doc_undo(d));
     CHECK(is_text(e, NOTE));
+    frames(e, 3);
+
+    /* chips: commas make them as one types, a duplicate is not made, Backspace in an empty field takes the last one out, the x takes one out, and what is left in the field is kept */
+    CHECK(click(e, 4, 1, 0));
+    type(e, "x, y, z");
+    CHECK(chip_count(e) == 4 && chip_is(e, 3, "y") && box_is(e, "z"));
+    type(e, ", a,");
+    CHECK(chip_count(e) == 5 && box_is(e, ""));                              /* "z" and then "a", which is there already */
+    key(e, EX_KEY_BACKSPACE, 0);
+    CHECK(chip_count(e) == 4 && chip_is(e, 3, "y"));                         /* Backspace in the empty field: the last chip goes, nothing else */
+    type(e, "q");
+    key(e, EX_KEY_BACKSPACE, 0);
+    CHECK(chip_count(e) == 4 && box_is(e, ""));                              /* Backspace with a letter in the field deletes the letter only */
+    {
+        float cx, cy, cw, ch;
+        CHECK(chip_rect(e, 0, &cx, &cy, &cw, &ch));                          /* the x of the first chip, "a" */
+        ex_editor_mouse(e, R, EX_MOUSE_DOWN, cx + cw - 4.0f, cy + ch / 2.0f, 0, 1);
+        ex_editor_mouse(e, R, EX_MOUSE_UP, cx + cw - 4.0f, cy + ch / 2.0f, 0, 1);
+        frames(e, 3);
+    }
+    CHECK(chip_count(e) == 3 && chip_is(e, 0, "b") && ex_editor_prop_box_open(e));
+    type(e, "w");
+    key(e, EX_KEY_TAB, 0);                                                   /* Tab commits the chips and what is in the field, and goes on to the next property */
+    CHECK(box_is(e, "") && chip_count(e) == 1 && chip_is(e, 0, "x"));        /* aliases: a list too */
+    CHECK(prop_is(e, "tags", "b\nx\ny\nw"));
+    key(e, EX_KEY_ESCAPE, 0);
+    CHECK(ex_doc_undo(d));
+    CHECK(is_text(e, NOTE));
+    frames(e, 3);
+
+    /* a list is opened and closed with nothing changed: the note is not touched; Escape throws the chips away */
+    v0 = ex_doc_version(d);
+    CHECK(click(e, 4, 1, 0));
+    key(e, EX_KEY_ENTER, 0);
+    CHECK(!ex_editor_prop_box_open(e) && ex_doc_version(d) == v0);
+    CHECK(click(e, 4, 1, 0));
+    type(e, "new");
+    key(e, EX_KEY_ENTER, 0);
+    key(e, EX_KEY_ESCAPE, 0);
+    CHECK(!ex_editor_prop_box_open(e) && is_text(e, NOTE));
     frames(e, 3);
 
     /* Tab goes on to the next property (a checkbox is passed over), Shift+Tab back; nothing is changed by moving */

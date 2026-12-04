@@ -786,6 +786,47 @@ aliases:
 Body line one.
 '
 if [ "$(cat "$work/prop_edit/Home.md")" = "$(printf -- '---\ntitle: Plan B\ndone: false\ncount: 3\ndue: 2026-12-04\ntags: [a, b]\naliases:\n  - x\nmood: good\n---\n\n# Plan\n\nBody line one.\n')" ]; then echo "ok: a value of the drawn properties was edited in place and a property was added, and no other line of the note changed"; else echo "FAILED: the drawn properties' edit changed the note wrongly: $(cat "$work/prop_edit/Home.md")"; fail=1; fi
+
+# a list of the drawn properties is edited as chips (W6c): a chip for each word, commas make chips, an empty Enter commits; the other properties' lines stay as they were
+run prop_chips "wait 1000
+move 480 295
+down 480 295
+up 480 295
+wait 300
+text c
+wait 100
+key enter
+wait 200
+text d, e
+wait 100
+key enter
+wait 200
+key enter
+wait 400
+down 480 330
+up 480 330
+wait 300
+text y
+wait 100
+key enter
+wait 200
+key enter
+wait 2500
+quit" Home.md '---
+title: Plan
+done: false
+count: 3
+due: 2026-12-04
+tags: [a, b]
+aliases:
+  - x
+---
+
+# Plan
+
+Body line one.
+'
+if [ "$(cat "$work/prop_chips/Home.md")" = "$(printf -- '---\ntitle: Plan\ndone: false\ncount: 3\ndue: 2026-12-04\ntags:\n  - a\n  - b\n  - c\n  - d\n  - e\naliases:\n  - x\n  - y\n---\n\n# Plan\n\nBody line one.\n')" ]; then echo "ok: a list of the drawn properties was edited as chips, in two properties, and no other line of the note changed"; else echo "FAILED: the chips' edit changed the note wrongly: $(cat "$work/prop_chips/Home.md")"; fail=1; fi
 reset_state
 
 # numbered lists keep their numbers (W4): Enter in the middle of a list renumbers the items after the new one

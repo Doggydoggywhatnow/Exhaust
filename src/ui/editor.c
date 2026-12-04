@@ -100,7 +100,8 @@ struct ExEditor {
     int tv_valid, tv_ok; uint32_t tv_hash; size_t tv_nc;          /* the last check that a drawn table's picture and source agree (W5) */
     int cell_drag; size_t cell_s, cell_e, cell_anchor; float cell_tx;   /* a press in a cell: the drag stays in its text (W5) */
     float cell_hs;                               /* how far the text of the active cell is scrolled sideways, as last drawn */
-    struct { int on, adding, bad, drag; size_t row; char name[200]; unsigned long ver; ExEditor *fe; ExDoc *fd; } pe;   /* the edit box of a drawn property (W6b) */
+    struct { int on, adding, bad, drag, chips; size_t row; char name[200]; unsigned long ver; ExEditor *fe; ExDoc *fd;
+             char **items; size_t nitems, capitems; struct { float x, y, w, h; } *pos; size_t cappos; } pe;   /* the edit box of a drawn property (W6b); chips: a list's items, and fe is the field for the next one (W6c) */
     PInfo *pi; size_t pi_n; uint32_t pi_hash; int pi_ok, pi_valid;                        /* the rows of the drawn properties, for the block text with this hash */
     int (*ptype_fn)(void *user, const char *name); void *ptype_user;                      /* the vault's type of a property name, or -1 */
     int tight;                                   /* the editor is a small box (the property's edit box): little room at the sides */
@@ -1906,8 +1907,11 @@ static int pe_cell(ExEditor *e, ExRenderer *r, size_t bi, size_t row, size_t col
 }
 
 static void pe_close(ExEditor *e) {
+    size_t i;
     if (e->pe.fe) ex_editor_free(e->pe.fe);
     if (e->pe.fd) ex_doc_free(e->pe.fd);
+    for (i = 0; i < e->pe.nitems; i++) free(e->pe.items[i]);
+    free(e->pe.items); free(e->pe.pos);
     memset(&e->pe, 0, sizeof e->pe);
 }
 
@@ -1988,11 +1992,84 @@ static char *pe_text_of(const PInfo *p) {
 static void pe_layout(ExEditor *e, ExRenderer *r, size_t bi, float *x, float *y, float *w, float *h);
 static int pe_commit(ExEditor *e, size_t bi, int *added);
 
+/* ---- a list's items as chips while its box is open (W6c) ---- */
+/* Adds an item (blanks at the ends cut off; nothing for an empty one or one that is already there). */
+static void pe_item_add(ExEditor *e, const char *t, size_t n) {
+    size_t i;
+    char *c;
+    while (n && (t[0] == ' ' || t[0] == '\t' || t[0] == '\r')) { t++; n--; }
+    while (n && (t[n - 1] == ' ' || t[n - 1] == '\t' || t[n - 1] == '\r')) n--;
+    if (!n) return;
+    for (i = 0; i < e->pe.nitems; i++) if (strlen(e->pe.items[i]) == n && !memcmp(e->pe.items[i], t, n)) return;
+    if (e->pe.nitems == e->pe.capitems) {
+        size_t nc = e->pe.capitems ? e->pe.capitems * 2 : 8;
+        char **ni = realloc(e->pe.items, nc * sizeof *ni);
+        if (!ni) return;
+        e->pe.items = ni; e->pe.capitems = nc;
+    }
+    c = malloc(n + 1);
+    if (!c) return;
+    memcpy(c, t, n); c[n] = 0;
+    e->pe.items[e->pe.nitems++] = c;
+}
+
+/* Replaces the text of the field. */
+static void pe_field_set(ExEditor *e, const char *t, size_t n) {
+    size_t old = ex_buffer_size(ex_doc_buffer(e->pe.fd));
+    ExChange c;
+    ExSel sel;
+    c.offset = 0; c.remove_len = old; c.text = t; c.text_len = n;
+    sel.anchor = sel.head = n;
+    ex_doc_apply(e->pe.fd, &c, 1, 0, &sel, 1);
+}
+
+/* What was typed or pasted into the field up to its last comma or line break becomes chips; the rest stays in the field. */
+static void pe_split_field(ExEditor *e) {
+    size_t n = 0, i, start = 0, last = (size_t)-1;
+    char *t;
+    if (!e->pe.chips) return;
+    t = ex_buffer_text(ex_doc_buffer(e->pe.fd), &n);
+    if (!t) return;
+    for (i = 0; i < n; i++) if (t[i] == ',' || t[i] == '\n') last = i;
+    if (last == (size_t)-1) { free(t); return; }
+    for (i = 0; i <= last; i++) if (t[i] == ',' || t[i] == '\n') { pe_item_add(e, t + start, i - start); start = i + 1; }
+    for (i = last + 1; i < n && t[i] == ' '; i++) {}
+    pe_field_set(e, t + i, n - i);
+    free(t);
+}
+
+/* The items and what is in the field, one to a line. */
+static char *pe_chip_value(ExEditor *e) {
+    size_t i, w = 0, cap = 1;
+    char *o, *f = NULL;
+    size_t fn = 0;
+    f = ex_buffer_text(ex_doc_buffer(e->pe.fd), &fn);
+    for (i = 0; i < e->pe.nitems; i++) cap += strlen(e->pe.items[i]) + 1;
+    cap += fn + 2;
+    o = malloc(cap);
+    if (!o) { free(f); return NULL; }
+    for (i = 0; i < e->pe.nitems; i++) { size_t l = strlen(e->pe.items[i]); if (w) o[w++] = '\n'; memcpy(o + w, e->pe.items[i], l); w += l; }
+    if (f) {
+        size_t a = 0, z = fn;
+        while (a < z && (f[a] == ' ' || f[a] == '\t')) a++;
+        while (z > a && (f[z - 1] == ' ' || f[z - 1] == '\t' || f[z - 1] == '\n' || f[z - 1] == '\r')) z--;
+        if (z > a) {
+            size_t k;
+            int dup = 0;
+            for (k = 0; k < e->pe.nitems; k++) if (strlen(e->pe.items[k]) == z - a && !memcmp(e->pe.items[k], f + a, z - a)) dup = 1;
+            if (!dup) { if (w) o[w++] = '\n'; memcpy(o + w, f + a, z - a); w += z - a; }
+        }
+    }
+    o[w] = 0;
+    free(f);
+    return o;
+}
+
 /* Opens the box of the value of row `row` (0 .. n-1; n is the Add row, whose box takes a name). A checkbox is toggled instead. Returns 1 if something was done. */
 static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select_all) {
     (void)r;
-    int n = pinfo_get(e, bi);
-    char *text = NULL;
+    int n = pinfo_get(e, bi), chips;
+    char *text = NULL, *value = NULL;
     size_t tn;
     if (n < 0 || row > (size_t)n) return 0;
     if (row < (size_t)n && e->pi[row].type == EX_PROP_CHECKBOX) {
@@ -2003,14 +2080,16 @@ static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select
         pe_write(e, bi, 0, name, EX_PROP_CHECKBOX, on ? "false" : "true", 0);
         return 1;
     }
-    text = row < (size_t)n ? pe_text_of(&e->pi[row]) : pe_dup("");
+    chips = row < (size_t)n && (e->pi[row].type == EX_PROP_LIST || e->pi[row].type == EX_PROP_LINKS);
+    text = row < (size_t)n && !chips ? pe_text_of(&e->pi[row]) : pe_dup("");
     if (!text) return 0;
+    value = chips ? pe_dup(e->pi[row].value) : NULL;
     pe_close(e);
     tn = strlen(text);
     e->pe.fd = ex_doc_create(text, tn);
     e->pe.fe = e->pe.fd ? ex_editor_create(e->pe.fd) : NULL;
     free(text);
-    if (!e->pe.fe) { pe_close(e); return 0; }
+    if (!e->pe.fe) { free(value); pe_close(e); return 0; }
     ex_editor_set_mode(e->pe.fe, EX_EDITOR_PLAIN);
     e->pe.fe->tight = 1;
     ex_editor_set_wrap(e->pe.fe, 1);
@@ -2020,6 +2099,13 @@ static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select
     if (row < (size_t)n) snprintf(e->pe.name, sizeof e->pe.name, "%s", e->pi[row].name);
     if (select_all && tn) { ExSel s; s.anchor = 0; s.head = tn; ex_doc_set_selections(e->pe.fd, &s, 1); }
     else ex_doc_set_caret(e->pe.fd, tn);
+    if (chips) {                                                             /* a list: its items are chips and the field takes the next one */
+        size_t a = 0, i;
+        e->pe.chips = 1;
+        for (i = 0; value && value[i]; i++) if (value[i] == '\n') { pe_item_add(e, value + a, i - a); a = i + 1; }
+        if (value) pe_item_add(e, value + a, strlen(value + a));
+    }
+    free(value);
     return 1;
 }
 
@@ -2069,7 +2155,7 @@ static int pe_commit(ExEditor *e, size_t bi, int *added) {
         if (added) *added = 1;
         return 1;
     }
-    v = pe_value(e, e->pi[row].type == EX_PROP_LIST || e->pi[row].type == EX_PROP_LINKS);
+    v = e->pe.chips ? pe_chip_value(e) : pe_value(e, e->pi[row].type == EX_PROP_LIST || e->pi[row].type == EX_PROP_LINKS);
     if (!v) return 0;
     if (!strcmp(v, e->pi[row].value)) { free(v); return 1; }
     {
@@ -2117,20 +2203,42 @@ static int pe_alive(ExEditor *e) {
 
 /* Where the box goes: over its cell (the value; the name for a new property), at least 12 em wide and kept inside the view, as many rows high as its text wraps to. */
 static void pe_layout(ExEditor *e, ExRenderer *r, size_t bi, float *x, float *y, float *w, float *h) {
-    float wx = 0, wy = 0, cw = 0, ch = 0, em = e->size * ex_renderer_scale(r), vpad = (float)ex_px(r, 3);
+    float wx = 0, wy = 0, cw = 0, ch = 0, em = e->size * ex_renderer_scale(r), vpad = (float)ex_px(r, 3), dy = 0, fx, fy;
     int lh = line_height_px(e, r);
-    size_t rows;
+    size_t rows, frows, crow = 0, i;
     if (!pe_cell(e, r, bi, e->pe.row, e->pe.adding ? 0 : 1, &wx, &wy, &cw, &ch)) { *x = *y = *w = *h = 0; return; }
     if (cw < 12.0f * em) cw = 12.0f * em;
     if (wx + cw > e->vx + e->vw) wx = e->vx + e->vw - cw;
     if (wx < e->vx) { wx = e->vx; if (cw > e->vw) cw = e->vw; }
-    ex_editor_set_viewport(e->pe.fe, wx, wy + vpad, cw, 100000.0f);
+    fx = wx; fy = wy + vpad;
+    if (e->pe.chips) {                                                      /* the chips flow from the left and wrap; the field follows the last one (W6c) */
+        float inset = 0.4f * em, padx = 0.5f * em, gap = 0.35f * em, xw = 0.9f * em, left = wx + inset, right = wx + cw - inset, cx = left, minw = 7.0f * em, chip_h = (float)lh - 2.0f * vpad;
+        if (e->pe.nitems > e->pe.cappos) {
+            size_t nc = e->pe.nitems + 8;
+            void *np = realloc(e->pe.pos, nc * sizeof *e->pe.pos);
+            if (np) { e->pe.pos = np; e->pe.cappos = nc; }
+        }
+        for (i = 0; i < e->pe.nitems && i < e->pe.cappos; i++) {
+            const char *it = e->pe.items[i];
+            float cwid = ex_text_measure(r, e->font, e->size, it, strlen(it)) + 2.0f * padx + xw;
+            if (cwid > right - left) cwid = right - left;
+            if (cx > left && cx + cwid > right) { crow++; cx = left; }
+            e->pe.pos[i].x = cx; e->pe.pos[i].y = fy + (float)crow * (float)lh + ((float)lh - chip_h) / 2.0f; e->pe.pos[i].w = cwid; e->pe.pos[i].h = chip_h;
+            cx += cwid + gap;
+        }
+        if (right - cx < minw && cx > left) { crow++; cx = left; }
+        fx = cx - (float)ex_px(r, 7); fy = fy + (float)crow * (float)lh;
+        ex_editor_set_viewport(e->pe.fe, fx, fy, right - fx, 100000.0f);
+    } else ex_editor_set_viewport(e->pe.fe, wx, fy, cw, 100000.0f);
     geometry(e->pe.fe, r);
-    rows = vrow_total(e->pe.fe);
-    if (rows < 1) rows = 1;
+    frows = vrow_total(e->pe.fe);
+    if (frows < 1) frows = 1;
+    rows = crow + frows;
     *x = wx; *y = wy; *w = cw; *h = (float)rows * (float)lh + 2.0f * vpad;
     if (*h < ch) *h = ch;                                                   /* it covers the whole cell, and the text stands in the middle of it */
-    ex_editor_set_viewport(e->pe.fe, wx, wy + (*h - (float)rows * (float)lh) / 2.0f, cw, (float)rows * (float)lh);
+    dy = (*h - ((float)rows * (float)lh + 2.0f * vpad)) / 2.0f;
+    if (e->pe.chips) { for (i = 0; i < e->pe.nitems && i < e->pe.cappos; i++) e->pe.pos[i].y += dy; }
+    ex_editor_set_viewport(e->pe.fe, fx, fy + dy, e->pe.chips ? wx + cw - 0.4f * em - fx : cw, (float)frows * (float)lh);
 }
 
 /* The × at the right end of a value cell and the checkbox of a checkbox property; and the box. */
@@ -2165,6 +2273,23 @@ static void props_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, 
         if (w <= 0) return;
         ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
         ex_fill_rect(r, x, y, w, h, ex_theme_color(t, EX_COLOR_SURFACE));
+        if (e->pe.chips) {
+            size_t i;
+            float chip_h = (float)line_height_px(e, r) - 2.0f * (float)ex_px(r, 3), tyc = 0;
+            ExFontMetrics fm;
+            ex_set_clip(r, (int)x, (int)y, (int)w, (int)h);
+            for (i = 0; i < e->pe.nitems && i < e->pe.cappos; i++) {
+                const char *it = e->pe.items[i];
+                float cx = e->pe.pos[i].x, cy = e->pe.pos[i].y, cwid = e->pe.pos[i].w;
+                tyc = cy + chip_h / 2.0f;
+                if (ex_text_metrics(r, e->font, e->size, &fm) == 0) tyc = cy + (chip_h - (float)fm.line_height) / 2.0f;
+                ex_fill_round_rect(r, cx, cy, cwid, chip_h, chip_h / 2.0f, ex_theme_color(t, EX_COLOR_SURFACE_HOVER));
+                ex_set_clip(r, (int)(cx + 0.3f * em), (int)cy, (int)(cwid - 1.1f * em - 0.3f * em > 1 ? cwid - 1.4f * em : 1), (int)chip_h);
+                ex_text_draw(r, e->font, e->size, cx + 0.5f * em, tyc, it, strlen(it), ex_theme_color(t, EX_COLOR_TEXT));
+                ex_set_clip(r, (int)x, (int)y, (int)w, (int)h);
+                ex_text_draw(r, e->font, e->size, cx + cwid - 0.5f * em - 0.62f * em, tyc, "\xC3\x97", 2, ex_theme_color(t, EX_COLOR_TEXT_MUTED));
+            }
+        }
         ex_editor_draw(e->pe.fe, r, t, 1, blink_on);
         ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
         ex_fill_rect(r, x, y, w, bw, edge); ex_fill_rect(r, x, y + h - bw, w, bw, edge);
@@ -2186,6 +2311,17 @@ static int pe_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y, 
         pe_layout(e, r, (size_t)bi, &bx, &by, &bw, &bh);
         if (e->pe.drag && kind != EX_MOUSE_DOWN) { ex_editor_mouse(e->pe.fe, r, kind, x, y, mods, clicks); if (kind == EX_MOUSE_UP) e->pe.drag = 0; return 1; }
         if (kind != EX_MOUSE_DOWN) return 0;
+        if (e->pe.chips && bw > 0 && x >= bx && x < bx + bw && y >= by && y < by + bh) {                 /* the x of a chip takes that item out (W6c) */
+            size_t i;
+            float em = e->size * ex_renderer_scale(r);
+            for (i = 0; i < e->pe.nitems && i < e->pe.cappos; i++)
+                if (x >= e->pe.pos[i].x + e->pe.pos[i].w - 1.4f * em && x < e->pe.pos[i].x + e->pe.pos[i].w && y >= e->pe.pos[i].y && y < e->pe.pos[i].y + e->pe.pos[i].h) {
+                    free(e->pe.items[i]);
+                    memmove(e->pe.items + i, e->pe.items + i + 1, (e->pe.nitems - i - 1) * sizeof *e->pe.items);
+                    e->pe.nitems--;
+                    return 1;
+                }
+        }
         if (bw > 0 && x >= bx && x < bx + bw && y >= by && y < by + bh) { e->pe.drag = 1; ex_editor_mouse(e->pe.fe, r, kind, x, y, mods, clicks); return 1; }
         {
             unsigned long ver0 = ex_doc_version(e->doc);
@@ -2234,6 +2370,18 @@ static int pe_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
     if (!pe_alive(e)) return 0;
     bi = pe_block(e);
     if (key == EX_KEY_ESCAPE) { pe_close(e); return 1; }
+    if (e->pe.chips && key == EX_KEY_ENTER) {                               /* Enter with something in the field makes it a chip; with nothing in it, Enter commits (W6c) */
+        size_t fn = 0, i;
+        char *f = ex_buffer_text(ex_doc_buffer(e->pe.fd), &fn);
+        int word = 0;
+        for (i = 0; f && i < fn; i++) if (f[i] != ' ' && f[i] != '\t' && f[i] != '\n' && f[i] != '\r') word = 1;
+        if (word) { pe_item_add(e, f, fn); pe_field_set(e, "", 0); free(f); e->pe.bad = 0; return 1; }
+        free(f);
+    }
+    if (e->pe.chips && key == EX_KEY_BACKSPACE && !(mods & (EX_MOD_PRIMARY | EX_MOD_ALT | EX_MOD_SHIFT)) && e->pe.nitems && ex_buffer_size(ex_doc_buffer(e->pe.fd)) == 0) {
+        free(e->pe.items[--e->pe.nitems]);                                  /* Backspace in an empty field takes the last chip out */
+        return 1;
+    }
     if (key == EX_KEY_ENTER || key == EX_KEY_TAB) {
         size_t row = e->pe.row;
         int tab = key == EX_KEY_TAB, back = tab && (mods & EX_MOD_SHIFT);
@@ -2245,10 +2393,21 @@ static int pe_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
     }
     e->pe.bad = 0;
     ex_editor_key(e->pe.fe, r, key, mods);
+    pe_split_field(e);                                                      /* a paste of "a, b, c" is three chips */
     return 1;
 }
 
 int ex_editor_prop_box_open(const ExEditor *e) { return e->pe.on; }
+size_t ex_editor_prop_chip_count(const ExEditor *e) { return e->pe.on ? e->pe.nitems : 0; }
+int ex_editor_prop_chip(const ExEditor *e, size_t i, char *text, size_t cap, float *x, float *y, float *w, float *h) {
+    if (!e->pe.on || i >= e->pe.nitems || i >= e->pe.cappos) return 0;
+    if (text && cap) snprintf(text, cap, "%s", e->pe.items[i]);
+    if (x) *x = e->pe.pos[i].x;
+    if (y) *y = e->pe.pos[i].y;
+    if (w) *w = e->pe.pos[i].w;
+    if (h) *h = e->pe.pos[i].h;
+    return 1;
+}
 /* Writes what is in the open box and closes it (the note or the window is going away: typed text is never thrown away without Escape). */
 void ex_editor_prop_box_commit(ExEditor *e) {
     int bi, added;
@@ -2715,7 +2874,7 @@ static void slash_accept(ExEditor *e, ExRenderer *r) {
 
 static void text_input_raw(ExEditor *e, const char *text, size_t len);
 void ex_editor_text_input(ExEditor *e, const char *text, size_t len) {
-    if (e->pe.on && pe_alive(e)) { ex_editor_text_input(e->pe.fe, text, len); return; }
+    if (e->pe.on && pe_alive(e)) { ex_editor_text_input(e->pe.fe, text, len); pe_split_field(e); return; }
     char *cell = NULL;
     size_t clen = 0;
     if (len && !e->readonly && e->blocks_on && e->mode == EX_EDITOR_LIVE) {     /* typed into a cell of a drawn table: no line break, no bare pipe (W5) */
@@ -2966,7 +3125,7 @@ void ex_editor_table(ExEditor *e, ExTableCmd c) {
 int ex_editor_table_can(ExEditor *e, ExTableCmd c) { return !e->readonly && ex_doc_table_can(e->doc, c); }
 
 void ex_editor_perform(ExEditor *e, ExRenderer *r, ExEditAction act, int extend) {
-    if (e->pe.on && pe_alive(e)) { ex_editor_perform(e->pe.fe, r, act, extend); return; }
+    if (e->pe.on && pe_alive(e)) { ex_editor_perform(e->pe.fe, r, act, extend); pe_split_field(e); return; }
     if (cell_key(e, r, act, extend)) { ensure_visible(e, r); sync_goal(e, ex_doc_sel_count(e->doc)); return; }      /* the active cell of a drawn table (W5) */
     switch (act) {
     case EX_ACT_LEFT: move_horizontal(e, r, -1, 0, extend); break;

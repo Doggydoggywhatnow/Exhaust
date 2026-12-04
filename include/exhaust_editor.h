@@ -190,6 +190,9 @@ void ex_editor_set_block_link(ExEditor *e, void (*fn)(int kind, const char *targ
 void ex_editor_set_prop_type_hook(ExEditor *e, int (*fn)(void *user, const char *name), void *user);
 int ex_editor_prop_box_open(const ExEditor *e);
 void ex_editor_prop_box_commit(ExEditor *e);                       /* writes what is in the open box and closes it (a note is closing) */
+/* The chips of a list's box (W6c): how many, and chip i's text and rectangle in window pixels as the last draw placed it. */
+size_t ex_editor_prop_chip_count(const ExEditor *e);
+int ex_editor_prop_chip(const ExEditor *e, size_t i, char *text, size_t cap, float *x, float *y, float *w, float *h);
 size_t ex_editor_prop_box_text(const ExEditor *e, char *out, size_t cap);
 /* A cell of the drawn properties (row; column 0 the key, 1 the value; the row after the last property is the Add row), in window pixels as the last draw placed it. */
 int ex_editor_prop_cell(ExEditor *e, ExRenderer *r, size_t row, int col, float *x, float *y, float *w, float *h);
