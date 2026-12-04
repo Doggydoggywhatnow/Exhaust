@@ -2298,6 +2298,7 @@ static void pe_layout(ExEditor *e, ExRenderer *r, size_t bi, float *x, float *y,
 /* The × at the right end of a value cell and the checkbox of a checkbox property; and the box. */
 static void props_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, int blink_on) {
     int n = e->readonly ? -1 : pinfo_get(e, bi);
+    (void)blink_on;                                                         /* the box is drawn last (pe_overlay) */
     size_t k;
     float em = e->size * ex_renderer_scale(r);
     ExFontMetrics m;
@@ -2320,10 +2321,19 @@ static void props_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, 
         ex_text_draw(r, e->font, e->size, wx + cw + 0.45f * em, ty, "\xC3\x97", 2, ex_theme_color(t, EX_COLOR_TEXT_FAINT));      /* the x stands to the right of the table, where no text is */
     }
     ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
-    if (e->pe.on && pe_alive(e)) {
+}
+
+/* The edit box and the calendar of a property: drawn last, over everything the editor drew (the lines after the properties would otherwise be drawn over them). */
+static void pe_overlay(ExEditor *e, ExRenderer *r, const ExTheme *t, int blink_on) {
+    int bi;
+    float em = e->size * ex_renderer_scale(r);
+    if (!e->pe.on || !pe_alive(e)) return;
+    bi = pe_block(e);
+    if (bi < 0) return;
+    {
         float x, y, w, h, bw = (float)ex_px(r, 1.5f);
         ExColor edge = ex_theme_color(t, e->pe.bad ? EX_COLOR_ERROR : EX_COLOR_ACCENT);
-        pe_layout(e, r, bi, &x, &y, &w, &h);
+        pe_layout(e, r, (size_t)bi, &x, &y, &w, &h);
         if (w <= 0) return;
         ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
         ex_fill_rect(r, x, y, w, h, ex_theme_color(t, EX_COLOR_SURFACE));
@@ -4185,5 +4195,6 @@ void ex_editor_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, int focused, i
             ex_text_draw(r, e->font, e->size, pxl + (float)ex_px(r, 8), ry + (rowh - (float)fm.line_height) / 2.0f, it->name, strlen(it->name), ex_theme_color(t, it->available ? EX_COLOR_TEXT : EX_COLOR_TEXT_FAINT));
         }
     }
+    pe_overlay(e, r, t, blink_on);                                      /* the edit box and the calendar of a property (W6b, W6d) */
     ex_set_clip(r, 0, 0, -1, -1);
 }

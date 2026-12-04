@@ -428,6 +428,37 @@ int main(void) {
         ex_calendar_set_today_override(0, 0, 0, 0, 0);
     }
 
+    /* the calendar and the box are drawn over everything, including the lines that come after the properties: what is under the calendar does not show through */
+    {
+        char na[1200], nb[1200];
+        uint8_t *pa, *pb;
+        int w1, h1;
+        float x0, y0, w0, hh0, x1, y1, w2, h2;
+        size_t k, diff = 0;
+        snprintf(na, sizeof na, "---\ndue: 2026-12-04\n---\n");
+        snprintf(nb, sizeof nb, "---\ndue: 2026-12-04\n---\n");
+        for (k = 0; k < 40; k++) { strcat(na, "Aaaa bbbb cccc dddd "); strcat(nb, "Wwww xxxx yyyy zzzz "); }
+        ex_calendar_set_today_override(2026, 12, 4, 10, 30);
+        e = new_editor(na);
+        CHECK(click(e, 0, 1, 0) && ex_editor_prop_calendar(e));
+        frames(e, 2);
+        pa = ex_renderer_read_rgb(R, &w1, &h1);
+        CHECK(ex_calendar_day_rect(ex_editor_prop_calendar(e), 20, &x0, &y0, &w0, &hh0) && ex_calendar_day_rect(ex_editor_prop_calendar(e), 31, &x1, &y1, &w2, &h2));
+        free_editor(e);
+        e = new_editor(nb);
+        CHECK(click(e, 0, 1, 0) && ex_editor_prop_calendar(e));
+        frames(e, 2);
+        pb = ex_renderer_read_rgb(R, &w1, &h1);
+        free_editor(e);
+        for (k = 0; pa && pb && k < (size_t)w1 * (size_t)h1; k++) {
+            int px = (int)(k % (size_t)w1), py = (int)(k / (size_t)w1);
+            if (px >= (int)x0 && px < (int)(x1 + w2) && py >= (int)y0 && py < (int)(y1 + h2) && (pa[k * 3] != pb[k * 3] || pa[k * 3 + 1] != pb[k * 3 + 1] || pa[k * 3 + 2] != pb[k * 3 + 2])) diff++;
+        }
+        CHECK(pa && pb && diff == 0);                                        /* the same pixels whatever text lies under the days */
+        free(pa); free(pb);
+        ex_calendar_set_today_override(0, 0, 0, 0, 0);
+    }
+
     /* a long value wraps in its cell (ISSUES 109): the cell is taller, the box opens with the whole text, and the Add row's label stays on one line */
     {
         const char *longn = "---\ntitle: Plan\ndescription: This is a rather long description of the plan that goes on and on and on for quite a while\n---\nbody";
