@@ -16,6 +16,13 @@ int ex_zoom_step(long percent, int dir);          /* dir > 0: the next level abo
 size_t ex_zoom_level_count(void);
 int ex_zoom_level(size_t i);
 
+/* ---- fonts (W7, docs/formats.md *Fonts (W7)*) ---- */
+int ex_font_size_clamp(long points);              /* 8 to 48 */
+int ex_font_size_step(long points, int dir);      /* dir > 0 one larger, dir < 0 one smaller (within the limits), 0 the size brought into the limits */
+/* Which family name a role is drawn in: the setting if it is written in a settings file and not empty, else the theme's token if it is not empty, else the default.
+ * Never NULL when `dflt` is not NULL. */
+const char *ex_font_family_choose(const char *setting, int setting_is_set, const char *theme_token, const char *dflt);
+
 /* ---- the size of a window ---- */
 int ex_window_size_clamp(long px);                /* 400 to 10000 */
 

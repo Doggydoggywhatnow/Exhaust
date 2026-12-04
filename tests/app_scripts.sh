@@ -501,6 +501,46 @@ PY
 )
 if [ "$tcolors" = "(255, 224, 230) (224, 255, 230)" ]; then echo "ok: a theme file colours the window and a change to it shows within a second or two"; else echo "FAILED: the theme file's colours ($tcolors)"; fail=1; fi
 
+# fonts (W7): font_text names the font of notes and a note is drawn in it at once (twenty i's are wider in the monospace family); Ctrl and the wheel over a note change
+# font_size by one for each notch, write it to settings.ini and draw the note larger; at the limit the size stays; with quick_font_size off the wheel does nothing
+fontink() {   # file: the rightmost column (x 300 to 790, y 100 to 420) with a pixel that differs from the empty background of the editor
+python3 - "$1" <<'PY'
+import sys
+d=open(sys.argv[1],'rb').read(); parts=d.split(b'\n',3); w,h=map(int,parts[1].split()); px=parts[3]
+def at(x,yy): i=(yy*w+x)*3; return px[i:i+3]
+bg=at(500,650); best=-1
+for x in range(300,min(w-300,790)):
+    for yy in range(100,420):
+        if at(x,yy)!=bg: best=x; break
+print(best)
+PY
+}
+vault="$work/font_run"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"
+printf '# Welcome\n\niiiiiiiiiiiiiiiiiiii iiiiiiiiiiiiiiiiiiii\n' > "$vault/Home.md"
+reset_state
+export EXHAUST_OPEN=Home.md
+printf 'wait 1200\nshot %s\nquit\n' "$work/font_base.ppm" > "$work/font_base.script"
+EXHAUST_SCRIPT="$work/font_base.script" $lim "$exe" "$vault" >"$work/font_base.log" 2>&1
+printf '[appearance]\nfont_text = Atkinson Hyperlegible Mono\n' > "$vault/.exhaust/settings.ini"
+reset_state
+printf 'wait 1200\nshot %s\nquit\n' "$work/font_mono.ppm" > "$work/font_mono.script"
+EXHAUST_SCRIPT="$work/font_mono.script" $lim "$exe" "$vault" >"$work/font_mono.log" 2>&1
+font_base=$(fontink "$work/font_base.ppm"); font_mono=$(fontink "$work/font_mono.ppm")
+if [ "$font_mono" -gt "$((font_base + 40))" ] 2>/dev/null; then echo "ok: font_text = the monospace family draws a note in it (the text reaches x $font_base, then $font_mono)"; else echo "FAILED: the text font setting (text reaches x $font_base with the default, $font_mono with the monospace family)"; fail=1; fi
+rm -f "$vault/.exhaust/settings.ini"; reset_state
+printf 'wait 1200\nctrlwheel 500 300 1\nwait 150\nctrlwheel 500 300 1\nwait 150\nctrlwheel 500 300 1\nwait 150\nctrlwheel 500 300 1\nwait 150\nctrlwheel 500 300 1\nwait 150\nctrlwheel 500 300 1\nwait 150\nctrlwheel 500 300 1\nwait 150\nctrlwheel 500 300 1\nwait 600\nshot %s\nquit\n' "$work/font_wheel.ppm" > "$work/font_wheel.script"
+EXHAUST_SCRIPT="$work/font_wheel.script" $lim "$exe" "$vault" >"$work/font_wheel.log" 2>&1
+font_wheel=$(fontink "$work/font_wheel.ppm")
+if grep -q "font_size = 24" "$vault/.exhaust/settings.ini" 2>/dev/null && [ "$font_wheel" -gt "$((font_base + 25))" ] 2>/dev/null; then echo "ok: Ctrl and the wheel over a note, eight notches up, made the text 24 points, written to settings.ini and drawn (the text reaches x $font_base, then $font_wheel)"; else echo "FAILED: Ctrl and the wheel (file: $(grep font_size "$vault/.exhaust/settings.ini" 2>/dev/null), text reaches x $font_base, then $font_wheel)"; fail=1; fi
+printf '[appearance]\nfont_size = 9\n' > "$vault/.exhaust/settings.ini"; reset_state
+printf 'wait 1200\nctrlwheel 500 300 -1\nwait 150\nctrlwheel 500 300 -1\nwait 150\nctrlwheel 500 300 -1\nwait 600\nquit\n' > "$work/font_down.script"
+EXHAUST_SCRIPT="$work/font_down.script" $lim "$exe" "$vault" >"$work/font_down.log" 2>&1
+if grep -q "font_size = 8" "$vault/.exhaust/settings.ini" 2>/dev/null; then echo "ok: three notches down from 9 points stop at 8"; else echo "FAILED: the smallest font size (file: $(grep font_size "$vault/.exhaust/settings.ini" 2>/dev/null))"; fail=1; fi
+printf '[appearance]\nquick_font_size = false\n' > "$vault/.exhaust/settings.ini"; reset_state
+printf 'wait 1200\nctrlwheel 500 300 1\nwait 150\nctrlwheel 500 300 1\nwait 600\nquit\n' > "$work/font_off.script"
+EXHAUST_SCRIPT="$work/font_off.script" $lim "$exe" "$vault" >"$work/font_off.log" 2>&1
+if ! grep -q "^font_size" "$vault/.exhaust/settings.ini" 2>/dev/null; then echo "ok: with quick_font_size off the wheel leaves the font size alone"; else echo "FAILED: quick_font_size off (file: $(grep "^font_size" "$vault/.exhaust/settings.ini" 2>/dev/null))"; fail=1; fi
+
 # the shell (7f): zoom from the keyboard is written to settings.ini and changes the window at once; show_ribbon and ribbon_items hide the ribbon or some of
 # its buttons; high_contrast = on gives the high contrast colours whatever theme is named; window_width and window_height give the size of the window
 shellpx() {   # file x y: the pixel as "r,g,b" and the size of the picture as "WxH" when x is -1

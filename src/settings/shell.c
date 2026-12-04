@@ -21,6 +21,14 @@ int ex_zoom_step(long percent, int dir) {
 size_t ex_zoom_level_count(void) { return NLEVELS; }
 int ex_zoom_level(size_t i) { return i < NLEVELS ? k_levels[i] : 0; }
 
+int ex_font_size_clamp(long points) { return points < 8 ? 8 : points > 48 ? 48 : (int)points; }
+int ex_font_size_step(long points, int dir) { return ex_font_size_clamp(dir > 0 ? points + 1 : dir < 0 ? points - 1 : points); }
+const char *ex_font_family_choose(const char *setting, int setting_is_set, const char *theme_token, const char *dflt) {
+    if (setting_is_set && setting && setting[0]) return setting;
+    if (theme_token && theme_token[0]) return theme_token;
+    return dflt;
+}
+
 int ex_window_size_clamp(long px) { return px < 400 ? 400 : px > 10000 ? 10000 : (int)px; }
 
 static const ExRibbonItem k_items[] = {

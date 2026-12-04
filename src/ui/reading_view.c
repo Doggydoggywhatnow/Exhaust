@@ -44,6 +44,8 @@ struct ExReadingView {
     float col_x, col_w;          /* where a header widget goes so that its text lines up with the page's (set by layout) */
     float head;                  /* height of a header widget (the inline title) above the first block: it scrolls with the page */
     float laid_w, laid_scale, content_h;
+    float laid_base;                   /* the text size and the font generation the page was laid out for: a change of either (W7) lays it out again */
+    unsigned long laid_fgen;
     int dirty;
     Op *ops; size_t nops, capops;      /* backgrounds first (in `back`), then foreground */
     Op *back; size_t nback, capback;
@@ -199,7 +201,7 @@ float ex_readingview_measure(ExReadingView *v, ExRenderer *r, float width, float
     v->vw = width;
     v->base_size = base_size > 0 ? base_size : 16.0f;
     if (v->media.images && ex_imagecache_version(v->media.images) != v->img_version) { v->img_version = ex_imagecache_version(v->media.images); v->dirty = 1; }
-    if (v->dirty || fabsf(v->laid_w - v->vw) > 0.5f || v->laid_scale != ex_renderer_scale(r)) layout(v, r, v->vw);
+    if (v->dirty || fabsf(v->laid_w - v->vw) > 0.5f || v->laid_scale != ex_renderer_scale(r) || v->laid_base != v->base_size || v->laid_fgen != ex_fontlib_generation(ex_renderer_fonts(r))) layout(v, r, v->vw);
     return v->content_h;
 }
 void ex_readingview_set_page_scale(ExReadingView *v, float f) { if (v && f > 0 && f != v->page_scale) { v->page_scale = f; v->dirty = 1; } }
@@ -263,9 +265,7 @@ static int strcasecmp_ascii(const char *a, const char *b) {
 
 static ExFont *font_for(Lay *L, unsigned st) {
     int mono = (st & EX_RS_CODE) != 0, bold = (st & EX_RS_BOLD) != 0, italic = (st & EX_RS_ITALIC) != 0;
-    ExBuiltinFont w = mono ? (bold ? (italic ? EX_FONT_MONO_BOLD_ITALIC : EX_FONT_MONO_BOLD) : (italic ? EX_FONT_MONO_ITALIC : EX_FONT_MONO_REGULAR))
-                           : (bold ? (italic ? EX_FONT_UI_BOLD_ITALIC : EX_FONT_UI_BOLD) : (italic ? EX_FONT_UI_ITALIC : EX_FONT_UI_REGULAR));
-    return ex_font_builtin(ex_renderer_fonts(L->r), w);
+    return ex_font_role(ex_renderer_fonts(L->r), mono ? EX_FONT_ROLE_MONO : EX_FONT_ROLE_TEXT, bold, italic);     /* W7: the families come from the settings and the theme */
 }
 
 static float line_height(Lay *L, float size) {
@@ -556,7 +556,7 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
             int math_err = 0;
             const char *dg_msg = NULL;
             if (b->kind == EX_RBK_CODE && b->lang && v->dgc && !strcasecmp_ascii(b->lang, "mermaid")) {   /* a Mermaid diagram: drawn, centered, shrunk to the column */
-                ExFont *uf = ex_font_builtin(ex_renderer_fonts(r), EX_FONT_UI_REGULAR);
+                ExFont *uf = ex_font_role(ex_renderer_fonts(r), EX_FONT_ROLE_TEXT, 0, 0);
                 const ExDiagram *dg = uf ? diagram_for(v, uf, c, strlen(c)) : NULL;
                 if (dg && !ex_diagram_error(dg)) {
                     float demi = L.base * scale, dw = ex_diagram_width(dg) * demi, dh = ex_diagram_height(dg) * demi, avail = x0 + col_w - L.x_left, fit = dw > avail ? avail / dw : 1.0f, dpad = 0.4f * em;
@@ -588,7 +588,7 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
                 math_err = m != NULL;
             }
             float size = L.base * 0.95f, lh = line_height(&L, size), padc = 0.5f * em, y = L.y + padc;
-            ExFont *font = ex_font_builtin(ex_renderer_fonts(r), EX_FONT_MONO_REGULAR);
+            ExFont *font = ex_font_role(ex_renderer_fonts(r), EX_FONT_ROLE_MONO, 0, 0);
             Op bg;
             size_t lines = 1;
             const char *q;
@@ -773,6 +773,8 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
     v->content_h = v->inline_mode ? L.y - lastgap : L.y + pad;      /* a block of an editor has no air after its last block: the editor leaves its own */
     v->laid_w = avail_w;
     v->laid_scale = scale;
+    v->laid_base = v->base_size;
+    v->laid_fgen = ex_fontlib_generation(ex_renderer_fonts(r));
     v->dirty = v->math_pending || v->dg_pending;
     if (v->dirty) ex_ui_request_frame();     /* equations and diagrams left for the next frame: lay out again then */
     clamp_scroll(v);
@@ -798,7 +800,7 @@ static void draw_page(ExReadingView *v, ExRenderer *r, const ExTheme *t, float b
     if (!v->model || v->vw <= 0) return;
     v->base_size = base_size > 0 ? base_size : 16.0f;
     if (v->media.images && ex_imagecache_version(v->media.images) != v->img_version) { v->img_version = ex_imagecache_version(v->media.images); v->dirty = 1; }
-    if (v->dirty || fabsf(v->laid_w - v->vw) > 0.5f || v->laid_scale != ex_renderer_scale(r)) layout(v, r, v->vw);
+    if (v->dirty || fabsf(v->laid_w - v->vw) > 0.5f || v->laid_scale != ex_renderer_scale(r) || v->laid_base != v->base_size || v->laid_fgen != ex_fontlib_generation(ex_renderer_fonts(r))) layout(v, r, v->vw);
     if (v->scroll_pend != 0.0f) {                                          /* the glide of the wheel */
         float step = fabsf(v->scroll_pend) < 2.0f ? v->scroll_pend : v->scroll_pend * 0.3f, before = v->scroll;
         v->scroll += step; clamp_scroll(v);
@@ -867,7 +869,7 @@ static void draw_page(ExReadingView *v, ExRenderer *r, const ExTheme *t, float b
                 ex_imagecache_get(v->media.images, r, o->path, o->svg_w, &ref);
                 if (ref.state == EX_IMAGE_READY && ref.tex) { ex_texture_draw(r, ref.tex, 0, 0, 0, 0, x, y, o->w, o->h, 255, 1); break; }
                 ex_fill_rect(r, x, y, o->w, o->h, mut);
-                if (ref.state == EX_IMAGE_FAILED && ref.err) ex_text_draw(r, ex_font_builtin(ex_renderer_fonts(r), EX_FONT_UI_REGULAR), v->base_size, x + 8.0f, y + 8.0f, ref.err, strlen(ref.err), ex_theme_color(t, EX_COLOR_TEXT_MUTED));
+                if (ref.state == EX_IMAGE_FAILED && ref.err) ex_text_draw(r, ex_font_role(ex_renderer_fonts(r), EX_FONT_ROLE_INTERFACE, 0, 0), v->base_size, x + 8.0f, y + 8.0f, ref.err, strlen(ref.err), ex_theme_color(t, EX_COLOR_TEXT_MUTED));
             }
             break;
         }

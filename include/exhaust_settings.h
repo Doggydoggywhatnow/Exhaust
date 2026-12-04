@@ -45,6 +45,8 @@ int ex_settings_get_bool(const ExSettings *s, const char *section, const char *k
 long ex_settings_get_int(const ExSettings *s, const char *section, const char *key);
 /* True if the vault file (not the default) sets this key. */
 int ex_settings_is_set(const ExSettings *s, const char *section, const char *key);
+/* True if the vault file or the global file sets this key to a value that fits its type (W7: a font that the user wrote wins over the theme's). */
+int ex_settings_is_written(const ExSettings *s, const char *section, const char *key);
 
 /* Validates the value against the key's type (bool: true or false; int and percent: whole numbers;
  * color: #rrggbb or #rrggbbaa or empty; enum: one of its values; stub features cannot be turned on),

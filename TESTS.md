@@ -237,6 +237,7 @@ Priority: **P1** add soon after 0.1.0 (cheap and protects users), **P2** add as 
 - [ ] **T-MEM-01 (P2)** Open and close every screen 1,000 times under ASan with leak checking; memory returns to baseline.
 - [ ] **T-MEM-02 (P3)** Run the unit tests under Valgrind once per release.
 
+- [x] **T-FONTS-01 (P1)** The fonts and the text size (`ctest -R fonts_live`, `tests/test_fonts.c`, and the four font cases of `app_scripts`): a role's font is the built-in face, a built-in family named for it, a face of the font database (also when the database arrives after the name was set) or the built-in face of the role; the lookup is kept; a label, an editor's caret and rows, a code span, a reading view and the base size follow a change in the next frame; the rules (`ex_font_size_step`, `ex_font_family_choose`); the real program draws a note in the family `font_text` names and Ctrl and the wheel write `font_size`. Nine mutations (the Clay reset, the reading view's two checks, the editor's wrap check, the mono role, the role cache, the generation, `ex_ui_font`, the database lookup) each fail it.
 - [x] **T-PERF-CPU-01 (P1)** The frame tests limit CPU time, not wall-clock time (`ex_platform_work_ms`; `frame_budget` checks the clock itself), and `ui_not_blocked` requires zero lock waits (`ex_index_busy_waits`) and a CPU-time budget; `index_busy_counted` shows that a real wait is counted. Never raise a limit; if a runner is too slow, say why the test measures the wrong thing (ISSUES 18, 39, 55).
 
 ### Packaging

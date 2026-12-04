@@ -38,11 +38,11 @@ A plain text INI file in the vault's `.exhaust` folder (and a global copy in the
 | `accent_color` | color | empty (the theme's accent) | 0.1.0 |
 | `theme` | string | `exhaust` | 0.1.0 |
 | `snippets_enabled` | list | empty | 0.1.0 |
-| `font_interface` | string | `Atkinson Hyperlegible` | 0.1.0 |
-| `font_text` | string | `Atkinson Hyperlegible` | 0.1.0 |
-| `font_mono` | string | `Atkinson Hyperlegible Mono` | 0.1.0 |
-| `font_size` | int | `16` | 0.1.0 |
-| `quick_font_size` | bool | `false` (stub; `true` once it is built) | 0.1.0 |
+| `font_interface` | string | `Atkinson Hyperlegible` | 0.1.0. Works since W7: the family of the interface (see *Fonts (W7)*). |
+| `font_text` | string | `Atkinson Hyperlegible` | 0.1.0. Works since W7: the family of the text of notes. |
+| `font_mono` | string | `Atkinson Hyperlegible Mono` | 0.1.0. Works since W7: the family of code. |
+| `font_size` | int | `16` | 0.1.0. Works while the program runs since W7 (it was read only at the start): 8 to 48. |
+| `quick_font_size` | bool | `true` | 0.1.0. Works since W7 (it was a stub that read as off): Ctrl (Cmd on a Mac) and the wheel over a note change `font_size`. |
 | `app_icon` | path | empty (stub) | 0.1.0 |
 | `translucent_window` | bool | `false` (macOS only) | 0.1.0 |
 | `high_contrast` | enum(off\|on\|system) | `off` | 0.1.0 (7f). See *Shell: status bar, ribbon, zoom, high contrast and window size (7f)*. |
@@ -775,9 +775,9 @@ In Dark, `background_alt`, `surface` and `code_background` share the darker `#18
 | `colors.callout_quote` | color | see Palette | 0.1.0 |
 | `colors.tooltip_background` | color | see Palette | 0.1.0 (since the tooltips: a theme without it takes its base theme's) |
 | `colors.tooltip_text` | color | see Palette | 0.1.0 (as above) |
-| `fonts.interface` | string | see `settings.ini` | 0.1.0 |
-| `fonts.text` | string | see `settings.ini` | 0.1.0 |
-| `fonts.mono` | string | see `settings.ini` | 0.1.0 |
+| `fonts.interface` | string | see `settings.ini` | 0.1.0. Used since W7 when `font_interface` is not written in a settings file (see *Fonts (W7)*). |
+| `fonts.text` | string | see `settings.ini` | 0.1.0. As above, for `font_text`. |
+| `fonts.mono` | string | see `settings.ini` | 0.1.0. As above, for `font_mono`. |
 | `sizes.radius` | int | `6` | 0.1.0 |
 | `sizes.radius_large` | int | `12` | 0.1.0 |
 | `sizes.spacing` | int | `8` | 0.1.0 |
@@ -1223,6 +1223,34 @@ Not built: equations and diagrams drawn inline in a paragraph, a find match or a
 - **Keyboard and screen readers.** Once a box is open it takes the keys, but a drawn cell is opened only by a click. The other routes to the same edits work as before: a caret in the properties' source (it shows while the caret is in it, or with `properties_in_document = source`), the *Properties* panel and the command *Add file property* (`Ctrl+;`). **Not built (W6b):** a keyboard way into the drawn cells, and the box in the accessibility tree (ISSUES 107).
 
 *Not built:* renaming a property by its key cell (the properties panel and the command do it), a property whose key is not a plain first-level key, dragging rows to reorder, adding properties to a note that has no front matter from the page (the panel's *Add property* does).
+
+## Fonts (W7)
+
+*Since 0.1.0.* Three settings of `[appearance]` name the **family** each part of the program is drawn in, `font_size` is the size, and all four change what is on screen **at once**, whoever changed them (the Appearance page, the Theme page, Ctrl and the wheel, a theme file that is reloaded). Before W7 the program drew everything in the two built-in faces and read `font_size` only when it started.
+
+**What each font draws.**
+
+| Setting | Role | Draws |
+| --- | --- | --- |
+| `font_interface` | interface | menus, buttons, lists, the explorer, tabs and their titles, the panels, dialogs, the status bar, tooltips, the settings screens, and the labels of the graph, the canvas, bases, the PDF, picture and media views |
+| `font_text` | text | the text of notes (source mode, live preview and reading mode), the inline title, the text fields, slides, the text of the cards of a canvas and the labels of Mermaid diagrams |
+| `font_mono` | mono | code: code spans and fenced or indented code blocks in the editor and in reading mode (everything the tokenizer marks as code) |
+
+Math (STIX Two Math), the icons and the PDF export are not affected: an export always uses the built-in fonts (a later slice, D1, gives it system fonts).
+
+**Which name is used.** For each role: (1) the setting, if it is written in a settings file (the vault's or the global one: `ex_settings_is_written`) and is not empty; else (2) the theme's `fonts.<role>` token, if the theme in use sets one; else (3) the setting's default. A setting that is written therefore wins over a theme, as `accent_color` does (*Loading themes and snippets*); a theme that sets fonts changes only what the user has not chosen. High contrast does not use the theme file, so its tokens are not in force, and the settings still are.
+
+**How a name finds a font.** The name is a family name, compared without regard to case. (1) The two built-in families, `Atkinson Hyperlegible` and `Atkinson Hyperlegible Mono`, are always there, for any role (a text font of `Atkinson Hyperlegible Mono` is allowed). (2) Any other name is looked up among the families of the system font database (the scan of the operating system's font folders that also supplies fallback fonts). (3) A name that matches nothing, or an empty value, is drawn in the built-in face of the role (`Atkinson Hyperlegible` for the interface and the text, `Atkinson Hyperlegible Mono` for code). The scan runs on a worker thread after the window opens, so a name that is not a built-in one is drawn in the built-in face until the scan has finished, and then the same lookup is made again and the text is drawn again with the font the user chose; nothing needs to be set twice. When the user sets a name on the Appearance page after the scan has finished and no installed family has it, the status bar says so (*The font "X" is not installed. The built-in font is used.*); the value is kept.
+
+**Styles.** Regular, bold, italic and bold italic ask the family for the face with those flags; the best match is used. A family with no bold face draws bold text in its regular face: Exhaust makes no synthetic bold or italic in 0.1.0. A character the chosen face lacks is drawn from another font of the system as before (fallback never shows an empty box where any installed font has the character).
+
+**Size.** `font_size` is the size of text in points, for the whole program, 8 to 48 (a value outside it is brought into it), at 100 percent zoom; the size drawn is `font_size` times the display scale times the interface zoom (`zoom_percent`). A change lays out every editor, reading view, tab title, list and view again in the next frame (a drawn table or equation in live preview too). Row heights of text stay a percent of the size (`sizes.line_height`).
+
+**Quick font size.** With `quick_font_size` on (the default), holding Ctrl (Cmd on a Mac) and turning the wheel over the text of a note (the editor in source mode or live preview, or the reading view) changes `font_size` by 1 for each notch of the wheel (up is larger; the small steps of a touchpad add up to a notch), within 8 to 48, and writes it at once. Elsewhere Ctrl and the wheel keep their meaning (zooming a picture, a PDF, the canvas or the graph). A pinch gesture is not built.
+
+**Where the pieces are.** `ExFontLib` keeps a family for each role (`ex_fontlib_set_family`) and `ex_font_role` gives the font for a role and a style (the lookup is made once for each role and style and kept until a family or the font database changes; `ex_fontlib_generation` grows then, so every layout and cache that is keyed by it is made again); `ex_ui_set_base_size` and `ex_ui_fonts_changed` tell a window's widgets; `ex_font_family_choose` and `ex_font_size_clamp` and `ex_font_size_step` (`exhaust_shell.h`) hold the rules above as plain functions. Every window, the main one and the pop-outs, gets the change.
+
+*Not built:* a list of the installed fonts to choose from (the Appearance page takes a family name typed in), synthetic bold and italic, a font for each of the headings, font features and ligature settings, a pinch gesture, system fonts in the PDF export (D1).
 
 ## Tooltips
 

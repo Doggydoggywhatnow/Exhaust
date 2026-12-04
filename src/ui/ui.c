@@ -35,6 +35,8 @@ struct ExUi {
 
 /* ---- construction ---- */
 
+typedef char font_roles_follow_tokens[((int)EX_FONT_TOKEN_INTERFACE == (int)EX_FONT_ROLE_INTERFACE && (int)EX_FONT_TOKEN_TEXT == (int)EX_FONT_ROLE_TEXT && (int)EX_FONT_TOKEN_MONO == (int)EX_FONT_ROLE_MONO) ? 1 : -1];   /* the theme's tokens and the font library's roles have one order (W7) */
+
 static void clay_error(Clay_ErrorData e) { ExUi *ui = e.userData; if (ui) ui->clay_errors++; }
 
 static Clay_Dimensions measure(Clay_StringSlice text, Clay_TextElementConfig *cfg, void *user) {
@@ -82,10 +84,29 @@ void ex_ui_set_theme(ExUi *ui, const ExTheme *theme) { ui->theme = theme; }
 const ExTheme *ex_ui_theme(const ExUi *ui) { return ui->theme; }
 ExRenderer *ex_ui_renderer(ExUi *ui) { return ui->r; }
 
+/* The font of a token (a role): the family of the setting or the theme, in regular or bold (W7). The tokens and the roles have the same order. */
 ExFont *ex_ui_font(ExUi *ui, int token, int bold) {
-    ExBuiltinFont f = token == EX_FONT_TOKEN_MONO ? (bold ? EX_FONT_MONO_BOLD : EX_FONT_MONO_REGULAR)
-                                                  : (bold ? EX_FONT_UI_BOLD : EX_FONT_UI_REGULAR);
-    return ex_font_builtin(ex_renderer_fonts(ui->r), f);
+    ExFontRole role = token == EX_FONT_TOKEN_MONO ? EX_FONT_ROLE_MONO : token == EX_FONT_TOKEN_TEXT ? EX_FONT_ROLE_TEXT : EX_FONT_ROLE_INTERFACE;
+    return ex_font_role(ex_renderer_fonts(ui->r), role, bold, 0);
+}
+
+void ex_ui_set_base_size(ExUi *ui, float size) {
+    if (!ui) return;
+    if (size < 8.0f) size = 8.0f;
+    if (size > 48.0f) size = 48.0f;
+    if (size == ui->base_size) return;
+    ui->base_size = size;
+    ex_ui_request_frame();
+}
+
+void ex_ui_fonts_changed(ExUi *ui) {
+    Clay_Context *prev;
+    if (!ui) return;
+    prev = Clay_GetCurrentContext();
+    Clay_SetCurrentContext(ui->clay);
+    Clay_ResetMeasureTextCache();                   /* its widths are keyed by the text, the size and the font id, not by the family: the old ones would be reused */
+    Clay_SetCurrentContext(prev);
+    ex_ui_request_frame();
 }
 
 /* ---- widgets ---- */
@@ -867,7 +888,7 @@ static void draw_tooltip(ExUi *ui, ExWidget *root) {
         if ((unsigned long)SDL_GetTicks() - ui->tip_t0 < (unsigned long)ui->tip_delay) { ex_ui_request_frame(); return; }    /* not yet: draw again until it is time */
         ui->tip_shown = 1;
     }
-    f = ex_ui_font(ui, EX_FONT_TOKEN_TEXT, 0);
+    f = ex_ui_font(ui, EX_FONT_TOKEN_INTERFACE, 0);                          /* a tooltip is part of the interface (W7) */
     size = ui->base_size * 0.9f;
     if (!f || ex_text_metrics(r, f, size, &m) != 0) return;
     scale = ex_renderer_scale(r);

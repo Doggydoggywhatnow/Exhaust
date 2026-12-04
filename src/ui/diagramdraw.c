@@ -233,7 +233,7 @@ static void line_item(Dc *c, const ExDiagram *d, const ExDItem *it) {
 }
 
 static void text_item(Dc *c, const ExDiagram *d, const ExDItem *it) {
-    ExFont *font = ex_diagram_font(d), *bold = ex_font_builtin(ex_renderer_fonts(c->r), EX_FONT_UI_BOLD);
+    ExFont *font = ex_diagram_font(d), *bold = ex_font_role(ex_renderer_fonts(c->r), EX_FONT_ROLE_TEXT, 1, 0);
     const char *s = ex_diagram_text(d, it);
     float size = c->scale * (it->size > 0 ? it->size : 1.0f), pitch = 1.25f * (it->size > 0 ? it->size : 1.0f) * c->em;
     float x = c->x0 + it->x * c->em, yc = c->y0 + it->y * c->em;

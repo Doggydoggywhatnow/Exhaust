@@ -97,6 +97,9 @@ static void test_values(void) {
     CHECK(ex_settings_get_int(s, "editor", "indent_width") == 2);                         /* only in the global file */
     CHECK(ex_settings_get_int(s, "editor", "indent_width") == 2 && !ex_settings_is_set(s, "editor", "indent_width"));
     CHECK(ex_settings_is_set(s, "appearance", "font_size"));
+    CHECK(ex_settings_is_written(s, "appearance", "font_size") && ex_settings_is_written(s, "editor", "indent_width"));    /* written in either file (W7: a font the user wrote wins over the theme's) */
+    CHECK(!ex_settings_is_written(s, "editor", "spellcheck") && !ex_settings_is_written(s, "appearance", "font_text"));      /* in neither: the default */
+    CHECK(ex_settings_is_written(s, "appearance", "color_scheme"));                                                         /* the vault's value does not fit, the global file's does */
     CHECK(strcmp(ex_settings_get(s, "future", "thing"), "1") == 0);                      /* unknown keys can be read */
 
     /* validation */

@@ -105,7 +105,7 @@ int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, flo
                 g.nsug = h->suggest(h->user, c->word, strlen(c->word), g.sug, M_SUG_N);
                 if (g.nsug > M_SUG_N) g.nsug = M_SUG_N;
                 {
-                    ExFont *font = ex_font_builtin(ex_renderer_fonts(r), EX_FONT_UI_REGULAR);
+                    ExFont *font = ex_font_role(ex_renderer_fonts(r), EX_FONT_ROLE_INTERFACE, 0, 0);
                     for (i = 0; i < g.nsug; i++) {
                         if (font) ex_text_fit(r, font, (float)ex_px(r, 16), g.sug[i], strlen(g.sug[i]), (float)ex_px(r, 200), g.lab[i], sizeof g.lab[i]);
                         else snprintf(g.lab[i], sizeof g.lab[i], "%s", g.sug[i]);

@@ -35,7 +35,10 @@ struct ExFontLib {
     int own_db;
     ExFont **dbfonts; /* by database index: NULL not yet opened, (ExFont *)1 failed */
     int ndb;
-    unsigned long gen;   /* grows when the fallback database is replaced: shaped text kept by others may be stale */
+    unsigned long gen;   /* grows when the fallback database is replaced or a role's family changes: shaped text kept by others may be stale */
+    char *family[EX_FONT_ROLE_COUNT];                       /* the family of each role, NULL for none (W7) */
+    ExFont *role_font[EX_FONT_ROLE_COUNT][4];               /* the answer of ex_font_role by style (bold 1, italic 2); valid while role_gen == gen */
+    unsigned long role_gen;
 };
 
 static uint32_t g_next_font_id = 1;
@@ -57,6 +60,7 @@ static void font_close(ExFont *f) {
 void ex_fontlib_destroy(ExFontLib *lib) {
     ExFont *f, *n;
     if (!lib) return;
+    { int k; for (k = 0; k < EX_FONT_ROLE_COUNT; k++) free(lib->family[k]); }
     for (f = lib->fonts; f; f = n) { n = f->next; font_close(f); }
     if (lib->own_db) ex_fontdb_free(lib->db);
     free(lib->dbfonts);
@@ -77,6 +81,78 @@ void ex_fontlib_set_db(ExFontLib *lib, ExFontDb *db, int take_ownership) {
 unsigned long ex_fontlib_generation(const ExFontLib *lib) { return lib ? lib->gen : 0; }
 
 ExFontDb *ex_fontlib_db(ExFontLib *lib) { return lib ? lib->db : NULL; }
+
+/* ---- the fonts of the roles (W7) ---- */
+
+static int ieq_ascii(const char *a, const char *b) {
+    for (; *a && *b; a++, b++) {
+        char x = *a, y = *b;
+        if (x >= 'A' && x <= 'Z') x = (char)(x + 32);
+        if (y >= 'A' && y <= 'Z') y = (char)(y + 32);
+        if (x != y) return 0;
+    }
+    return *a == *b;
+}
+
+void ex_fontlib_set_family(ExFontLib *lib, ExFontRole role, const char *family) {
+    size_t n;
+    char *copy;
+    if (!lib || (int)role < 0 || role >= EX_FONT_ROLE_COUNT) return;
+    if (!family) family = "";
+    while (*family == ' ' || *family == '\t') family++;
+    n = strlen(family);
+    while (n && (family[n - 1] == ' ' || family[n - 1] == '\t')) n--;
+    copy = malloc(n + 1);
+    if (!copy) return;
+    memcpy(copy, family, n);
+    copy[n] = 0;
+    if (ieq_ascii(lib->family[role] ? lib->family[role] : "", copy)) { free(copy); return; }     /* the same family (in any case, or still none): nothing changes */
+    free(lib->family[role]);
+    lib->family[role] = n ? copy : NULL;
+    if (!n) free(copy);
+    lib->gen++;
+}
+
+const char *ex_fontlib_family(const ExFontLib *lib, ExFontRole role) {
+    return lib && (int)role >= 0 && role < EX_FONT_ROLE_COUNT && lib->family[role] ? lib->family[role] : "";
+}
+
+/* The font for a role and a style, not kept. */
+static ExFont *resolve_role(ExFontLib *lib, ExFontRole role, int bold, int italic) {
+    const char *fam = lib->family[role] ? lib->family[role] : "";
+    ExBuiltinFont ui = bold ? (italic ? EX_FONT_UI_BOLD_ITALIC : EX_FONT_UI_BOLD) : (italic ? EX_FONT_UI_ITALIC : EX_FONT_UI_REGULAR);
+    ExBuiltinFont mono = bold ? (italic ? EX_FONT_MONO_BOLD_ITALIC : EX_FONT_MONO_BOLD) : (italic ? EX_FONT_MONO_ITALIC : EX_FONT_MONO_REGULAR);
+    if (fam[0]) {
+        if (ieq_ascii(fam, EX_FONT_FAMILY_BUILTIN_UI)) return ex_font_builtin(lib, ui);
+        if (ieq_ascii(fam, EX_FONT_FAMILY_BUILTIN_MONO)) return ex_font_builtin(lib, mono);
+        if (lib->db) {
+            int idx = ex_fontdb_find_family(lib->db, fam, (bold ? EX_FONT_FLAG_BOLD : 0u) | (italic ? EX_FONT_FLAG_ITALIC : 0u));
+            if (idx >= 0) {
+                ExFont *f = ex_fontlib_db_font(lib, idx);
+                if (f) return f;
+            }
+        }
+    }
+    return ex_font_builtin(lib, role == EX_FONT_ROLE_MONO ? mono : ui);
+}
+
+ExFont *ex_font_role(ExFontLib *lib, ExFontRole role, int bold, int italic) {
+    int slot = (bold ? 1 : 0) | (italic ? 2 : 0);
+    ExFont *f;
+    if (!lib || (int)role < 0 || role >= EX_FONT_ROLE_COUNT) return NULL;
+    if (lib->role_gen != lib->gen) { memset(lib->role_font, 0, sizeof lib->role_font); lib->role_gen = lib->gen; }
+    f = lib->role_font[role][slot];
+    if (!f) { f = resolve_role(lib, role, bold, italic); lib->role_font[role][slot] = f; }
+    return f;
+}
+
+int ex_fontlib_family_known(ExFontLib *lib, ExFontRole role) {
+    const char *fam;
+    if (!lib || (int)role < 0 || role >= EX_FONT_ROLE_COUNT) return 0;
+    fam = lib->family[role] ? lib->family[role] : "";
+    if (!fam[0] || ieq_ascii(fam, EX_FONT_FAMILY_BUILTIN_UI) || ieq_ascii(fam, EX_FONT_FAMILY_BUILTIN_MONO)) return 1;
+    return lib->db && ex_fontdb_find_family(lib->db, fam, 0) >= 0;
+}
 
 static ExFont *adopt_face(ExFontLib *lib, FT_Face face) {
     ExFont *f;

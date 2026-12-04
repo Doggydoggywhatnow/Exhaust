@@ -142,7 +142,7 @@ struct ExEditor {
     uint32_t *nseg; size_t wn;   /* the rows each line takes; 0: not measured yet (an estimate stands in) */
     uint32_t *est;               /* the estimate for a line not measured yet, worked out once (0: not yet): it took two lookups in the text for each line, at every call of wrap_prefix */
     size_t *vpre; int vpre_ok;   /* vpre[i]: the first row of line i (a hidden line takes none), vpre[wn]: all rows */
-    const ExDoc *wrap_doc; unsigned long wrap_ver; float wrap_w; int wrap_px; uint32_t wrap_font; ExEditorMode wrap_mode;
+    const ExDoc *wrap_doc; unsigned long wrap_ver; float wrap_w; int wrap_px; uint32_t wrap_font; unsigned long wrap_fgen; ExEditorMode wrap_mode;   /* wrap_fgen: the font generation the rows were measured for (W7: a family of any role changed) */
     size_t wrap_caret;
     unsigned long wrap_sig;      /* the document version and the selections the caret line's rows were last measured for */
     float avgw;                  /* an average character width, for lines not measured yet */
@@ -2667,17 +2667,17 @@ static void wrap_sync(ExEditor *e, ExRenderer *r) {
     if (!wrap_active(e)) return;
     n = line_count(e);
     avail = wrap_avail(e, r); px = line_px(e, r); ver = ex_doc_version(e->doc);
-    if (e->avgw <= 0.0f || e->wrap_px != px) {
+    if (e->avgw <= 0.0f || e->wrap_px != px || e->wrap_font != ex_font_id(e->font) || e->wrap_fgen != ex_fontlib_generation(ex_renderer_fonts(r))) {
         static const char sample[] = "The quick brown fox jumps over the lazy dog";
         e->avgw = ex_text_measure(r, e->font, e->size, sample, sizeof sample - 1) / (float)(sizeof sample - 1);
         if (e->avgw <= 0.0f) e->avgw = (float)px * 0.5f;
     }
-    if (!e->nseg || e->wn == 0 || e->wrap_doc != e->doc || e->wrap_w != avail || e->wrap_px != px || e->wrap_font != ex_font_id(e->font) || e->wrap_mode != e->mode) {
+    if (!e->nseg || e->wn == 0 || e->wrap_doc != e->doc || e->wrap_w != avail || e->wrap_px != px || e->wrap_font != ex_font_id(e->font) || e->wrap_fgen != ex_fontlib_generation(ex_renderer_fonts(r)) || e->wrap_mode != e->mode) {
         wrap_reset(e, n);
     } else if (ver != e->wrap_ver) wrap_remap(e, n, ver);
     if (e->wn != n) wrap_reset(e, n);
     if (!e->nseg) return;
-    e->wrap_doc = e->doc; e->wrap_ver = ver; e->wrap_w = avail; e->wrap_px = px; e->wrap_font = ex_font_id(e->font); e->wrap_mode = e->mode;
+    e->wrap_doc = e->doc; e->wrap_ver = ver; e->wrap_w = avail; e->wrap_px = px; e->wrap_font = ex_font_id(e->font); e->wrap_fgen = ex_fontlib_generation(ex_renderer_fonts(r)); e->wrap_mode = e->mode;
     if (e->mode != EX_EDITOR_PLAIN) ensure_md(e);
     if (e->md_chg) {   /* lines whose tokens changed without being edited (a fence opened above a heading, a heading closed by one): their rows were measured for the old tokens */
         size_t size = ex_buffer_size(buf(e)), a0 = e->md_chg_lo > size ? size : e->md_chg_lo, b0 = e->md_chg_hi > size ? size : e->md_chg_hi, la = ex_buffer_line_of_offset(buf(e), a0), lb = ex_buffer_line_of_offset(buf(e), b0), k;

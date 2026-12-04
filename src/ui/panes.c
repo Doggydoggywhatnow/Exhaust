@@ -411,11 +411,12 @@ static StripMem *strip_mem(ExPanes *p, ExId group) {
     return m;
 }
 
-static unsigned long long fit_key(const char *label, float size_px) {
+static unsigned long long fit_key(const ExPanes *p, const char *label, float size_px) {
     unsigned long long h = 1469598103934665603ULL;
     const unsigned char *c = (const unsigned char *)label;
     for (; *c; c++) { h ^= *c; h *= 1099511628211ULL; }
     h ^= (unsigned long long)(size_px * 16.0f) * 0x9E3779B97F4A7C15ULL;
+    h ^= (unsigned long long)ex_fontlib_generation(ex_renderer_fonts(ex_ui_renderer(p->ui))) * 0xC2B2AE3D27D4EB4FULL;     /* a title cut for another font is cut again (W7) */
     return h ? h : 1;
 }
 
@@ -505,7 +506,7 @@ static int fit_tabs(ExPanes *p, GroupWidgets *gw, float room) {
         size = ex_ui_base_size(p->ui) * c->text_scale;
         if (t) {
             tab_label(t, label, sizeof label);
-            e = fit_get(p, c->tag, fit_key(label, size * scale));
+            e = fit_get(p, c->tag, fit_key(p, label, size * scale));
             if (e->nat > 0.0f && e->nat_cap == cap && e->captext) nat[i] = e->nat;
             else if (budget > 0 || tab_near_view(tabs, c)) {
                 ExFont *font = ex_ui_font(p->ui, c->font_token, c->bold);
@@ -552,7 +553,7 @@ static int fit_tabs(ExPanes *p, GroupWidgets *gw, float room) {
         pad = (float)lroundf(c->pad_x * sp);
         size = ex_ui_base_size(p->ui) * c->text_scale;
         e = NULL;
-        if (t) { tab_label(t, label, sizeof label); e = fit_get(p, c->tag, fit_key(label, size * scale)); }
+        if (t) { tab_label(t, label, sizeof label); e = fit_get(p, c->tag, fit_key(p, label, size * scale)); }
         if (nat[i] <= width + 0.5f) {                                                   /* as wide as its title */
             memset(&c->width, 0, sizeof c->width);
             if (e && e->captext && e->nat_cap == cap) set_text_if(c, e->captext);
@@ -648,7 +649,7 @@ static ExWidget *build_tab_button(ExPanes *p, const ExTab *t, int active_tab, in
     if (!b) return NULL;
     {   /* what the tab says until its strip has been sized (sync_strip): what was cut before, or the start of the title */
         ExRenderer *r = ex_ui_renderer(p->ui);
-        TabFit *e = fit_get(p, t->id, fit_key(label, ex_ui_base_size(p->ui) * b->text_scale * ex_renderer_scale(r)));
+        TabFit *e = fit_get(p, t->id, fit_key(p, label, ex_ui_base_size(p->ui) * b->text_scale * ex_renderer_scale(r)));
         char cheap[64];
         if (e->text) ex_widget_set_text(b, e->text);
         else if (e->captext) ex_widget_set_text(b, e->captext);

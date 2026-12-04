@@ -197,6 +197,7 @@ typedef struct App {
     int right_tabs, had_side_tabs;   /* the right sidebar shows its tabs, not its panels; it had tabs the frame before (5e) */
     Banner banner_kind;
     int blink_on;
+    float font_wheel;                                                       /* the part of a notch of Ctrl and the wheel not yet turned into a step of the font size (W7) */
 } App;
 
 static char *dup_text(const char *s) { size_t n = strlen(s); char *p = malloc(n + 1); if (p) memcpy(p, s, n + 1); return p; }
@@ -339,6 +340,10 @@ static void script_step(App *a) {
         g_script.button_down = 0;
         script_push(a, &e);
     } else if (!strncmp(line, "wheel ", 6) && sscanf(line + 6, "%f %f %f", &x, &y, &e.wheel.y) == 3) {      /* wheel X Y DY: DY < 0 scrolls down */
+        e.type = SDL_EVENT_MOUSE_WHEEL; e.wheel.mouse_x = x; e.wheel.mouse_y = y;
+        script_push(a, &e);
+    } else if (!strncmp(line, "ctrlwheel ", 10) && sscanf(line + 10, "%f %f %f", &x, &y, &e.wheel.y) == 3) {   /* ctrlwheel X Y DY: the wheel with Ctrl held (the text size of a note, W7) */
+        SDL_SetModState(SDL_KMOD_CTRL);
         e.type = SDL_EVENT_MOUSE_WHEEL; e.wheel.mouse_x = x; e.wheel.mouse_y = y;
         script_push(a, &e);
     } else if (!strncmp(line, "text ", 5)) {
@@ -736,6 +741,8 @@ static int settings_set_feature(void *u, const char *key, int enabled) { return 
 static int theme_sync(App *a);
 static void apply_history(App *a);
 static void apply_zoom(App *a);
+static void apply_fonts(App *a);
+static void fonts_notice(App *a, const char *key);
 static void apply_ribbon(App *a);
 static void settings_action(void *u, const char *id);
 static void settings_confirm(void *u, const char *title, const char *message, const char *yes, void (*done)(void *arg, int yes), void *arg);
@@ -745,8 +752,7 @@ static void settings_changed(void *u, const char *section, const char *key) {
     if (!strcmp(section, "interface") && !strcmp(key, "zoom_percent")) apply_zoom(a);
     if (!strcmp(section, "interface") && (!strcmp(key, "show_ribbon") || !strcmp(key, "ribbon_items"))) apply_ribbon(a);
     if (!strcmp(section, "file_recovery")) apply_history(a);                   /* the interval or the days kept (7e) */
-    if (!strcmp(section, "appearance")) theme_sync(a);                         /* the colour scheme, the theme, the accent colour or the snippets changed */
-    (void)key;
+    if (!strcmp(section, "appearance")) { theme_sync(a); apply_fonts(a); fonts_notice(a, key); }   /* the colour scheme, the theme, the accent colour or the snippets changed; the fonts and their size (W7) */
 }
 static const ExTheme *current_theme_cb(void *u);
 
@@ -2121,6 +2127,7 @@ static int theme_sync(App *a) {
     ex_theme_free(&a->theme);
     a->theme = next;
     ex_ui_set_theme(a->ui, &a->theme);
+    apply_fonts(a);                                                          /* a theme may name fonts (the tokens fonts.*), which count where the settings do not (W7) */
     return 1;
 }
 
@@ -2908,6 +2915,56 @@ static void cmd_zoom_in(void *u) { App *a = u; set_zoom(a, ex_zoom_step(ex_setti
 static void cmd_zoom_out(void *u) { App *a = u; set_zoom(a, ex_zoom_step(ex_settings_get_int(a->settings, "interface", "zoom_percent"), -1)); }
 static void cmd_zoom_reset(void *u) { set_zoom(u, 100); }
 
+/* ---- fonts (W7) ---- */
+
+/* The families of the three roles and the text size for one window: the setting where the user wrote it, else the theme's token, else the default (docs/formats.md, *Fonts (W7)*).
+ * Cheap when nothing changed (the library compares, and a window is told only when a family really changed). */
+static void fonts_apply_one(App *a, ExRenderer *r, ExUi *ui) {
+    static const char *const keys[EX_FONT_ROLE_COUNT] = { "font_interface", "font_text", "font_mono" };
+    static const char *const dflt[EX_FONT_ROLE_COUNT] = { EX_FONT_FAMILY_BUILTIN_UI, EX_FONT_FAMILY_BUILTIN_UI, EX_FONT_FAMILY_BUILTIN_MONO };
+    ExFontLib *lib = ex_renderer_fonts(r);
+    unsigned long g0 = ex_fontlib_generation(lib);
+    int k;
+    if (!lib || !ui) return;
+    for (k = 0; k < EX_FONT_ROLE_COUNT; k++)
+        ex_fontlib_set_family(lib, (ExFontRole)k, ex_font_family_choose(ex_settings_get(a->settings, "appearance", keys[k]), ex_settings_is_written(a->settings, "appearance", keys[k]), a->theme.fonts[k], dflt[k]));
+    ex_ui_set_base_size(ui, (float)ex_font_size_clamp(ex_settings_get_int(a->settings, "appearance", "font_size")));
+    if (ex_fontlib_generation(lib) != g0) ex_ui_fonts_changed(ui);
+}
+static void apply_fonts(App *a) {
+    size_t i;
+    fonts_apply_one(a, a->main_r ? a->main_r : a->r, a->main_ui ? a->main_ui : a->ui);
+    for (i = 0; i < a->npops; i++) fonts_apply_one(a, ex_popwin_renderer(a->pops[i]), ex_popwin_ui(a->pops[i]));
+}
+/* The user typed a family on the Appearance page and no installed font has it: said once, in the status bar (the built-in font is drawn meanwhile). Only after the font scan has finished. */
+static void fonts_notice(App *a, const char *key) {
+    static const char *const keys[EX_FONT_ROLE_COUNT] = { "font_interface", "font_text", "font_mono" };
+    int k;
+    if (!a->fontdb || !key) return;
+    for (k = 0; k < EX_FONT_ROLE_COUNT; k++)
+        if (!strcmp(key, keys[k]) && !ex_fontlib_family_known(ex_renderer_fonts(a->main_r ? a->main_r : a->r), (ExFontRole)k)) {
+            char msg[300];
+            snprintf(msg, sizeof msg, "The font \"%.120s\" is not installed. The built-in font is used.", ex_fontlib_family(ex_renderer_fonts(a->main_r ? a->main_r : a->r), (ExFontRole)k));
+            set_status(a, msg);
+        }
+}
+static void set_font_size(App *a, int points) {
+    ex_settings_set_int(a->settings, "appearance", "font_size", ex_font_size_clamp(points));        /* written at once */
+    apply_fonts(a);
+}
+/* Ctrl (Cmd on a Mac) and the wheel over the text of a note: the text size, one step for each notch (quick_font_size). Returns 1 when the wheel was used for it. */
+static int quick_font_wheel(App *a, const ExWidget *under, float dy) {
+    int note = under->type == EX_WIDGET_READING || (under->editor && ex_editor_mode(under->editor) != EX_EDITOR_PLAIN);
+    if (!note || !ex_settings_get_bool(a->settings, "appearance", "quick_font_size") || !(SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_GUI))) { a->font_wheel = 0.0f; return 0; }
+    a->font_wheel += dy;
+    while (a->font_wheel >= 1.0f || a->font_wheel <= -1.0f) {
+        int dir = a->font_wheel > 0.0f ? 1 : -1;
+        a->font_wheel -= (float)dir;
+        set_font_size(a, ex_font_size_step(ex_settings_get_int(a->settings, "appearance", "font_size"), dir));
+    }
+    return 1;
+}
+
 /* ---- workspaces (7e): saved layouts ---- */
 
 static int has_layouts(void *u) { App *a = u; return a->layouts != NULL && a->vault != NULL && a->panels != NULL; }
@@ -3638,6 +3695,7 @@ static void create_pop(App *a, ExId window) {
     ex_panes_link(ex_popwin_panes(pw), a->main_panes, 1);
     for (i = 0; i + 1 < a->npops; i++) { ex_panes_link(ex_popwin_panes(a->pops[i]), ex_popwin_panes(pw), 1); ex_panes_link(ex_popwin_panes(pw), ex_popwin_panes(a->pops[i]), 1); }
     if (a->fontdb) ex_popwin_set_font_db(pw, a->fontdb);
+    fonts_apply_one(a, ex_popwin_renderer(pw), ex_popwin_ui(pw));                  /* the fonts of the settings (W7) */
     ex_text_input_start(ex_renderer_window(ex_popwin_renderer(pw)));
 }
 
@@ -4337,6 +4395,7 @@ int main(int argc, char **argv) {
         app.ui = ex_ui_create(app.r, &app.theme, (float)(fs < 8 ? 8 : fs > 48 ? 48 : fs));
         ex_renderer_set_zoom(app.r, (float)ex_zoom_clamp(zp) / 100.0f);
     }
+    apply_fonts(&app);                                                      /* the families the settings name (W7); a theme that names fonts is applied when the worker hands it over */
     app.demo_doc = ex_doc_create(intro, strlen(intro));
     app.ws = ex_ws_create();
     app.ccache = ex_canvascache_create();
@@ -4572,7 +4631,8 @@ int main(int argc, char **argv) {
                     size_t pi;
                     app.fontdb = (ExFontDb *)m.payload;
                     ex_renderer_set_font_db(app.main_r, app.fontdb);
-                    for (pi = 0; pi < app.npops; pi++) ex_popwin_set_font_db(app.pops[pi], app.fontdb);      /* the pop-outs use the same database, which the main window owns */
+                    ex_ui_fonts_changed(app.main_ui);                                                       /* a family that is not built in can be found now: what was measured with the built-in face is measured again (W7) */
+                    for (pi = 0; pi < app.npops; pi++) { ex_popwin_set_font_db(app.pops[pi], app.fontdb); ex_ui_fonts_changed(ex_popwin_ui(app.pops[pi])); }      /* the pop-outs use the same database, which the main window owns */
                 }
         } else if (e.type == SDL_EVENT_KEY_DOWN && app.cap_cb && capture_key(&app, &e.key)) {
             redraw = 1;
@@ -4662,6 +4722,7 @@ int main(int argc, char **argv) {
                 while (under && !under->scrollable && (under->no_wheel || (under->type != EX_WIDGET_EDITOR && under->type != EX_WIDGET_READING && under->type != EX_WIDGET_LIST && under->type != EX_WIDGET_TREE && under->type != EX_WIDGET_GRAPH && under->type != EX_WIDGET_CANVAS && under->type != EX_WIDGET_BASE && under->type != EX_WIDGET_IMAGE && under->type != EX_WIDGET_PDF))) under = under->parent;   /* the editor, reading view or list under the pointer, not only the active one */
                 if (under && under->parent && (under->parent->type == EX_WIDGET_EDITOR || under->parent->type == EX_WIDGET_READING)) under = under->parent;   /* over the title: the note scrolls */
                 if (!under && wheel_root == app.root && app.editor && pop_of_widget(&app, app.editor) == app.cur_pop) under = app.editor;
+                if (under && quick_font_wheel(&app, under, e.wheel.y)) break;                                                                      /* Ctrl and the wheel over a note: its text size (W7) */
                 if (under && under->scrollable) ex_ui_scroll(app.ui, under, -e.wheel.y * 3.0f * (float)ex_px(app.r, 24));                       /* a scroll box: the settings screens (7a) */
                 else if (under && under->type == EX_WIDGET_GRAPH) ex_graphview_wheel(under, e.wheel.y, e.wheel.mouse_x * density, e.wheel.mouse_y * density);   /* zoom about the pointer */
                 else if (under && under->type == EX_WIDGET_CANVAS) ex_canvasview_wheel(under, e.wheel.y, e.wheel.mouse_x * density, e.wheel.mouse_y * density);   /* pan, or zoom (the setting) */

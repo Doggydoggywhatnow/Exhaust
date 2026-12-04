@@ -163,6 +163,11 @@ int ex_settings_is_set(const ExSettings *s, const char *section, const char *key
     return file_value(s->vault, ex_settings_def(section, key), section, key) != NULL;
 }
 
+int ex_settings_is_written(const ExSettings *s, const char *section, const char *key) {
+    const ExSettingDef *def = ex_settings_def(section, key);
+    return file_value(s->vault, def, section, key) != NULL || file_value(s->global, def, section, key) != NULL;
+}
+
 int ex_settings_get_bool(const ExSettings *s, const char *section, const char *key) {
     const char *v = ex_settings_get(s, section, key);
     int b = 0;

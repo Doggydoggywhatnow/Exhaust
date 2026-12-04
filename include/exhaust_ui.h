@@ -231,6 +231,10 @@ void ex_list_set_scroll_y(ExWidget *w, float y);
 float ex_list_row_height(const ExWidget *w);
 long ex_list_row_at(const ExWidget *w, float x, float y);       /* -1 if none */
 float ex_ui_base_size(const ExUi *ui);
+/* The text size of the whole interface at 100% zoom (the setting font_size, W7): the next layout and frame use it. Brought into 8 to 48. */
+void ex_ui_set_base_size(ExUi *ui, float size);
+/* The font of a role changed (ex_fontlib_set_family), or the font database arrived: forgets the text widths Clay measured with the old fonts and asks for a frame. */
+void ex_ui_fonts_changed(ExUi *ui);
 /* Used by ui.c: the graph view (exhaust_graphview.h). */
 void ex_graphview_draw(ExUi *ui, ExWidget *w);
 void ex_canvasview_draw(ExUi *ui, ExWidget *w);

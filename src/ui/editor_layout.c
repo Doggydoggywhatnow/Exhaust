@@ -254,11 +254,10 @@ static int fix_cb(const ExMdSpan *sp, void *user) {
 
 /* ---- runs ---- */
 
+/* The font of a run: the text font, or the monospace one for code, in the style of the run (W7: the families come from the settings and the theme). */
 static ExFont *pick_font(ExRenderer *r, unsigned f) {
     int mono = (f & LF_MONO) != 0, bold = (f & LF_BOLD) != 0, italic = (f & LF_ITALIC) != 0;
-    ExBuiltinFont which = mono ? (bold ? (italic ? EX_FONT_MONO_BOLD_ITALIC : EX_FONT_MONO_BOLD) : (italic ? EX_FONT_MONO_ITALIC : EX_FONT_MONO_REGULAR))
-                               : (bold ? (italic ? EX_FONT_UI_BOLD_ITALIC : EX_FONT_UI_BOLD) : (italic ? EX_FONT_UI_ITALIC : EX_FONT_UI_REGULAR));
-    return ex_font_builtin(ex_renderer_fonts(r), which);
+    return ex_font_role(ex_renderer_fonts(r), mono ? EX_FONT_ROLE_MONO : EX_FONT_ROLE_TEXT, bold, italic);
 }
 
 static int same(const B *x, const B *y) { return memcmp(x, y, sizeof *x) == 0; }

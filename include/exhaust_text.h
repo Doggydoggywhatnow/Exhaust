@@ -92,6 +92,22 @@ struct ExFontDb;
 void ex_fontlib_set_db(ExFontLib *lib, struct ExFontDb *db, int take_ownership);
 /* Grows each time the database is set: whoever keeps shaped text (the editor's layouts) drops it then, since another fallback font may now be found. */
 unsigned long ex_fontlib_generation(const ExFontLib *lib);
+/* The fonts of the three roles of the program (W7, docs/formats.md, *Fonts (W7)*): what the interface, the text of notes and code are drawn in. Each role has a family
+ * name (the settings font_interface, font_text and font_mono, or the theme's tokens); ex_font_role gives the font for a role and a style. The order is the order of
+ * ExFontToken in exhaust_theme.h (interface, text, mono). */
+typedef enum ExFontRole { EX_FONT_ROLE_INTERFACE, EX_FONT_ROLE_TEXT, EX_FONT_ROLE_MONO, EX_FONT_ROLE_COUNT } ExFontRole;
+#define EX_FONT_FAMILY_BUILTIN_UI "Atkinson Hyperlegible"
+#define EX_FONT_FAMILY_BUILTIN_MONO "Atkinson Hyperlegible Mono"
+/* Sets the family of a role (NULL or empty: the built-in face of the role). A family that is already set, in any case, changes nothing; a change makes
+ * ex_fontlib_generation grow, so whoever keeps shaped text or measures drops them. The family is looked up in the two built-in families and then in the font
+ * database; the lookup is made when a font is asked for, so a family can be set before the database arrives. */
+void ex_fontlib_set_family(ExFontLib *lib, ExFontRole role, const char *family);
+const char *ex_fontlib_family(const ExFontLib *lib, ExFontRole role);   /* "" when none is set */
+/* 1 if the family of the role names a font the library can draw with now (a built-in family, or one found in the database), or the family is empty. */
+int ex_fontlib_family_known(ExFontLib *lib, ExFontRole role);
+/* The font of a role in a style: the face of the family with those flags (the best match), else the built-in face of the role. Never NULL for a valid library.
+ * The answer is kept until the family of any role or the font database changes, so this is cheap enough to call for every run of text. */
+ExFont *ex_font_role(ExFontLib *lib, ExFontRole role, int bold, int italic);
 uint32_t ex_font_glyph_index(ExFont *font, uint32_t codepoint); /* 0 = missing */
 int ex_font_metrics(ExFont *font, int px, ExFontMetrics *out);
 /* Rasterizes one glyph at a pixel size. Returns 0 on success. */
