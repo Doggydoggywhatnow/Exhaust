@@ -78,15 +78,23 @@ void ex_icon_draw(ExRenderer *r, int icon, float x, float y, float w, float h, E
         line(r, x + s * 0.16f, y + s * 0.38f, x + s * 0.84f, y + s * 0.38f, th, c);
         line(r, x + s * 0.14f, y + s * 0.62f, x + s * 0.82f, y + s * 0.62f, th, c);
         break;
-    case EX_ICON_PROPERTIES:                                                    /* rows with a bullet each */
-    case EX_ICON_FILE_PROPERTIES: {
+    case EX_ICON_PROPERTIES: {                                                  /* rows with a bullet each */
         int k;
         for (k = 0; k < 3; k++) {
             float yy = y + s * (0.25f + 0.25f * (float)k);
             dot(r, x + s * 0.2f, yy, th * 0.9f, c);
-            line(r, x + s * 0.36f, yy, x + s * (icon == EX_ICON_PROPERTIES ? 0.84f : 0.64f), yy, th, c);
+            line(r, x + s * 0.36f, yy, x + s * 0.84f, yy, th, c);
         }
-        if (icon == EX_ICON_FILE_PROPERTIES) ex_stroke_round_rect(r, x + s * 0.06f, y + s * 0.06f, s * 0.88f, s * 0.88f, th * 2, th, c);
+        break;
+    }
+    case EX_ICON_FILE_PROPERTIES: {                                             /* a page with the rows in it: as tall and as wide as the icons beside it, so its outline never meets the button's own (a square frame the size of the box looked like a second border) */
+        int k;
+        ex_stroke_round_rect(r, x + s * 0.2f, y + s * 0.1f, s * 0.6f, s * 0.8f, th * 1.2f, th, c);
+        for (k = 0; k < 3; k++) {
+            float yy = y + s * (0.3f + 0.2f * (float)k);
+            dot(r, x + s * 0.33f, yy, th * 0.62f, c);
+            line(r, x + s * 0.43f, yy, x + s * 0.67f, yy, th * 0.9f, c);
+        }
         break;
     }
     case EX_ICON_OUTLINE: {                                                     /* lines, indented */
