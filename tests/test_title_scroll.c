@@ -96,6 +96,61 @@ int main(void) {
         ex_doc_free(rdoc);
     }
 
+    {   /* the bar that marks the focus is the page's, along its whole left edge, also while the title is being edited (it was drawn along the title's own edge, a short bar in the
+         * middle of the window, when the title had the focus) */
+        ExColor accent = ex_theme_color(&theme, EX_COLOR_ACCENT);
+        int iw = 0, ih = 0, edge_ok, title_ok, top_ok, bottom_ok;
+        uint8_t *px;
+        float ty, ey0, ey1;
+        title->hidden = 0;
+        ed->text_max = 300.0f;                                        /* a readable column: the title is not at the page's left edge */
+        ex_ui_layout(ui, root, 600, 400);
+        CHECK(title->x > ed->x + 40.0f);
+        ex_ui_set_focus(ui, title);
+        ex_renderer_clear(r, ex_theme_color(&theme, EX_COLOR_BACKGROUND));
+        ex_ui_draw(ui, root, 1);
+        px = ex_renderer_read_rgb(r, &iw, &ih);
+        ty = title->y + title->h / 2.0f; ey0 = ed->y + 4.0f; ey1 = ed->y + ed->h - 4.0f;
+#define IS_ACCENT(X, Y) (px && abs(px[((size_t)(Y) * (size_t)iw + (size_t)(X)) * 3] - accent.r) < 7 && abs(px[((size_t)(Y) * (size_t)iw + (size_t)(X)) * 3 + 1] - accent.g) < 7 && abs(px[((size_t)(Y) * (size_t)iw + (size_t)(X)) * 3 + 2] - accent.b) < 7)
+        edge_ok = IS_ACCENT((int)ed->x, (int)(ed->y + ed->h / 2.0f));
+        top_ok = IS_ACCENT((int)ed->x, (int)ey0);
+        bottom_ok = IS_ACCENT((int)ed->x, (int)ey1);
+        title_ok = !IS_ACCENT((int)title->x, (int)ty) && !IS_ACCENT((int)title->x + 1, (int)ty);
+        CHECK(edge_ok && top_ok && bottom_ok);                         /* the whole height of the page's left edge */
+        CHECK(title_ok);                                               /* and nothing along the title's own edge */
+        free(px);
+        ex_ui_set_focus(ui, ed);                                       /* with the text focused it is the same bar */
+        ex_renderer_clear(r, ex_theme_color(&theme, EX_COLOR_BACKGROUND));
+        ex_ui_draw(ui, root, 1);
+        px = ex_renderer_read_rgb(r, &iw, &ih);
+        CHECK(IS_ACCENT((int)ed->x, (int)(ed->y + ed->h / 2.0f)) && IS_ACCENT((int)ed->x, (int)ey0) && !IS_ACCENT((int)title->x, (int)ty));
+        free(px);
+        {   /* and in the reading view, whose title is a child of the page too */
+            ExDoc *rdoc = ex_doc_create("Title", 5);
+            ExWidget *rv, *rt, *root3 = ex_widget_box(ui, 1, "root3");
+            root3->width = ex_size_grow(); root3->height = ex_size_grow();
+            rv = ex_widget_reading(ui, "paragraph\n\nparagraph\n", 22, "page");
+            rt = ex_widget_editor(ui, rdoc, "title");
+            rt->width = ex_size_grow(); rt->height = ex_size_token(EX_SIZE_SPACING, 7.0f);
+            rv->text_max = 300.0f;
+            ex_widget_add(rv, rt);
+            ex_widget_add(root3, rv);
+            ex_ui_layout(ui, root3, 600, 400);
+            ex_ui_set_focus(ui, rt);
+            ex_renderer_clear(r, ex_theme_color(&theme, EX_COLOR_BACKGROUND));
+            ex_ui_draw(ui, root3, 1);
+            px = ex_renderer_read_rgb(r, &iw, &ih);
+            CHECK(IS_ACCENT((int)rv->x, (int)(rv->y + rv->h / 2.0f)) && IS_ACCENT((int)rv->x, (int)(rv->y + 4.0f)) && IS_ACCENT((int)rv->x, (int)(rv->y + rv->h - 4.0f)));
+            if (rt->x > rv->x + 8.0f) CHECK(!IS_ACCENT((int)rt->x, (int)(rt->y + rt->h / 2.0f)));      /* when the title stands in a column of its own, nothing along its edge */
+            free(px);
+            ex_ui_set_focus(ui, NULL);
+            ex_widget_free(root3);
+            ex_doc_free(rdoc);
+        }
+#undef IS_ACCENT
+        ex_ui_set_focus(ui, NULL);
+    }
+
     ex_widget_free(root);
     ex_doc_free(doc); ex_doc_free(tdoc);
     ex_ui_free(ui); ex_theme_free(&theme); ex_renderer_destroy(r);

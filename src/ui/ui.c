@@ -809,11 +809,16 @@ static void draw_widget(ExUi *ui, ExWidget *w, int blink_on) {
     if (w->clip && (w->type == EX_WIDGET_EDITOR || w->type == EX_WIDGET_READING) && w->first_child) clip_apply(ui);   /* the editor drew with its own clip: the child (title) is clipped to the widget */
     for (c = w->first_child; c; c = c->next) draw_widget(ui, c, blink_on);
     if (w->clip) clip_pop(ui, &saved_clip);
-    if (w->focusable && ui->focus == w && (w->type == EX_WIDGET_EDITOR || w->type == EX_WIDGET_READING)) {   /* a page shows that it has the focus with a bar along its left edge (the caret does the rest): a frame around the whole page was noise */
-        ex_fill_rect(r, w->x, w->y, (float)ex_px(r, 2), w->h, ex_theme_color(t_theme(ui), EX_COLOR_ACCENT));
-    } else if (w->focusable && ui->focus == w) { /* the visible focus ring, drawn last so nothing covers it */
-        float t = 2.0f * (float)ex_px(r, token_px(ui, EX_SIZE_BORDER_WIDTH));
-        ex_stroke_round_rect(r, w->x, w->y, w->w, w->h, rad, t, ex_theme_color(t_theme(ui), EX_COLOR_ACCENT));
+    {
+        int is_page = w->type == EX_WIDGET_EDITOR || w->type == EX_WIDGET_READING;
+        int in_page = w->parent && (w->parent->type == EX_WIDGET_EDITOR || w->parent->type == EX_WIDGET_READING);   /* the inline title: a child of its page */
+        int has_focus = ui->focus == w || (is_page && ui->focus && ui->focus->parent == w && ui->focus->type == EX_WIDGET_EDITOR);   /* the page has it while its title is being edited */
+        if (w->focusable && has_focus && is_page && !in_page) {   /* a page shows that it has the focus with a bar along its left edge, the whole height of the page, also while its title is edited (the caret does the rest): a frame around the whole page was noise */
+            ex_fill_rect(r, w->x, w->y, (float)ex_px(r, 2), w->h, ex_theme_color(t_theme(ui), EX_COLOR_ACCENT));
+        } else if (w->focusable && ui->focus == w && !in_page) { /* the visible focus ring, drawn last so nothing covers it */
+            float t = 2.0f * (float)ex_px(r, token_px(ui, EX_SIZE_BORDER_WIDTH));
+            ex_stroke_round_rect(r, w->x, w->y, w->w, w->h, rad, t, ex_theme_color(t_theme(ui), EX_COLOR_ACCENT));
+        }
     }
 }
 
