@@ -13,6 +13,7 @@
 #include "exhaust_find.h"
 #include "exhaust_markdown.h"
 #include "exhaust_platform.h"
+#include "exhaust_props.h"
 #include "exhaust_slash.h"
 #include "exhaust_spell.h"
 #include "exhaust_shape.h"
@@ -43,6 +44,7 @@ enum { BK_TABLE = 1, BK_MATH, BK_MERMAID, BK_IMAGE, BK_PROPS };
 typedef struct Blk { size_t first, last; int kind; uint32_t hash; int shown; } Blk;
 #define BVIEWS 24
 typedef struct BView { uint32_t hash; int kind; ExReadingView *v; float h; unsigned long used; } BView;
+typedef struct PInfo { char *name, *value; int type, fixed; } PInfo;       /* a property of the drawn properties table (W6b) */
 
 struct ExEditor {
     char *(*html_fn)(void *user);           /* paste_html_as_markdown: the clipboard's formatted text as Markdown, or NULL */
@@ -98,6 +100,10 @@ struct ExEditor {
     int tv_valid, tv_ok; uint32_t tv_hash; size_t tv_nc;          /* the last check that a drawn table's picture and source agree (W5) */
     int cell_drag; size_t cell_s, cell_e, cell_anchor; float cell_tx;   /* a press in a cell: the drag stays in its text (W5) */
     float cell_hs;                               /* how far the text of the active cell is scrolled sideways, as last drawn */
+    struct { int on, adding, bad, drag; size_t row; char name[200]; unsigned long ver; ExEditor *fe; ExDoc *fd; } pe;   /* the edit box of a drawn property (W6b) */
+    PInfo *pi; size_t pi_n; uint32_t pi_hash; int pi_ok, pi_valid;                        /* the rows of the drawn properties, for the block text with this hash */
+    int (*ptype_fn)(void *user, const char *name); void *ptype_user;                      /* the vault's type of a property name, or -1 */
+    int tight;                                   /* the editor is a small box (the property's edit box): little room at the sides */
     ExSmartOptions smart;       /* smart lists and auto-pairing (all off until the application turns them on) */
     unsigned long folds_version;
     int folds_valid;
@@ -166,6 +172,8 @@ static void clear_cache(ExEditor *e) {
 }
 
 static void blocks_free(ExEditor *e);
+static void pe_close(ExEditor *e);
+static void pinfo_free(ExEditor *e);
 static void geometry(ExEditor *e, ExRenderer *r);
 static int sb_geom(ExEditor *e, ExRenderer *r, float *x, float *y, float *w, float *h, float *range_px, float *track);
 static int blocks_sync(ExEditor *e);
@@ -173,6 +181,7 @@ static size_t blocks_hidden(const ExEditor *e, size_t (*tmp)[2], size_t n);
 void ex_editor_free(ExEditor *e) {
     if (!e) return;
     ex_md_free(e->md);
+    pe_close(e); pinfo_free(e);
     clear_cache(e);
     ex_folds_free(&e->folds);
     free(e->folded);
@@ -185,9 +194,18 @@ void ex_editor_free(ExEditor *e) {
 }
 
 ExDoc *ex_editor_doc(ExEditor *e) { return e->doc; }
-void ex_editor_set_readonly(ExEditor *e, int readonly) { e->readonly = readonly != 0; }
+void ex_editor_set_readonly(ExEditor *e, int readonly) {
+    readonly = readonly != 0;
+    if (e->readonly != readonly) {                                          /* the Add row of the properties is there for a note that can be edited */
+        size_t k;
+        pe_close(e);
+        for (k = 0; k < BVIEWS; k++) if (e->bv[k].v && e->bv[k].kind == BK_PROPS) { if (e->bcap == e->bv[k].v) e->bcap = NULL; ex_readingview_free(e->bv[k].v); e->bv[k].v = NULL; }
+    }
+    e->readonly = readonly;
+}
 int ex_editor_readonly(const ExEditor *e) { return e->readonly; }
 void ex_editor_set_doc(ExEditor *e, ExDoc *doc) {
+    pe_close(e); pinfo_free(e);
     e->md_valid = 0;
     e->blk_valid = 0; e->nblk = 0; e->blk_sig = 0;
     e->folds_valid = 0;
@@ -259,7 +277,7 @@ static int numbers_px(const ExEditor *e, ExRenderer *r) {
     while (n >= 100) { digits++; n /= 10; }
     return (int)ceilf((float)digits * ex_text_measure(r, e->font, e->size, "0", 1)) + ex_px(r, 10);
 }
-static int pad_e(const ExEditor *e, ExRenderer *r) { return pad_px(r) + numbers_px(e, r); }
+static int pad_e(const ExEditor *e, ExRenderer *r) { return e->tight ? ex_px(r, 7) : pad_px(r) + numbers_px(e, r); }
 void ex_editor_set_display(ExEditor *e, int line_numbers, int indent_guides) {
     line_numbers = line_numbers != 0; indent_guides = indent_guides != 0;
     if (e->line_numbers == line_numbers && e->indent_guides == indent_guides) return;
@@ -797,7 +815,7 @@ typedef struct WrapLine { size_t *start; float *x; size_t n, cap; } WrapLine;   
 static int wrap_active(const ExEditor *e) { return e->wrap && e->vw > 0.0f && e->font != NULL; }
 
 static float wrap_avail(const ExEditor *e, ExRenderer *r) {
-    float a = e->vw - (float)pad_e(e, r) - (float)pad_right_px(r), lo = 1.0f;       /* down to one character a row: a segment always takes at least one cluster (wrap_line) */
+    float a = e->vw - (float)pad_e(e, r) - (float)(e->tight ? ex_px(r, 7) : pad_right_px(r)), lo = 1.0f;       /* down to one character a row: a segment always takes at least one cluster (wrap_line) */
     return a < lo ? lo : a;
 }
 
@@ -1195,6 +1213,8 @@ static int blk_drawn_at(const ExEditor *e, size_t line) {
 
 static void bview_link(ExRSpanKind kind, const char *target, void *user) { ExEditor *e = user; if (e->blink) e->blink((int)kind, target, e->blink_user); }
 
+#define PE_ADD_ROW "+ Add property"
+static int pinfo_get(ExEditor *e, size_t bi);
 /* The picture of a block: found by what the block says, made when it is needed (at most BVIEWS are kept). */
 static BView *bview_get(ExEditor *e, size_t i) {
     const Blk *b = &e->blk[i];
@@ -1210,7 +1230,13 @@ static BView *bview_get(ExEditor *e, size_t i) {
     if (bv->v) { if (e->bcap == bv->v) e->bcap = NULL; ex_readingview_free(bv->v); bv->v = NULL; }
     t = blk_slice(e, b, &n);
     if (!t) return NULL;
-    if (b->kind == BK_PROPS) { conv = ex_props_table_markdown(t, n, &n, NULL); free(t); t = conv; if (!t) return NULL; }
+    if (b->kind == BK_PROPS) {
+        conv = ex_props_table_markdown(t, n, &n, NULL); free(t); t = conv; if (!t) return NULL;
+        if (!e->readonly && pinfo_get(e, i) > 0) {                          /* the last row: a click on it adds a property (W6b) */
+            char *more = realloc(t, n + sizeof "| " PE_ADD_ROW " |  |\n");
+            if (more) { t = more; n += (size_t)sprintf(t + n, "| " PE_ADD_ROW " |  |\n"); }
+        }
+    }
     bv->v = ex_readingview_create(t, n);
     free(t);
     if (!bv->v) return NULL;
@@ -1256,6 +1282,7 @@ static size_t blocks_rows(ExEditor *e, ExRenderer *r, size_t l0, size_t l1, int 
 
 /* Draws the block whose first row is at y (the top of its first row, perhaps above the window). */
 static void cell_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, float top, int focused, int blink_on);
+static void props_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, int blink_on);
 static void blocks_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t i, float y, int lh, int focused, int blink_on) {
     BView *bv = bview_get(e, i);
     float x, w, top, bottom, y0, y1;
@@ -1274,6 +1301,7 @@ static void blocks_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t i, 
     if (ex_readingview_math_pending(bv->v) || ex_readingview_diagram_pending(bv->v)) ex_ui_request_frame();   /* the rest of its equations and diagrams come with the next frame */
     ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
     if (e->blk[i].kind == BK_TABLE) cell_draw(e, r, t, i, top, focused, blink_on);               /* the cell that has the caret shows its text (W5) */
+    else if (e->blk[i].kind == BK_PROPS) props_draw(e, r, t, i, blink_on);                        /* the marks of the properties and the edit box (W6b) */
 }
 
 void ex_editor_set_heading_air(ExEditor *e, int on) { on = on != 0; if (e->heading_air != on) { e->heading_air = on; wrap_free_all(e); } }
@@ -1281,6 +1309,7 @@ void ex_editor_set_blocks(ExEditor *e, int on, int properties) {
     on = on != 0; properties = properties < 0 || properties > 2 ? 0 : properties;
     if (e->blocks_on == on && e->props_mode == properties) return;
     e->blocks_on = on; e->props_mode = properties;
+    pe_close(e);
     e->blk_valid = 0; e->blk_sig = 0;
     wrap_free_all(e);                                                       /* the rows the blocks gave are gone with them */
 }
@@ -1789,6 +1818,473 @@ static int cell_visible(ExEditor *e, ExRenderer *r) {
     return 1;
 }
 
+/* ---- editing the properties where they are drawn (W6b; docs/formats.md, "Editing the properties where they are drawn (W6)") ----
+ * The drawn properties are a table of one row for each first-level key and a last row, "Add property". A click in a value cell toggles a checkbox or opens an edit box:
+ * a small editor of its own (PLAIN, wrapped) drawn over the cell. Nothing reaches the note until it is committed, and a commit is one ex_doc_apply that changes only the
+ * bytes of the one property (ex_prop_text_set / ex_prop_text_remove on the block's text, compared with it for the smallest change). */
+static char *pe_dup(const char *s) { size_t n = strlen(s); char *o = malloc(n + 1); if (o) memcpy(o, s, n + 1); return o; }
+
+static void pinfo_free(ExEditor *e) {
+    size_t i;
+    for (i = 0; i < e->pi_n; i++) { free(e->pi[i].name); free(e->pi[i].value); }
+    free(e->pi);
+    e->pi = NULL; e->pi_n = 0; e->pi_ok = 0; e->pi_valid = 0;
+}
+
+/* How many properties the drawn table of block bi has and what they are, or -1 if it cannot be edited in place: the YAML must be valid and its first-level keys must be the
+ * table's rows, in order (the table is made from the same text by another scan, so a key written with quotes, say, makes them differ). Made once for each text of the block. */
+static int pinfo_get(ExEditor *e, size_t bi) {
+    const Blk *b = &e->blk[bi];
+    size_t n = 0, tl = 0, nr = 0, k;
+    char *t, *tab = NULL;
+    ExExtract *x = NULL;
+    if (e->pi_valid && e->pi_hash == b->hash) return e->pi_ok ? (int)e->pi_n : -1;
+    pinfo_free(e);
+    e->pi_valid = 1; e->pi_hash = b->hash;
+    t = blk_slice(e, b, &n);
+    if (!t) return -1;
+    tab = ex_props_table_markdown(t, n, &tl, &nr);
+    x = ex_extract(t, n);
+    if (tab && x && x->front_valid && nr > 0 && x->nprops == nr) {
+        const char *row = tab;
+        int same = 1;
+        for (k = 0; k < 2 && *row; k++) { while (*row && *row != '\n') row++; if (*row) row++; }            /* the header and the delimiter row */
+        for (k = 0; k < nr && same; k++) {
+            const char *nm = row + 2, *end = strstr(nm, " | ");
+            size_t nl = strlen(x->props[k].name);
+            if (row[0] != '|' || !end || (size_t)(end - nm) != nl || memcmp(nm, x->props[k].name, nl)) same = 0;
+            while (*row && *row != '\n') row++;
+            if (*row) row++;
+        }
+        if (same) {
+            e->pi = calloc(nr, sizeof *e->pi);
+            if (e->pi) {
+                for (k = 0; k < nr; k++) {
+                    int vt = e->ptype_fn ? e->ptype_fn(e->ptype_user, x->props[k].name) : -1;      /* ui-ok: the vault's type file is a few lines, read once for each text of the properties */
+                    const char *v = x->props[k].value ? x->props[k].value : "";
+                    e->pi[k].name = pe_dup(x->props[k].name);
+                    e->pi[k].value = pe_dup(v);
+                    e->pi[k].fixed = vt >= 0;
+                    e->pi[k].type = vt >= 0 ? vt : x->props[k].type;
+                }
+                e->pi_n = nr; e->pi_ok = 1;
+            }
+        }
+    }
+    free(t); free(tab);
+    if (x) ex_extract_free(x);
+    return e->pi_ok ? (int)e->pi_n : -1;
+}
+
+/* The drawn block of the properties (fold_sync first), or -1. */
+static int pe_block(ExEditor *e) {
+    size_t i;
+    if (!e->nblk || !e->blocks_on || e->readonly || e->mode != EX_EDITOR_LIVE) return -1;
+    for (i = 0; i < e->nblk; i++)
+        if (e->blk[i].kind == BK_PROPS && e->blk[i].first < e->wn && blk_drawn_at(e, e->blk[i].first) == (int)i) return (int)i;
+    return -1;
+}
+
+/* A cell of the properties' table, in window pixels, as the last draw placed it. */
+static int pe_cell(ExEditor *e, ExRenderer *r, size_t bi, size_t row, size_t col, float *wx, float *wy, float *cw, float *ch) {
+    const Blk *b = &e->blk[bi];
+    BView *bv = bview_find(e, bi);
+    size_t i, nc;
+    int lh = line_height_px(e, r);
+    if (!bv || !bv->v || b->first >= e->wn) return 0;
+    nc = ex_readingview_cell_count(bv->v);
+    for (i = 0; i < nc; i++) {
+        int rw, cl;
+        float cx, cy, w, h;
+        if (ex_readingview_cell(bv->v, i, &rw, &cl, &cx, &cy, &w, &h) && (size_t)rw == row && (size_t)cl == col) {
+            float top = e->vy + (float)vrow_of_line(e, b->first) * (float)lh - ts(e);
+            *wx = e->vx + (float)pad_e(e, r) + cx; *wy = top + cy; *cw = w; *ch = h;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void pe_close(ExEditor *e) {
+    if (e->pe.fe) ex_editor_free(e->pe.fe);
+    if (e->pe.fd) ex_doc_free(e->pe.fd);
+    memset(&e->pe, 0, sizeof e->pe);
+}
+
+/* Replaces the bytes [s, s + on) of the note, which are `old`, with `nw`, changing only what differs (one undo step; the carets keep their places). */
+static void pe_apply(ExEditor *e, size_t s, const char *old, size_t on, const char *nw, size_t nn) {
+    size_t p = 0, q = 0, i, ns = ex_doc_sel_count(e->doc);
+    ExChange c;
+    ExSel *sel;
+    while (p < on && p < nn && old[p] == nw[p]) p++;
+    while (p > 0 && p < on && ((unsigned char)old[p] & 0xC0) == 0x80) p--;
+    while (q < on - p && q < nn - p && old[on - 1 - q] == nw[nn - 1 - q]) q++;
+    while (q > 0 && ((unsigned char)old[on - q] & 0xC0) == 0x80) q--;
+    c.offset = s + p; c.remove_len = on - p - q; c.text = nw + p; c.text_len = nn - p - q;
+    if (c.remove_len == 0 && c.text_len == 0) return;
+    sel = malloc((ns ? ns : 1) * sizeof *sel);
+    if (!sel) return;
+    for (i = 0; i < ns; i++) {
+        ExSel a = ex_doc_sel(e->doc, i);
+        size_t *f[2] = {&a.anchor, &a.head};
+        int k;
+        for (k = 0; k < 2; k++) {
+            size_t o = *f[k];
+            if (o > c.offset + c.remove_len) o = o - c.remove_len + c.text_len;
+            else if (o > c.offset) o = c.offset + c.text_len;
+            *f[k] = o;
+        }
+        sel[i] = a;
+    }
+    ex_doc_apply(e->doc, &c, 1, 0, sel, ns);
+    free(sel);
+}
+
+/* Does a typed value fit the property's type? (The engine writes what it is given; the box must not turn a number into something that reads as text.) */
+static int pe_fits(int type, const char *v) {
+    if (!v[0]) return 1;                                                    /* an empty value clears it */
+    if (type == EX_PROP_NUMBER || type == EX_PROP_DATE || type == EX_PROP_DATETIME) return ex_prop_type_of_text(v, 0) == type;
+    if (type == EX_PROP_CHECKBOX) return !strcmp(v, "true") || !strcmp(v, "false");
+    return 1;
+}
+
+/* One edit of the block's text: what 0 sets name to value (of type), 1 removes name. A value that does not fit the type is written as text if allow_text, else refused.
+ * Returns 1 if the text was changed or was already right, 0 if the edit was refused. */
+static int pe_write(ExEditor *e, size_t bi, int what, const char *name, int type, const char *value, int allow_text) {
+    const Blk *b = &e->blk[bi];
+    size_t n = 0, on = 0, s = ex_buffer_line_start(buf(e), b->first);
+    char *t, *out = NULL, *flat = NULL;
+    if (what == 0 && !pe_fits(type, value)) {
+        size_t k;
+        if (!allow_text) return 0;
+        flat = pe_dup(value);
+        if (!flat) return 0;
+        for (k = 0; flat[k]; k++) if (flat[k] == '\n') flat[k] = ' ';
+        type = EX_PROP_TEXT; value = flat;
+    }
+    t = blk_slice(e, b, &n);
+    if (!t) { free(flat); return 0; }
+    out = what == 1 ? ex_prop_text_remove(t, n, name, &on) : ex_prop_text_set(t, n, name, type, value, &on);
+    free(flat);
+    if (!out) { free(t); return 0; }
+    pe_apply(e, s, t, n, out, on);
+    free(out); free(t);
+    return 1;
+}
+
+/* The text a property's box starts with: a list's items with commas between them. */
+static char *pe_text_of(const PInfo *p) {
+    size_t n = strlen(p->value), i, w = 0;
+    char *o = malloc(n * 2 + 1);
+    if (!o) return NULL;
+    for (i = 0; i < n; i++) {
+        if (p->value[i] == '\n' && (p->type == EX_PROP_LIST || p->type == EX_PROP_LINKS)) { o[w++] = ','; o[w++] = ' '; }
+        else o[w++] = p->value[i];
+    }
+    o[w] = 0;
+    return o;
+}
+
+static void pe_layout(ExEditor *e, ExRenderer *r, size_t bi, float *x, float *y, float *w, float *h);
+static int pe_commit(ExEditor *e, size_t bi, int *added);
+
+/* Opens the box of the value of row `row` (0 .. n-1; n is the Add row, whose box takes a name). A checkbox is toggled instead. Returns 1 if something was done. */
+static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select_all) {
+    (void)r;
+    int n = pinfo_get(e, bi);
+    char *text = NULL;
+    size_t tn;
+    if (n < 0 || row > (size_t)n) return 0;
+    if (row < (size_t)n && e->pi[row].type == EX_PROP_CHECKBOX) {
+        int on = !strcmp(e->pi[row].value, "true");
+        char name[200];
+        snprintf(name, sizeof name, "%s", e->pi[row].name);
+        pe_close(e);
+        pe_write(e, bi, 0, name, EX_PROP_CHECKBOX, on ? "false" : "true", 0);
+        return 1;
+    }
+    text = row < (size_t)n ? pe_text_of(&e->pi[row]) : pe_dup("");
+    if (!text) return 0;
+    pe_close(e);
+    tn = strlen(text);
+    e->pe.fd = ex_doc_create(text, tn);
+    e->pe.fe = e->pe.fd ? ex_editor_create(e->pe.fd) : NULL;
+    free(text);
+    if (!e->pe.fe) { pe_close(e); return 0; }
+    ex_editor_set_mode(e->pe.fe, EX_EDITOR_PLAIN);
+    e->pe.fe->tight = 1;
+    ex_editor_set_wrap(e->pe.fe, 1);
+    ex_editor_set_font(e->pe.fe, e->font, e->size, e->line_pct);
+    ex_editor_set_clipboard(e->pe.fe, &e->clip);
+    e->pe.on = 1; e->pe.row = row; e->pe.adding = row == (size_t)n; e->pe.ver = ex_doc_version(e->doc);
+    if (row < (size_t)n) snprintf(e->pe.name, sizeof e->pe.name, "%s", e->pi[row].name);
+    if (select_all && tn) { ExSel s; s.anchor = 0; s.head = tn; ex_doc_set_selections(e->pe.fd, &s, 1); }
+    else ex_doc_set_caret(e->pe.fd, tn);
+    return 1;
+}
+
+/* The box's text, tidied for a value: line breaks and runs of blanks are one blank (a comma for a list), the ends are trimmed. */
+static char *pe_value(ExEditor *e, int list) {
+    size_t n = 0, i, w = 0;
+    char *t = ex_buffer_text(ex_doc_buffer(e->pe.fd), &n), *o;
+    int blank = 0;
+    if (!t) return NULL;
+    o = malloc(n + 1);
+    if (!o) { free(t); return NULL; }
+    for (i = 0; i < n; i++) {
+        char c = t[i];
+        if (c == '\r') continue;
+        if (list && (c == ',' || c == '\n')) { while (w && o[w - 1] == ' ') w--; if (w && o[w - 1] != '\n') o[w++] = '\n'; blank = 1; continue; }
+        if (c == '\n' || c == '\t' || c == ' ') { if (!blank && w) { o[w++] = ' '; blank = 1; } continue; }
+        o[w++] = c; blank = 0;
+    }
+    while (w && (o[w - 1] == ' ' || o[w - 1] == '\n')) w--;
+    o[w] = 0;
+    free(t);
+    return o;
+}
+
+/* Commits the box. Returns 1 if the box is finished (written, or nothing to write), 0 if the text is refused (the box stays, with its border in the error colour).
+ * *added is set when a name was added: its value box is to open. */
+static int pe_commit(ExEditor *e, size_t bi, int *added) {
+    int n = pinfo_get(e, bi), ok = 0;
+    size_t row = e->pe.row;
+    char *v;
+    if (added) *added = 0;
+    if (n < 0) return 1;
+    if (!e->pe.adding) {                                                    /* by name: the rows may have moved if the note was changed since the box opened */
+        for (row = 0; row < (size_t)n; row++) if (!strcmp(e->pi[row].name, e->pe.name)) break;
+        if (row == (size_t)n) return 1;                                     /* the property is gone */
+    }
+    if (e->pe.adding) {
+        size_t k;
+        char *name = pe_value(e, 0);
+        if (!name) return 0;
+        for (k = 0; k < (size_t)n; k++) if (!strcmp(e->pi[k].name, name)) ok = -1;
+        if (!*name || ok < 0 || strchr(name, ':') || strchr(name, '#') || strchr(name, '"') || strchr(name, '\'') || name[0] == '-' || name[0] == '[' || name[0] == '{') { free(name); e->pe.bad = 1; return 0; }
+        snprintf(e->pe.name, sizeof e->pe.name, "%s", name);
+        ok = pe_write(e, bi, 0, name, EX_PROP_TEXT, "", 0);
+        free(name);
+        if (!ok) { e->pe.bad = 1; return 0; }
+        if (added) *added = 1;
+        return 1;
+    }
+    v = pe_value(e, e->pi[row].type == EX_PROP_LIST || e->pi[row].type == EX_PROP_LINKS);
+    if (!v) return 0;
+    if (!strcmp(v, e->pi[row].value)) { free(v); return 1; }
+    {
+        char name[200];
+        int type = e->pi[row].type, allow = !e->pi[row].fixed;
+        snprintf(name, sizeof name, "%s", e->pi[row].name);
+        ok = pe_write(e, bi, 0, name, type, v, allow);
+    }
+    free(v);
+    if (!ok) { e->pe.bad = 1; return 0; }
+    return 1;
+}
+
+/* After a commit: the box of the next (dir 1) or previous (dir -1) property, or none. Checkboxes are passed over. */
+static void pe_step(ExEditor *e, ExRenderer *r, int dir) {
+    long row = (long)e->pe.row + dir;
+    int bi, n;
+    ex_doc_seal(e->doc);
+    pe_close(e);
+    fold_sync(e);
+    bi = pe_block(e);
+    n = bi >= 0 ? pinfo_get(e, (size_t)bi) : -1;
+    if (n < 0) return;
+    while (row >= 0 && row < n && e->pi[row].type == EX_PROP_CHECKBOX) row += dir;
+    if (row < 0 || row > n) return;
+    pe_open(e, r, (size_t)bi, (size_t)row, 1);
+}
+
+/* Is the box still where it was opened? A change of the note by anything else (an outside edit, an undo, a pane that closed) closes it. */
+static int pe_alive(ExEditor *e) {
+    int bi;
+    if (!e->pe.on) return 0;
+    if (ex_doc_version(e->doc) != e->pe.ver) {                              /* the note changed under the box: what was typed is still written (by the property's name), then the box goes */
+        fold_sync(e);
+        bi = pe_block(e);
+        if (bi >= 0 && !e->pe.adding) { int added; pe_commit(e, (size_t)bi, &added); }
+        pe_close(e);
+        return 0;
+    }
+    fold_sync(e);
+    bi = pe_block(e);
+    if (bi < 0 || pinfo_get(e, (size_t)bi) < 0) { pe_close(e); return 0; }
+    return 1;
+}
+
+/* Where the box goes: over its cell (the value; the name for a new property), at least 12 em wide and kept inside the view, as many rows high as its text wraps to. */
+static void pe_layout(ExEditor *e, ExRenderer *r, size_t bi, float *x, float *y, float *w, float *h) {
+    float wx = 0, wy = 0, cw = 0, ch = 0, em = e->size * ex_renderer_scale(r), vpad = (float)ex_px(r, 3);
+    int lh = line_height_px(e, r);
+    size_t rows;
+    if (!pe_cell(e, r, bi, e->pe.row, e->pe.adding ? 0 : 1, &wx, &wy, &cw, &ch)) { *x = *y = *w = *h = 0; return; }
+    if (cw < 12.0f * em) cw = 12.0f * em;
+    if (wx + cw > e->vx + e->vw) wx = e->vx + e->vw - cw;
+    if (wx < e->vx) { wx = e->vx; if (cw > e->vw) cw = e->vw; }
+    ex_editor_set_viewport(e->pe.fe, wx, wy + vpad, cw, 100000.0f);
+    geometry(e->pe.fe, r);
+    rows = vrow_total(e->pe.fe);
+    if (rows < 1) rows = 1;
+    *x = wx; *y = wy; *w = cw; *h = (float)rows * (float)lh + 2.0f * vpad;
+    if (*h < ch) *h = ch;                                                   /* it covers the whole cell, and the text stands in the middle of it */
+    ex_editor_set_viewport(e->pe.fe, wx, wy + (*h - (float)rows * (float)lh) / 2.0f, cw, (float)rows * (float)lh);
+}
+
+/* The × at the right end of a value cell and the checkbox of a checkbox property; and the box. */
+static void props_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, int blink_on) {
+    int n = e->readonly ? -1 : pinfo_get(e, bi);
+    size_t k;
+    float em = e->size * ex_renderer_scale(r);
+    ExFontMetrics m;
+    if (n < 0) return;
+    for (k = 0; k < (size_t)n; k++) {
+        float wx, wy, cw, ch, ty;
+        if (!pe_cell(e, r, bi, k, 1, &wx, &wy, &cw, &ch) || wy + ch < e->vy || wy > e->vy + e->vh) continue;
+        ty = wy + ch / 2.0f;
+        if (ex_text_metrics(r, e->font, e->size, &m) == 0) ty = wy + (ch - (float)m.line_height) / 2.0f;
+        ex_set_clip(r, (int)wx, (int)(wy > e->vy ? wy : e->vy), (int)cw + 1, (int)ch);
+        if (e->pi[k].type == EX_PROP_CHECKBOX) {
+            float bs = 0.95f * em, bx = wx + 0.3f * em, by = wy + (ch - bs) / 2.0f, bw = (float)ex_px(r, 1.5f);
+            int on = !strcmp(e->pi[k].value, "true");
+            ex_fill_rect(r, wx, wy, cw, ch, ex_theme_color(t, EX_COLOR_BACKGROUND));
+            if (on) ex_fill_round_rect(r, bx, by, bs, bs, 0.2f * bs, ex_theme_color(t, EX_COLOR_ACCENT));
+            else ex_stroke_round_rect(r, bx, by, bs, bs, 0.2f * bs, bw, ex_theme_color(t, EX_COLOR_TEXT_MUTED));
+            ex_text_draw(r, e->font, e->size, bx + bs + 0.5f * em, ty, on ? "true" : "false", on ? 4 : 5, ex_theme_color(t, EX_COLOR_TEXT));
+        }
+        ex_set_clip(r, (int)e->vx, (int)(wy > e->vy ? wy : e->vy), (int)e->vw, (int)ch);
+        ex_text_draw(r, e->font, e->size, wx + cw + 0.45f * em, ty, "\xC3\x97", 2, ex_theme_color(t, EX_COLOR_TEXT_FAINT));      /* the x stands to the right of the table, where no text is */
+    }
+    ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
+    if (e->pe.on && pe_alive(e)) {
+        float x, y, w, h, bw = (float)ex_px(r, 1.5f);
+        ExColor edge = ex_theme_color(t, e->pe.bad ? EX_COLOR_ERROR : EX_COLOR_ACCENT);
+        pe_layout(e, r, bi, &x, &y, &w, &h);
+        if (w <= 0) return;
+        ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
+        ex_fill_rect(r, x, y, w, h, ex_theme_color(t, EX_COLOR_SURFACE));
+        ex_editor_draw(e->pe.fe, r, t, 1, blink_on);
+        ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
+        ex_fill_rect(r, x, y, w, bw, edge); ex_fill_rect(r, x, y + h - bw, w, bw, edge);
+        ex_fill_rect(r, x, y, bw, h, edge); ex_fill_rect(r, x + w - bw, y, bw, h, edge);
+    }
+}
+
+/* Mouse: with the box open a press inside it (and the drag that follows) is the box's; a press outside commits it (or closes it if the text is refused) and is then an
+ * ordinary press. Without it a press in a value cell or the Add row starts an edit. Returns 1 if the press was taken. */
+static int pe_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y, int mods, int clicks) {
+    int bi;
+    size_t k, nc;
+    BView *bv;
+    if (e->readonly || e->mode != EX_EDITOR_LIVE || !e->blocks_on) return 0;
+    if (e->pe.on) {
+        float bx, by, bw, bh;
+        if (!pe_alive(e)) return 0;
+        bi = pe_block(e);
+        pe_layout(e, r, (size_t)bi, &bx, &by, &bw, &bh);
+        if (e->pe.drag && kind != EX_MOUSE_DOWN) { ex_editor_mouse(e->pe.fe, r, kind, x, y, mods, clicks); if (kind == EX_MOUSE_UP) e->pe.drag = 0; return 1; }
+        if (kind != EX_MOUSE_DOWN) return 0;
+        if (bw > 0 && x >= bx && x < bx + bw && y >= by && y < by + bh) { e->pe.drag = 1; ex_editor_mouse(e->pe.fe, r, kind, x, y, mods, clicks); return 1; }
+        {
+            unsigned long ver0 = ex_doc_version(e->doc);
+            int added = 0;
+            size_t row = e->pe.row;
+            if (!pe_commit(e, (size_t)bi, &added)) pe_close(e);
+            else if (added) { ex_doc_seal(e->doc); pe_close(e); fold_sync(e); bi = pe_block(e); if (bi >= 0) pe_open(e, r, (size_t)bi, row, 0); return 1; }
+            else { ex_doc_seal(e->doc); pe_close(e); }
+            if (ex_doc_version(e->doc) != ver0) return 0;                     /* the picture is about to change: this click is an ordinary one */
+        }
+        if (kind != EX_MOUSE_DOWN) return 0;
+    }
+    if (kind != EX_MOUSE_DOWN || (mods & (EX_MOD_PRIMARY | EX_MOD_ALT | EX_MOD_SHIFT))) return 0;
+    if (!e->nblk || y < e->vy || y >= e->vy + e->vh || x < e->vx || x >= e->vx + e->vw) return 0;
+    fold_sync(e);
+    bi = pe_block(e);
+    if (bi < 0 || pinfo_get(e, (size_t)bi) < 0) return 0;
+    bv = bview_find(e, (size_t)bi);
+    if (!bv || !bv->v) return 0;
+    for (k = 0; k < e->pi_n; k++) {                                                            /* the x right of a value: removes the property */
+        float wx, wy, cw, ch;
+        if (pe_cell(e, r, (size_t)bi, k, 1, &wx, &wy, &cw, &ch) && x >= wx + cw && x < wx + cw + 1.8f * e->size * ex_renderer_scale(r) && y >= wy && y < wy + ch) {
+            char name[200];
+            snprintf(name, sizeof name, "%s", e->pi[k].name);
+            pe_write(e, (size_t)bi, 1, name, 0, NULL, 0);
+            return 1;
+        }
+    }
+    nc = ex_readingview_cell_count(bv->v);
+    for (k = 0; k < nc; k++) {
+        int rw, cl;
+        float cx, cy, cw, ch, wx, wy;
+        if (!ex_readingview_cell(bv->v, k, &rw, &cl, &cx, &cy, &cw, &ch)) continue;
+        if (!pe_cell(e, r, (size_t)bi, (size_t)rw, (size_t)cl, &wx, &wy, &cw, &ch)) continue;
+        if (x < wx || x >= wx + cw || y < wy || y >= wy + ch) continue;
+        if ((size_t)rw == e->pi_n) { return pe_open(e, r, (size_t)bi, (size_t)rw, 0); }       /* the Add row */
+        if (cl == 0) return 0;                                                                 /* a key: the caret goes to the source as it did */
+        return pe_open(e, r, (size_t)bi, (size_t)rw, 0);
+    }
+    return 0;
+}
+
+/* Keys while the box is open: Enter commits, Escape throws it away, Tab and Shift+Tab commit and go to the next or previous property; the rest is the box's own. */
+static int pe_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
+    int bi, added = 0;
+    if (!pe_alive(e)) return 0;
+    bi = pe_block(e);
+    if (key == EX_KEY_ESCAPE) { pe_close(e); return 1; }
+    if (key == EX_KEY_ENTER || key == EX_KEY_TAB) {
+        size_t row = e->pe.row;
+        int tab = key == EX_KEY_TAB, back = tab && (mods & EX_MOD_SHIFT);
+        if (!pe_commit(e, (size_t)bi, &added)) return 1;
+        if (added) { ex_doc_seal(e->doc); pe_close(e); fold_sync(e); bi = pe_block(e); if (bi >= 0) pe_open(e, r, (size_t)bi, row, 0); return 1; }
+        if (tab) { (void)row; pe_step(e, r, back ? -1 : 1); }
+        else { ex_doc_seal(e->doc); pe_close(e); }
+        return 1;
+    }
+    e->pe.bad = 0;
+    ex_editor_key(e->pe.fe, r, key, mods);
+    return 1;
+}
+
+int ex_editor_prop_box_open(const ExEditor *e) { return e->pe.on; }
+/* Writes what is in the open box and closes it (the note or the window is going away: typed text is never thrown away without Escape). */
+void ex_editor_prop_box_commit(ExEditor *e) {
+    int bi, added;
+    if (!e->pe.on) return;
+    if (pe_alive(e) && (bi = pe_block(e)) >= 0) pe_commit(e, (size_t)bi, &added);
+    pe_close(e);
+}
+size_t ex_editor_prop_box_text(const ExEditor *e, char *out, size_t cap) {
+    size_t n = 0;
+    char *t;
+    if (!e->pe.on || !cap) { if (cap) out[0] = 0; return 0; }
+    t = ex_buffer_text(ex_doc_buffer(e->pe.fd), &n);
+    if (!t) { out[0] = 0; return 0; }
+    if (n >= cap) n = cap - 1;
+    memcpy(out, t, n); out[n] = 0; free(t);
+    return n;
+}
+/* The cell of the drawn properties (row; col 0 the key, 1 the value; row n is the Add row) in window pixels as the last draw placed it. */
+int ex_editor_prop_cell(ExEditor *e, ExRenderer *r, size_t row, int col, float *x, float *y, float *w, float *h) {
+    float a, b, c, d;
+    int bi;
+    fold_sync(e);
+    bi = pe_block(e);
+    if (bi < 0 || !pe_cell(e, r, (size_t)bi, row, (size_t)col, &a, &b, &c, &d)) return 0;
+    if (x) *x = a;
+    if (y) *y = b;
+    if (w) *w = c;
+    if (h) *h = d;
+    return 1;
+}
+void ex_editor_set_prop_type_hook(ExEditor *e, int (*fn)(void *user, const char *name), void *user) {
+    if (e->ptype_fn == fn && e->ptype_user == user) return;                  /* the application sets it with the rest, often: only a change starts the rows over */
+    e->ptype_fn = fn; e->ptype_user = user;
+    pinfo_free(e);
+}
+
 /* Measures what the screen needs, and keeps the place the view is at when the measures change the rows above it. */
 static void wrap_sync(ExEditor *e, ExRenderer *r) {
     size_t n, i, pass;
@@ -2219,6 +2715,7 @@ static void slash_accept(ExEditor *e, ExRenderer *r) {
 
 static void text_input_raw(ExEditor *e, const char *text, size_t len);
 void ex_editor_text_input(ExEditor *e, const char *text, size_t len) {
+    if (e->pe.on && pe_alive(e)) { ex_editor_text_input(e->pe.fe, text, len); return; }
     char *cell = NULL;
     size_t clen = 0;
     if (len && !e->readonly && e->blocks_on && e->mode == EX_EDITOR_LIVE) {     /* typed into a cell of a drawn table: no line break, no bare pipe (W5) */
@@ -2262,6 +2759,7 @@ static void text_input_raw(ExEditor *e, const char *text, size_t len) {
 }
 
 void ex_editor_set_composition(ExEditor *e, const char *utf8) {
+    if (e->pe.on && pe_alive(e)) { ex_editor_set_composition(e->pe.fe, utf8); return; }
     size_t n = strlen(utf8);
     if (n >= sizeof e->composition) n = sizeof e->composition - 1;
     memcpy(e->composition, utf8, n);
@@ -2468,6 +2966,7 @@ void ex_editor_table(ExEditor *e, ExTableCmd c) {
 int ex_editor_table_can(ExEditor *e, ExTableCmd c) { return !e->readonly && ex_doc_table_can(e->doc, c); }
 
 void ex_editor_perform(ExEditor *e, ExRenderer *r, ExEditAction act, int extend) {
+    if (e->pe.on && pe_alive(e)) { ex_editor_perform(e->pe.fe, r, act, extend); return; }
     if (cell_key(e, r, act, extend)) { ensure_visible(e, r); sync_goal(e, ex_doc_sel_count(e->doc)); return; }      /* the active cell of a drawn table (W5) */
     switch (act) {
     case EX_ACT_LEFT: move_horizontal(e, r, -1, 0, extend); break;
@@ -2531,6 +3030,7 @@ void ex_editor_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
     ExEditAction act;
     int extend;
     if (!e->font) return;
+    if (e->pe.on && pe_key(e, r, key, mods)) return;                                   /* the edit box of a drawn property (W6b) */
     if (e->link_fn && e->link_open) {
         if (key == EX_KEY_UP && e->link_n) { e->link_sel = (e->link_sel + e->link_n - 1) % e->link_n; return; }
         if (key == EX_KEY_DOWN && e->link_n) { e->link_sel = (e->link_sel + 1) % e->link_n; return; }
@@ -2665,6 +3165,7 @@ void ex_editor_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y,
         }
         if (kind == EX_MOUSE_DOWN) e->slash_open = 0;                       /* a click elsewhere closes it and is then an ordinary click */
     }
+    if ((e->pe.on || e->nblk) && pe_mouse(e, r, kind, x, y, mods, clicks)) return;                   /* a press in the drawn properties, or the box of one (W6b) */
     if (e->nblk && e->blink && !(kind == EX_MOUSE_DOWN && in_active_cell(e, r, x, y))) {   /* a link or a card inside a drawn block takes the click, as in reading mode (not in the cell being edited) */
         if (kind == EX_MOUSE_DOWN && !(mods & EX_MOD_PRIMARY)) {
             ExReadingView *bv = block_view_at(e, r, x, y);
@@ -2823,6 +3324,7 @@ void ex_editor_scroll_smooth(ExEditor *e, float dy) {
 /* ---- drawing ---- */
 
 void ex_editor_caret_rect(ExEditor *e, ExRenderer *r, float *x, float *y, float *w, float *h) {
+    if (e->pe.on && pe_alive(e)) { ex_editor_caret_rect(e->pe.fe, r, x, y, w, h); return; }
     ExSel p;
     size_t line, seg = 0;
     int lh = line_height_px(e, r);

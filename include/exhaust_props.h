@@ -18,6 +18,7 @@ extern "C" {
 
 const char *ex_prop_type_name(int type);               /* "text", "list", ... */
 int ex_prop_type_from_name(const char *name);          /* -1 if unknown */
+int ex_prop_type_of_text(const char *s, int quoted);    /* the type a value is read as: checkbox, number, date, datetime, links or text (quoted: only links or text) */
 
 /* ---- tags ---- */
 typedef struct ExTagInfo { char *tag; long notes; } ExTagInfo;       /* tag without '#', as first written; notes = notes that use exactly this tag */

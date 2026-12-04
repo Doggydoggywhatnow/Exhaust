@@ -1,0 +1,308 @@
+/* prop_edit: the properties of a note, drawn in live preview, are edited where they are drawn (W6b; docs/formats.md, "Editing the properties where they are
+ * drawn (W6)"): a click on a value opens an edit box (a checkbox toggles), Enter commits, Escape throws the box away, Tab goes on to the next property, a click
+ * elsewhere commits, the x removes a property, the last row adds one. Every change is one undo step and changes only the bytes of that property. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+#include "exhaust_editor.h"
+#include "exhaust_extract.h"
+#include "exhaust_props.h"
+#include "exhaust_render.h"
+#include "exhaust_text.h"
+#include "exhaust_theme.h"
+
+static int failures;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
+
+static const char *NOTE = "---\ntitle: Plan\ndone: false\ncount: 3\ndue: 2026-12-04\ntags: [a, b]\naliases:\n  - x\n---\nBody line.\n\nend";
+static ExRenderer *R;
+static ExTheme TH;
+
+static void frames(ExEditor *e, int n) { while (n-- > 0) { ex_renderer_clear(R, ex_theme_color(&TH, EX_COLOR_BACKGROUND)); ex_editor_draw(e, R, &TH, 1, 1); } }
+static ExEditor *new_editor(const char *text) {
+    ExDoc *d = ex_doc_create(text, strlen(text));
+    ExEditor *e = ex_editor_create(d);
+    ex_editor_set_font(e, ex_font_builtin(ex_renderer_fonts(R), EX_FONT_UI_REGULAR), 16.0f, 150);
+    ex_editor_set_viewport(e, 0, 0, 700, 4000);
+    ex_editor_set_mode(e, EX_EDITOR_LIVE);
+    ex_editor_set_wrap(e, 1);
+    ex_editor_set_blocks(e, 1, 0);
+    ex_doc_set_caret(d, strlen(text));                                       /* in the last line: the properties are drawn */
+    frames(e, 4);
+    return e;
+}
+static void free_editor(ExEditor *e) { ExDoc *d = ex_editor_doc(e); ex_editor_free(e); ex_doc_free(d); }
+static char *text_of(ExEditor *e) { return ex_buffer_text(ex_doc_buffer(ex_editor_doc(e)), NULL); }
+static int is_text(ExEditor *e, const char *want) { char *t = text_of(e); int ok = t && strcmp(t, want) == 0; if (!ok) fprintf(stderr, "text is:\n%s\n", t ? t : "(null)"); free(t); return ok; }
+static int box_is(ExEditor *e, const char *want) { char b[400]; ex_editor_prop_box_text(e, b, sizeof b); return ex_editor_prop_box_open(e) && strcmp(b, want) == 0; }
+
+/* click in a cell: at its left, or (right) on the x that stands right of it */
+static int click(ExEditor *e, size_t row, int col, int right) {
+    float x, y, w, h, px;
+    if (!ex_editor_prop_cell(e, R, row, col, &x, &y, &w, &h)) return 0;
+    px = right ? x + w + 8.0f : x + 8.0f;                              /* the x stands right of the table */
+    ex_editor_mouse(e, R, EX_MOUSE_DOWN, px, y + h / 2.0f, 0, 1);
+    ex_editor_mouse(e, R, EX_MOUSE_UP, px, y + h / 2.0f, 0, 1);
+    frames(e, 3);
+    return 1;
+}
+static void key(ExEditor *e, ExKey k, int mods) { ex_editor_key(e, R, k, mods); frames(e, 3); }
+static void type(ExEditor *e, const char *s) { ex_editor_text_input(e, s, strlen(s)); frames(e, 1); }
+static void select_all_in_box(ExEditor *e) { key(e, EX_KEY_A, EX_MOD_PRIMARY); }
+
+/* the edits since a version: how many bytes the last change touched */
+static int last_edit_bytes(ExEditor *e, unsigned long since, size_t *removed, size_t *inserted, int *count) {
+    ExDocEdit ed[16];
+    int n = ex_doc_edits_since(ex_editor_doc(e), since, ed, 16);
+    if (n < 1) return 0;
+    *count = n;
+    *removed = ed[n - 1].removed; *inserted = ed[n - 1].inserted;
+    return 1;
+}
+
+static int vault_type(void *user, const char *name) { (void)user; return !strcmp(name, "count") ? EX_PROP_NUMBER : -1; }
+
+int main(void) {
+    ExEditor *e;
+    ExDoc *d;
+    unsigned long v0;
+    size_t rem = 0, ins = 0;
+    int cnt = 0;
+    float x, y, w, h;
+    char *t;
+
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+    R = ex_renderer_create("prop_edit", 800, 4000);
+    if (!R) return 1;
+    ex_theme_init_builtin(&TH, EX_THEME_DARK);
+
+    /* the table has one row for each property and the Add row; a click on a value opens its box, with the text of the value */
+    e = new_editor(NOTE);
+    d = ex_editor_doc(e);
+    CHECK(ex_editor_blocks_drawn(e) == 1);
+    CHECK(ex_editor_prop_cell(e, R, 5, 1, &x, &y, &w, &h));                  /* aliases */
+    CHECK(ex_editor_prop_cell(e, R, 6, 0, &x, &y, &w, &h));                  /* the Add row */
+    CHECK(!ex_editor_prop_cell(e, R, 7, 0, &x, &y, &w, &h));
+    CHECK(click(e, 0, 1, 0));
+    CHECK(box_is(e, "Plan"));
+    CHECK(is_text(e, NOTE));                                                 /* nothing is in the note until it is committed */
+    type(e, " B");
+    CHECK(box_is(e, "Plan B"));
+    CHECK(is_text(e, NOTE));
+    v0 = ex_doc_version(d);
+    key(e, EX_KEY_ENTER, 0);
+    CHECK(!ex_editor_prop_box_open(e));
+    CHECK(is_text(e, "---\ntitle: Plan B\ndone: false\ncount: 3\ndue: 2026-12-04\ntags: [a, b]\naliases:\n  - x\n---\nBody line.\n\nend"));
+    CHECK(last_edit_bytes(e, v0, &rem, &ins, &cnt) && cnt == 1 && rem == 0 && ins == 2);        /* one change, the two bytes that were typed */
+    CHECK(ex_doc_sel(d, 0).head == strlen(NOTE) + 2);                        /* the caret in "end" kept its place in the text */
+    CHECK(ex_doc_undo(d));
+    CHECK(is_text(e, NOTE));                                                 /* one undo step */
+    frames(e, 3);
+
+    /* Escape throws the box away */
+    CHECK(click(e, 0, 1, 0));
+    type(e, "zzz");
+    key(e, EX_KEY_ESCAPE, 0);
+    CHECK(!ex_editor_prop_box_open(e));
+    CHECK(is_text(e, NOTE));
+
+    /* a checkbox toggles at once, and back; each is one undo step */
+    CHECK(click(e, 1, 1, 0));
+    CHECK(!ex_editor_prop_box_open(e));
+    t = text_of(e); CHECK(strstr(t, "done: true\n") != NULL); free(t);
+    CHECK(click(e, 1, 1, 0));
+    CHECK(is_text(e, NOTE));
+    CHECK(click(e, 1, 1, 0));
+    CHECK(ex_doc_undo(d));
+    CHECK(is_text(e, NOTE));
+    frames(e, 3);
+
+    /* a number that is not one: without a vault type it is written as text, with the vault's type the box stays and the note is not changed */
+    ex_editor_set_prop_type_hook(e, vault_type, NULL);
+    frames(e, 3);
+    CHECK(click(e, 2, 1, 0));
+    CHECK(box_is(e, "3"));
+    select_all_in_box(e);
+    type(e, "abc");
+    key(e, EX_KEY_ENTER, 0);
+    CHECK(ex_editor_prop_box_open(e));                                       /* refused */
+    CHECK(is_text(e, NOTE));
+    select_all_in_box(e);
+    type(e, "7");
+    key(e, EX_KEY_ENTER, 0);
+    CHECK(!ex_editor_prop_box_open(e));
+    t = text_of(e); CHECK(strstr(t, "count: 7\n") != NULL); free(t);
+    CHECK(ex_doc_undo(d));
+    CHECK(is_text(e, NOTE));
+    ex_editor_set_prop_type_hook(e, NULL, NULL);
+    frames(e, 3);
+
+    /* a date, and a list written as items separated by commas */
+    CHECK(click(e, 3, 1, 0));
+    CHECK(box_is(e, "2026-12-04"));
+    select_all_in_box(e);
+    type(e, "2027-01-02");
+    key(e, EX_KEY_ENTER, 0);
+    t = text_of(e); CHECK(strstr(t, "due: 2027-01-02\n") != NULL); free(t);
+    CHECK(ex_doc_undo(d));
+    frames(e, 3);
+    CHECK(click(e, 4, 1, 0));
+    CHECK(box_is(e, "a, b"));
+    type(e, ", c");
+    key(e, EX_KEY_ENTER, 0);
+    {
+        size_t n = 0, k;
+        char *all = text_of(e);
+        ExExtract *x2 = ex_extract(all, strlen(all));
+        int found = 0;
+        for (k = 0; x2 && k < x2->nprops; k++) if (!strcmp(x2->props[k].name, "tags")) { found = 1; CHECK(strcmp(x2->props[k].value, "a\nb\nc") == 0); }
+        CHECK(found);
+        CHECK(x2 && x2->nprops == 6);
+        if (x2) ex_extract_free(x2);
+        free(all);
+        (void)n;
+    }
+    CHECK(ex_doc_undo(d));
+    CHECK(is_text(e, NOTE));
+    frames(e, 3);
+
+    /* Tab goes on to the next property (a checkbox is passed over), Shift+Tab back; nothing is changed by moving */
+    CHECK(click(e, 0, 1, 0));
+    key(e, EX_KEY_TAB, 0);
+    CHECK(box_is(e, "3"));
+    key(e, EX_KEY_TAB, EX_MOD_SHIFT);
+    CHECK(box_is(e, "Plan"));
+    key(e, EX_KEY_ESCAPE, 0);
+    CHECK(is_text(e, NOTE));
+
+    /* a click elsewhere commits the box (a click on the body is then an ordinary click) */
+    CHECK(click(e, 0, 1, 0));
+    type(e, "!");
+    {
+        float bx, by, bw, bh;
+        (void)bx; (void)bw; (void)bh;
+        ex_editor_prop_cell(e, R, 6, 0, &bx, &by, &bw, &bh);
+        ex_editor_mouse(e, R, EX_MOUSE_DOWN, 300.0f, by + 400.0f, 0, 1);       /* far below the table: in the body */
+        ex_editor_mouse(e, R, EX_MOUSE_UP, 300.0f, by + 400.0f, 0, 1);
+        frames(e, 3);
+    }
+    CHECK(!ex_editor_prop_box_open(e));
+    t = text_of(e); CHECK(strstr(t, "title: Plan!\n") != NULL); free(t);
+    CHECK(ex_doc_undo(d));
+    CHECK(is_text(e, NOTE));
+    ex_doc_set_caret(d, strlen(NOTE));
+    frames(e, 3);
+
+    /* the x removes a property: one undo step */
+    CHECK(click(e, 3, 1, 1));
+    t = text_of(e); CHECK(strstr(t, "due:") == NULL && strstr(t, "count: 3\n") && strstr(t, "tags: [a, b]\n")); free(t);
+    CHECK(ex_doc_undo(d));
+    CHECK(is_text(e, NOTE));
+    frames(e, 3);
+
+    /* the Add row: a name, Enter, then the value */
+    CHECK(click(e, 6, 0, 0));
+    CHECK(box_is(e, ""));
+    type(e, "mood");
+    key(e, EX_KEY_ENTER, 0);
+    CHECK(ex_editor_prop_box_open(e));                                       /* the value box of the new property */
+    CHECK(box_is(e, ""));
+    type(e, "good");
+    key(e, EX_KEY_ENTER, 0);
+    CHECK(!ex_editor_prop_box_open(e));
+    t = text_of(e); CHECK(strstr(t, "mood: good\n---\nBody line.") != NULL && strstr(t, "aliases:\n  - x\n") != NULL); free(t);
+    CHECK(ex_doc_undo(d));                                                   /* the value and the name were two steps */
+    CHECK(ex_doc_undo(d));
+    CHECK(is_text(e, NOTE));
+    frames(e, 3);
+    /* a name that is already used, and an empty one, are refused */
+    CHECK(click(e, 6, 0, 0));
+    type(e, "title");
+    key(e, EX_KEY_ENTER, 0);
+    CHECK(ex_editor_prop_box_open(e) && is_text(e, NOTE));
+    key(e, EX_KEY_ESCAPE, 0);
+    CHECK(click(e, 6, 0, 0));
+    key(e, EX_KEY_ENTER, 0);
+    CHECK(ex_editor_prop_box_open(e) && is_text(e, NOTE));
+    key(e, EX_KEY_ESCAPE, 0);
+
+    /* a click on a key does not open a box (the caret goes to the source as it did) */
+    CHECK(click(e, 0, 0, 0));
+    CHECK(!ex_editor_prop_box_open(e));
+    CHECK(is_text(e, NOTE));
+    free_editor(e);
+
+    /* a change of the note by anything else closes the box */
+    e = new_editor(NOTE);
+    d = ex_editor_doc(e);
+    CHECK(click(e, 0, 1, 0));
+    type(e, "x");
+    {
+        ExChange c;
+        c.offset = strlen(NOTE); c.remove_len = 0; c.text = "!"; c.text_len = 1;
+        ex_doc_apply(d, &c, 1, 0, NULL, 0);
+    }
+    frames(e, 2);
+    CHECK(!ex_editor_prop_box_open(e));
+    t = text_of(e); CHECK(strstr(t, "title: Planx\n") != NULL && t[strlen(t) - 1] == '!'); free(t);      /* what was typed is not lost, and the other change stays */
+    free_editor(e);
+
+    /* the note changed above the property being edited (another property was added by an outside change): the value still goes to its own property */
+    e = new_editor(NOTE);
+    d = ex_editor_doc(e);
+    CHECK(click(e, 0, 1, 0));
+    type(e, "X");
+    {
+        ExChange c;
+        ExSel sa;
+        sa.anchor = sa.head = strlen(NOTE) + 5;                              /* the caret stays in the body */
+        c.offset = 4; c.remove_len = 0; c.text = "a: 1\n"; c.text_len = 5;
+        ex_doc_apply(d, &c, 1, 0, &sa, 1);
+    }
+    frames(e, 2);
+    t = text_of(e); CHECK(strstr(t, "a: 1\ntitle: PlanX\n") != NULL); free(t);
+    free_editor(e);
+
+    /* the note closes while a box is open: the text typed in it is written first (ex_editor_prop_box_commit) */
+    e = new_editor(NOTE);
+    CHECK(click(e, 0, 1, 0));
+    type(e, "?");
+    ex_editor_prop_box_commit(e);
+    CHECK(!ex_editor_prop_box_open(e));
+    t = text_of(e); CHECK(strstr(t, "title: Plan?\n") != NULL); free(t);
+    free_editor(e);
+
+    /* a note that cannot be edited in place: front matter that is not YAML, a note that is read only (no Add row) */
+    e = new_editor("---\na: [1, 2\nb: 3\n---\nbody");
+    CHECK(ex_editor_blocks_drawn(e) == 1);
+    click(e, 0, 1, 0);
+    CHECK(!ex_editor_prop_box_open(e));
+    free_editor(e);
+    e = new_editor(NOTE);
+    ex_editor_set_readonly(e, 1);
+    frames(e, 4);
+    {
+        float ro, rw;
+        CHECK(!ex_editor_prop_cell(e, R, 6, 0, &x, &y, &w, &h));
+        CHECK(!click(e, 0, 1, 0) || !ex_editor_prop_box_open(e));
+        ro = ex_editor_content_height(e, R);
+        ex_editor_set_readonly(e, 0);                                        /* the drawn table has the Add row again (it is a row taller) */
+        frames(e, 4);
+        rw = ex_editor_content_height(e, R);
+        CHECK(rw > ro);
+        CHECK(ex_editor_prop_cell(e, R, 6, 0, &x, &y, &w, &h));
+        ex_editor_set_readonly(e, 1);
+        frames(e, 4);
+        CHECK(ex_editor_content_height(e, R) == ro);
+    }
+    free_editor(e);
+
+    ex_renderer_destroy(R);
+    if (failures) { fprintf(stderr, "prop_edit: %d failure(s)\n", failures); return 1; }
+    printf("prop_edit: ok\n");
+    return 0;
+}

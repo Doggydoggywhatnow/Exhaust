@@ -13,10 +13,10 @@ mkdir -p "$work/cfg" "$work/data" "$work/cache" "$work/home"
 # the program keeps its state in XDG folders on Linux and in $HOME/Library on a Mac, so a reset clears both
 reset_state() { rm -rf "$work/data" "$work/cfg" "$work/cache" "$work/home"; mkdir -p "$work/cfg" "$work/data" "$work/cache" "$work/home"; }
 
-run() {   # name script-text open-note
+run() {   # name script-text open-note [text of Home.md]
     vault="$work/$1"
     rm -rf "$vault"; mkdir -p "$vault/Box"
-    printf '# Welcome\n\nHello.\n' > "$vault/Home.md"
+    if [ -n "$4" ]; then printf '%s' "$4" > "$vault/Home.md"; else printf '# Welcome\n\nHello.\n' > "$vault/Home.md"; fi
     printf 'Alpha\n' > "$vault/Alpha.md"
     printf 'Inner\n' > "$vault/Box/Inner.md"
     printf '%s\n' "$2" > "$work/$1.script"
@@ -747,6 +747,45 @@ key enter
 wait 2500
 quit" Home.md
 if grep -q ' the$' "$work/context_menu_key/Home.md" && ! grep -q 'teh' "$work/context_menu_key/Home.md"; then echo "ok: Shift+F10 opened the context menu at the caret and Enter replaced the misspelled word"; else echo "FAILED: the keyboard route of the context menu did not change the note: $(cat "$work/context_menu_key/Home.md")"; fail=1; fi
+
+# the properties edited where they are drawn (W6b): a click on a value opens its box, Enter writes it; the last row adds a property; nothing else in the note changes
+run prop_edit "wait 1000
+move 480 150
+down 480 150
+up 480 150
+wait 300
+text  B
+wait 200
+key enter
+wait 400
+down 400 369
+up 400 369
+wait 300
+text mood
+wait 200
+key enter
+wait 300
+text good
+wait 200
+key enter
+wait 300
+shot $work/prop_edit.ppm
+wait 2500
+quit" Home.md '---
+title: Plan
+done: false
+count: 3
+due: 2026-12-04
+tags: [a, b]
+aliases:
+  - x
+---
+
+# Plan
+
+Body line one.
+'
+if [ "$(cat "$work/prop_edit/Home.md")" = "$(printf -- '---\ntitle: Plan B\ndone: false\ncount: 3\ndue: 2026-12-04\ntags: [a, b]\naliases:\n  - x\nmood: good\n---\n\n# Plan\n\nBody line one.\n')" ]; then echo "ok: a value of the drawn properties was edited in place and a property was added, and no other line of the note changed"; else echo "FAILED: the drawn properties' edit changed the note wrongly: $(cat "$work/prop_edit/Home.md")"; fail=1; fi
 reset_state
 
 # numbered lists keep their numbers (W4): Enter in the middle of a list renumbers the items after the new one

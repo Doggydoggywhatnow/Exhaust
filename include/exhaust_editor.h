@@ -185,6 +185,14 @@ void ex_editor_set_blocks(ExEditor *e, int on, int properties);
 void ex_editor_set_block_media(ExEditor *e, const struct ExReadingMedia *m);
 /* A click on a link or a card (a picture's link, an audio or video or PDF embed) inside a drawn block is handed to fn as the reading view hands it: the kind of link (an ExRSpanKind) and its target. */
 void ex_editor_set_block_link(ExEditor *e, void (*fn)(int kind, const char *target, void *user), void *user);
+/* Editing the drawn properties in place (W6b, docs/formats.md "Editing the properties where they are drawn (W6)"). The hook gives the vault's type of a property name (an
+ * ExPropType, or -1 if the vault has none), asked once for each text of the properties. A box is open while a value (or the name of a new property) is being edited. */
+void ex_editor_set_prop_type_hook(ExEditor *e, int (*fn)(void *user, const char *name), void *user);
+int ex_editor_prop_box_open(const ExEditor *e);
+void ex_editor_prop_box_commit(ExEditor *e);                       /* writes what is in the open box and closes it (a note is closing) */
+size_t ex_editor_prop_box_text(const ExEditor *e, char *out, size_t cap);
+/* A cell of the drawn properties (row; column 0 the key, 1 the value; the row after the last property is the Add row), in window pixels as the last draw placed it. */
+int ex_editor_prop_cell(ExEditor *e, ExRenderer *r, size_t row, int col, float *x, float *y, float *w, float *h);
 size_t ex_editor_block_count(ExEditor *e);       /* blocks the text has (tests) */
 size_t ex_editor_blocks_drawn(ExEditor *e);      /* of them, drawn as a picture now */
 /* The settings line_numbers (numbers left of the text) and indent_guides (a thin line for each level of indentation). Off by default; plain fields never show them. */

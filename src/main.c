@@ -1863,6 +1863,7 @@ static void content_closed(ExPanes *p, ExId tab, ExWidget *content, void *user) 
     size_t i;
     ExNote *n = NULL;
     (void)p;
+    if (content && content->type == EX_WIDGET_EDITOR && content->editor) ex_editor_prop_box_commit(content->editor);      /* a value typed in a property's box is written before the note is closed and saved (W6b) */
     if (a->findbar) ex_findbar_target_closed(a->findbar, content);
     if (a->diff_doc && a->diff_editor == content) { show_banner(a, BANNER_NONE, "", NULL, NULL, NULL); stop_showing_diff(a); }     /* the editor that shows a diff goes away: its own text comes back first */
     for (i = 0; i < a->ntabnotes; i++) if (a->tabnotes[i].tab == tab) { n = a->tabnotes[i].note; a->tabnotes[i] = a->tabnotes[--a->ntabnotes]; break; }
@@ -3417,6 +3418,8 @@ static void sync_title(App *a) {
 }
 
 /* Which tab, note and editor are active; called before every layout. */
+/* The vault's type of a property (.exhaust/types.ini), for the properties edited where they are drawn (W6b): asked once for each text of the properties. */
+static int prop_type_hook(void *user, const char *name) { App *a = user; return a->vault ? ex_prop_type_get(ex_vault_path(a->vault), name) : -1; }
 static void block_link(int kind, const char *target, void *user) { on_reading_link((ExRSpanKind)kind, target, user); }      /* a click on a link or card inside a drawn block of live preview: as in reading mode */
 static void sync_ui(App *a) {
     ExId g, t;
@@ -3486,7 +3489,7 @@ static void sync_ui(App *a) {
                 ex_reading_set_options(w, strict_breaks, readable);
                 if (rt && rt->view && !strcmp(rt->view, "note")) ex_reading_set_properties(w, props_mode);          /* the properties of a note in reading mode (W6): not the slides' or a plugin's pages */
             }
-            if (w && w->type == EX_WIDGET_EDITOR && w->editor) { ex_editor_set_blocks(w->editor, blocks_on, props_mode); ex_editor_set_heading_air(w->editor, 1); ex_editor_set_block_media(w->editor, &block_media); ex_editor_set_block_link(w->editor, block_link, a); ex_editor_set_placeholder(w->editor, "Start writing\xE2\x80\xA6"); w->text_max = readable ? 720.0f : 0.0f; ex_editor_set_display(w->editor, line_nums, guides); ex_editor_set_folding(w->editor, fh, fi); ex_editor_set_indent(w->editor, tabs, width); ex_editor_set_smart(w->editor, &smart); ex_editor_set_slash(w->editor, slash_on ? a->slash : NULL); ex_editor_set_spell(w->editor, spell_on ? a->spell : NULL); if (a->panels) ex_editor_set_link_suggest(w->editor, ex_panels_suggest_links, a->panels); ex_editor_set_link_click(w->editor, on_editor_link_click, a); ex_editor_set_paste_hook(w->editor, paste_picture, a); ex_editor_set_html_paste(w->editor, html_paste ? paste_html_markdown : NULL, a); }
+            if (w && w->type == EX_WIDGET_EDITOR && w->editor) { ex_editor_set_blocks(w->editor, blocks_on, props_mode); ex_editor_set_heading_air(w->editor, 1); ex_editor_set_block_media(w->editor, &block_media); ex_editor_set_block_link(w->editor, block_link, a); ex_editor_set_prop_type_hook(w->editor, prop_type_hook, a); ex_editor_set_placeholder(w->editor, "Start writing\xE2\x80\xA6"); w->text_max = readable ? 720.0f : 0.0f; ex_editor_set_display(w->editor, line_nums, guides); ex_editor_set_folding(w->editor, fh, fi); ex_editor_set_indent(w->editor, tabs, width); ex_editor_set_smart(w->editor, &smart); ex_editor_set_slash(w->editor, slash_on ? a->slash : NULL); ex_editor_set_spell(w->editor, spell_on ? a->spell : NULL); if (a->panels) ex_editor_set_link_suggest(w->editor, ex_panels_suggest_links, a->panels); ex_editor_set_link_click(w->editor, on_editor_link_click, a); ex_editor_set_paste_hook(w->editor, paste_picture, a); ex_editor_set_html_paste(w->editor, html_paste ? paste_html_markdown : NULL, a); }
         }
     }
     a->note = t ? note_for_tab(a, t) : NULL;
