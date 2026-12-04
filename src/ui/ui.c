@@ -227,6 +227,8 @@ float ex_reading_scroll_y(const ExWidget *w) { return w->reading ? ex_readingvie
 static volatile int g_frame_requested;
 void ex_ui_request_frame(void) { g_frame_requested = 1; }
 int ex_ui_take_frame_request(void) { int r = g_frame_requested; g_frame_requested = 0; return r; }
+char *ex_reading_callout_state(const ExWidget *w) { return w && w->reading ? ex_readingview_callout_state(w->reading) : NULL; }
+void ex_reading_set_callout_state(ExWidget *w, const char *state) { if (w && w->reading) ex_readingview_set_callout_state(w->reading, state); }
 void ex_reading_set_properties(ExWidget *w, int mode) { if (w && w->reading) ex_readingview_set_properties(w->reading, mode); }
 void ex_reading_set_options(ExWidget *w, int strict_line_breaks, int readable_line_length) { if (w && w->reading) ex_readingview_set_options(w->reading, strict_line_breaks, readable_line_length); }
 void ex_reading_set_page_scale(ExWidget *w, float f) { if (w && w->reading && f > 0) { w->text_scale = f; ex_readingview_set_page_scale(w->reading, f); } }

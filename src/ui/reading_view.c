@@ -8,6 +8,7 @@
 
 #include "reading_view.h"
 #include "exhaust_diagram.h"
+#include "exhaust_find.h"
 #include "exhaust_diagramdraw.h"
 #include "exhaust_math.h"
 
@@ -52,6 +53,19 @@ struct ExReadingView {
     Link *links; size_t nlinks, caplinks;
     unsigned char *closed;             /* per callout id: 1 = folded shut */
     size_t nclosed;
+    unsigned char *cdef;               /* per callout id: what its marker says (1 = shut), to tell a toggle from the default (W9) */
+    unsigned long long *ckey;          /* per callout id: its key (see CalloutOvr) */
+    struct CalloutOvr { unsigned long long key; int closed; } *covr;   /* what the reader toggled, by key; newest last, at most OVR_MAX (W9) */
+    size_t ncovr;
+    /* find in the page (W9): the text as drawn, the matches in it and the current one; made only while a find is open */
+    ExFind *find;                      /* the compiled pattern; the find bar's, not owned */
+    char *ftext; size_t flen;
+    size_t *fstart; size_t nfstart;    /* for each op: where its text starts in ftext, or NOPOS */
+    size_t *fidx; size_t nfidx;        /* the ops that have text, in order (their starts grow) */
+    size_t (*fm)[2]; size_t nfm, capfm;   /* the matches [start, end) in ftext, at most FIND_MAX */
+    long fcur; size_t fcur_start;      /* the current match, or -1; where it started, to keep it when the page is laid out again */
+    int fdirty, fwant, ferr;           /* the pattern changed; go to the first match at or below the top; the pattern took too long */
+    unsigned long fgen;                /* grows whenever the matches or the current one change */
     char **owned; size_t nowned, capowned;   /* texts made while laying out (placeholders), freed with the layout */
     ExReadingLinkFn on_link; void *link_user;
     int press_link, press_toggle;
@@ -94,26 +108,116 @@ static int add_link(ExReadingView *v, ExRSpanKind kind, const char *target) {
     return (int)v->nlinks++;
 }
 
+#define OVR_MAX 256
+#define FIND_MAX 10000
+#define NOPOS ((size_t)-1)
+
+static unsigned long long fnv_byte(unsigned long long h, unsigned char c) { h ^= c; h *= 1099511628211ull; return h; }
+
+/* The state of every callout: what its marker says, then what the reader toggled (W9). A callout's key tells it from the others whatever their number
+ * (docs/formats.md, View state that stays): FNV-1a over its type, its title as drawn and how many callouts before it have the same two. */
 static void reset_closed(ExReadingView *v) {
     size_t i, max_id = 0, nb = ex_reading_block_count(v->model);
+    unsigned long long *base;
     int f;
     for (i = 0; i < nb; i++) {
         const ExRBlock *b = ex_reading_block(v->model, i);
         for (f = 0; f < b->nframes; f++) if (b->frame_callout[f] >= 0 && (size_t)b->frame_id[f] + 1 > max_id) max_id = (size_t)b->frame_id[f] + 1;
     }
-    free(v->closed);
+    free(v->closed); free(v->cdef); free(v->ckey);
     v->closed = calloc(max_id ? max_id : 1, 1);
+    v->cdef = calloc(max_id ? max_id : 1, 1);
+    v->ckey = calloc(max_id ? max_id : 1, sizeof *v->ckey);
+    base = calloc(max_id ? max_id : 1, sizeof *base);
     v->nclosed = max_id;
+    if (!v->closed || !v->cdef || !v->ckey || !base) { free(base); free(v->closed); free(v->cdef); free(v->ckey); v->closed = v->cdef = NULL; v->ckey = NULL; v->nclosed = 0; return; }
     for (i = 0; i < nb; i++) {
         const ExRBlock *b = ex_reading_block(v->model, i);
-        for (f = 0; f < b->nframes; f++) if (b->frame_callout[f] >= 0 && b->frame_fold[f] == 2 && v->closed) v->closed[b->frame_id[f]] = 1;
+        for (f = 0; f < b->nframes; f++) if (b->frame_callout[f] >= 0 && b->frame_fold[f] == 2) v->cdef[b->frame_id[f]] = 1;
+        if (b->kind == EX_RBK_CALLOUT_TITLE && b->nframes > 0 && b->frame_callout[b->nframes - 1] >= 0) {         /* the callout's own title block names it */
+            int id = b->frame_id[b->nframes - 1];
+            unsigned long long h = 14695981039346656037ull;
+            size_t k;
+            h = fnv_byte(h, (unsigned char)b->frame_callout[b->nframes - 1]);
+            h = fnv_byte(h, 0x1f);
+            for (k = 0; k < b->nspans; k++) { const char *t = b->spans[k].text; if (t) for (; *t; t++) h = fnv_byte(h, (unsigned char)*t); }
+            h = fnv_byte(h, 0x1f);
+            if (id >= 0 && (size_t)id < max_id) base[id] = h;
+        }
     }
+    for (i = 0; i < max_id; i++) {                                           /* the number of earlier callouts with the same type and title, mixed in */
+        unsigned long long h = base[i];
+        size_t before = 0, k;
+        char digits[24];
+        if (!h) continue;
+        for (k = 0; k < i; k++) if (base[k] == h) before++;
+        snprintf(digits, sizeof digits, "%zu", before);
+        for (k = 0; digits[k]; k++) h = fnv_byte(h, (unsigned char)digits[k]);
+        v->ckey[i] = h;
+    }
+    free(base);
+    for (i = 0; i < max_id; i++) {
+        size_t k;
+        v->closed[i] = v->cdef[i];
+        if (!v->ckey[i]) continue;
+        for (k = 0; k < v->ncovr; k++) if (v->covr[k].key == v->ckey[i]) { v->closed[i] = (unsigned char)(v->covr[k].closed != 0); break; }
+    }
+}
+
+/* The reader toggled callout `id`: remember it by key, or forget it when it is back to what the marker says. */
+static void remember_toggle(ExReadingView *v, size_t id) {
+    size_t k;
+    unsigned long long key;
+    if (id >= v->nclosed || !v->ckey || !v->ckey[id]) return;
+    key = v->ckey[id];
+    for (k = 0; k < v->ncovr; k++) if (v->covr[k].key == key) break;
+    if (k < v->ncovr) { memmove(v->covr + k, v->covr + k + 1, (v->ncovr - k - 1) * sizeof *v->covr); v->ncovr--; }      /* (it moves to the end, as the newest) */
+    if (v->closed[id] == v->cdef[id]) return;
+    if (v->ncovr == OVR_MAX) { memmove(v->covr, v->covr + 1, (OVR_MAX - 1) * sizeof *v->covr); v->ncovr--; }
+    if (!v->covr) v->covr = malloc(OVR_MAX * sizeof *v->covr);
+    if (!v->covr) { v->ncovr = 0; return; }
+    v->covr[v->ncovr].key = key; v->covr[v->ncovr].closed = v->closed[id];
+    v->ncovr++;
+}
+
+char *ex_readingview_callout_state(const ExReadingView *v) {
+    size_t i;
+    char *out = malloc(v->ncovr * 18 + 1), *w = out;
+    if (!out) return NULL;
+    for (i = 0; i < v->ncovr; i++) w += sprintf(w, "%s%c%016llx", i ? " " : "", v->covr[i].closed ? 'c' : 'o', v->covr[i].key);
+    *w = 0;
+    return out;
+}
+
+void ex_readingview_set_callout_state(ExReadingView *v, const char *state) {
+    const char *p = state ? state : "";
+    size_t n = 0;
+    free(v->covr); v->covr = NULL; v->ncovr = 0;
+    v->covr = malloc(OVR_MAX * sizeof *v->covr);
+    while (v->covr && *p) {
+        int ok = 1, k;
+        unsigned long long key = 0;
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p) break;
+        if ((p[0] != 'c' && p[0] != 'o')) ok = 0;
+        for (k = 1; ok && k <= 16; k++) {
+            char c = p[k];
+            int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (d < 0) ok = 0; else key = key * 16 + (unsigned long long)d;
+        }
+        if (ok && p[17] != 0 && p[17] != ' ' && p[17] != '\t') ok = 0;
+        if (ok && n < OVR_MAX) { v->covr[n].key = key; v->covr[n].closed = p[0] == 'c'; n++; }
+        while (*p && *p != ' ' && *p != '\t') p++;                          /* a word that is not a state is skipped */
+    }
+    v->ncovr = n;
+    if (v->model) { reset_closed(v); v->dirty = 1; }
 }
 
 ExReadingView *ex_readingview_create(const char *text, size_t len) {
     ExReadingView *v = calloc(1, sizeof *v);
     if (!v) return NULL;
     v->press_link = v->press_toggle = -1;
+    v->fcur = -1; v->fcur_start = NOPOS;                    /* (find: no current match) */
     v->props = 1;                                           /* hidden, as the page has always been: only a note's own tab is told otherwise */
     v->base_size = 16.0f;
     v->math = ex_mathcache_create();
@@ -141,7 +245,8 @@ void ex_readingview_free(ExReadingView *v) {
     if (!v) return;
     ex_reading_free(v->model);
     { size_t i; for (i = 0; i < v->nowned; i++) free(v->owned[i]); free(v->owned); }
-    free(v->src); free(v->plain); free(v->ops); free(v->back); free(v->links); free(v->closed); free(v->tcells);
+    free(v->src); free(v->plain); free(v->ops); free(v->back); free(v->links); free(v->closed); free(v->cdef); free(v->ckey); free(v->covr); free(v->tcells);
+    free(v->ftext); free(v->fstart); free(v->fidx); free(v->fm);
     ex_mathcache_free(v->math);
     ex_diagcache_free(v->dgc);
     free(v);
@@ -477,6 +582,7 @@ static int hidden_by_fold(const ExReadingView *v, const ExRBlock *b) {
     return 0;
 }
 
+static void find_after_layout(ExReadingView *v);
 static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
     Lay L;
     size_t i, nb = v->model ? ex_reading_block_count(v->model) : 0;
@@ -778,6 +884,210 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
     v->dirty = v->math_pending || v->dg_pending;
     if (v->dirty) ex_ui_request_frame();     /* equations and diagrams left for the next frame: lay out again then */
     clamp_scroll(v);
+    find_after_layout(v);                    /* the text of the page as drawn, for a find that is open (W9) */
+}
+
+/* ---- find in the page (W9; docs/formats.md, View state that stays) ----
+ * The text searched is the text the page draws: the words of the text ops in reading order, a line break where the next op starts a new row and the last one did
+ * not end in a blank (a block, a hard break, a row of a code block or table), a space where a gap on the same row is wider than a word space (the cells of a table).
+ * It is made from the ops after every layout while a find is open, and the matches only when it differs from the last text or the pattern changed. */
+
+static void find_drop_text(ExReadingView *v) {
+    free(v->ftext); v->ftext = NULL; v->flen = 0;
+    free(v->fstart); v->fstart = NULL; v->nfstart = 0;
+    free(v->fidx); v->fidx = NULL; v->nfidx = 0;
+}
+
+/* Builds the text and the op offsets into *text, *start and *idx. 0 if memory ran out. */
+static int find_text(const ExReadingView *v, char **text, size_t *tlen, size_t **start, size_t **idx, size_t *nidx) {
+    size_t i, total = 0, n = 0, ni = 0;
+    const Op *prev = NULL;
+    char *t;
+    size_t *fs, *fi;
+    for (i = 0; i < v->nops; i++) if (v->ops[i].kind == OP_TEXT && v->ops[i].text && v->ops[i].len) total += v->ops[i].len + 1;
+    t = malloc(total + 1);
+    fs = malloc((v->nops ? v->nops : 1) * sizeof *fs);
+    fi = malloc((v->nops ? v->nops : 1) * sizeof *fi);
+    if (!t || !fs || !fi) { free(t); free(fs); free(fi); return 0; }
+    for (i = 0; i < v->nops; i++) {
+        const Op *o = &v->ops[i];
+        fs[i] = NOPOS;
+        if (o->kind != OP_TEXT || !o->text || !o->len) continue;
+        if (prev) {
+            char last = n ? t[n - 1] : 0;
+            if (fabsf(o->y - prev->y) > o->h * 0.5f) { if (last != ' ' && last != '\n') t[n++] = '\n'; }
+            else if (last != ' ' && last != '\n' && o->x - (prev->x + prev->w) > o->h * 0.3f) t[n++] = ' ';
+        }
+        fs[i] = n;
+        fi[ni++] = i;
+        memcpy(t + n, o->text, o->len);
+        n += o->len;
+        prev = o;
+    }
+    t[n] = 0;
+    *text = t; *tlen = n; *start = fs; *idx = fi; *nidx = ni;
+    return 1;
+}
+
+static void find_matches(ExReadingView *v) {
+    size_t pos = 0, s, e;
+    v->nfm = 0; v->ferr = 0;
+    if (!v->find || !v->ftext) return;
+    while (pos <= v->flen && v->nfm < FIND_MAX) {
+        ExFindResult r = ex_find_next(v->find, v->ftext, v->flen, pos, &s, &e);
+        if (r == EX_FIND_LIMIT) { v->ferr = 1; break; }
+        if (r != EX_FIND_MATCH) break;
+        if (e > s) {
+            if (v->nfm == v->capfm) {
+                size_t nc = v->capfm ? v->capfm * 2 : 64;
+                void *p = realloc(v->fm, nc * sizeof *v->fm);
+                if (!p) break;
+                v->fm = p; v->capfm = nc;
+            }
+            v->fm[v->nfm][0] = s; v->fm[v->nfm][1] = e; v->nfm++;
+        }
+        pos = e > s ? e : s + 1;
+    }
+}
+
+/* The op that holds byte `off` of the text (the last one that starts at or before it). */
+static size_t find_op_at(const ExReadingView *v, size_t off) {
+    size_t lo = 0, hi = v->nfidx;
+    while (lo + 1 < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (v->fstart[v->fidx[mid]] <= off) lo = mid; else hi = mid;
+    }
+    return v->fidx[lo];
+}
+
+/* Scrolls so that the current match is on screen: only when it is not, and then a third of the way down. */
+static void find_reveal(ExReadingView *v) {
+    const Op *o;
+    if (v->fcur < 0 || (size_t)v->fcur >= v->nfm || !v->nfidx || v->vh <= 0) return;
+    o = &v->ops[find_op_at(v, v->fm[v->fcur][0])];
+    if (o->y >= v->scroll && o->y + o->h <= v->scroll + v->vh) return;
+    v->scroll = o->y - v->vh / 3.0f;
+    v->scroll_pend = 0;
+    clamp_scroll(v);
+}
+
+static void find_set_current(ExReadingView *v, long k) {
+    v->fcur = k;
+    v->fcur_start = k >= 0 && (size_t)k < v->nfm ? v->fm[k][0] : NOPOS;
+    v->fgen++;
+}
+
+/* The first match at or below the top of the page (else the first of the page); the last one above it when dir < 0 (else the last). */
+static long find_from_top(const ExReadingView *v, int dir) {
+    size_t k;
+    long below = -1, above = -1;
+    for (k = 0; k < v->nfm; k++) {
+        const Op *o = &v->ops[find_op_at(v, v->fm[k][0])];
+        if (o->y + o->h > v->scroll) { below = (long)k; break; }
+        above = (long)k;
+    }
+    if (dir >= 0) return below >= 0 ? below : 0;
+    return above >= 0 ? above : (long)v->nfm - 1;
+}
+
+/* The text and the matches after a layout (or a new pattern when the layout is current). */
+static void find_rebuild(ExReadingView *v) {
+    char *t; size_t tl, *fs, *fi, ni, old_n = v->nfm;
+    long old_cur = v->fcur;
+    int same;
+    if (!v->find) return;
+    if (!find_text(v, &t, &tl, &fs, &fi, &ni)) return;
+    same = !v->fdirty && v->ftext && tl == v->flen && memcmp(t, v->ftext, tl) == 0;
+    free(v->fstart); free(v->fidx);
+    v->fstart = fs; v->nfstart = v->nops; v->fidx = fi; v->nfidx = ni;
+    if (same) { free(t); return; }                                                  /* the same text, the same matches: only the places changed */
+    free(v->ftext);
+    v->ftext = t; v->flen = tl;
+    v->fdirty = 0;
+    find_matches(v);
+    if (v->fcur_start != NOPOS && !v->fwant) {                                      /* keep the current match: its number when there are as many as before, else the first at or after where it was */
+        size_t k;
+        long keep = -1;
+        if (v->nfm == old_n && old_cur >= 0) keep = old_cur;
+        else for (k = 0; k < v->nfm; k++) if (v->fm[k][0] >= v->fcur_start) { keep = (long)k; break; }
+        find_set_current(v, keep);
+    } else if (v->fwant && v->nfm) {
+        find_set_current(v, find_from_top(v, 1));
+        find_reveal(v);
+        v->fwant = 0;
+    } else {
+        find_set_current(v, -1);
+        if (!v->nfm) v->fwant = 0;
+    }
+    v->fgen++;
+}
+
+static void find_after_layout(ExReadingView *v) { if (v->find) find_rebuild(v); }
+
+void ex_readingview_set_find(ExReadingView *v, ExFind *f) {
+    if (!v) return;
+    v->find = f;
+    v->fgen++;
+    v->nfm = 0; v->ferr = 0; v->fcur = -1; v->fcur_start = NOPOS; v->fwant = 0;
+    if (!f) { find_drop_text(v); return; }
+    v->fdirty = 1; v->fwant = 1;
+    if (!v->dirty && v->laid_w > 0) find_rebuild(v);                               /* the page is laid out: the matches now */
+    ex_ui_request_frame();                                                          /* else after the next layout */
+}
+
+size_t ex_readingview_find_count(const ExReadingView *v) { return v ? v->nfm : 0; }
+size_t ex_readingview_find_current(const ExReadingView *v) { return v && v->fcur >= 0 ? (size_t)v->fcur + 1 : 0; }
+int ex_readingview_find_failed(const ExReadingView *v) { return v ? v->ferr : 0; }
+unsigned long ex_readingview_find_generation(const ExReadingView *v) { return v ? v->fgen : 0; }
+const char *ex_readingview_find_text(const ExReadingView *v, size_t *len) { if (len) *len = v ? v->flen : 0; return v && v->ftext ? v->ftext : ""; }
+int ex_readingview_find_match(const ExReadingView *v, size_t i, size_t *start, size_t *end) {
+    if (!v || i >= v->nfm) return 0;
+    if (start) *start = v->fm[i][0];
+    if (end) *end = v->fm[i][1];
+    return 1;
+}
+
+/* The first band of match i in window coordinates (for tests: where it is drawn). 1 if there is such a match on a laid-out page. */
+int ex_readingview_find_rect(const ExReadingView *v, ExRenderer *r, size_t i, float *x, float *y, float *w, float *h) {
+    const Op *o;
+    size_t a, b, ms, me;
+    float x0, x1;
+    if (!v || !r || i >= v->nfm || !v->nfidx) return 0;
+    o = &v->ops[find_op_at(v, v->fm[i][0])];
+    a = v->fstart[find_op_at(v, v->fm[i][0])]; b = a + o->len;
+    ms = v->fm[i][0] > a ? v->fm[i][0] : a; me = v->fm[i][1] < b ? v->fm[i][1] : b;
+    if (me <= ms) return 0;
+    x0 = ms > a ? ex_text_measure(r, o->font, o->size, o->text, ms - a) : 0.0f;
+    x1 = me >= b ? o->w : ex_text_measure(r, o->font, o->size, o->text, me - a);
+    if (x) *x = v->vx + o->x + x0;
+    if (y) *y = v->vy + o->y - v->scroll;
+    if (w) *w = x1 - x0;
+    if (h) *h = o->h;
+    return 1;
+}
+
+int ex_readingview_find_step(ExReadingView *v, int dir) {
+    if (!v || !v->find || !v->nfm) return 0;
+    if (v->fcur < 0) find_set_current(v, find_from_top(v, dir));
+    else find_set_current(v, dir >= 0 ? (v->fcur + 1) % (long)v->nfm : (v->fcur + (long)v->nfm - 1) % (long)v->nfm);
+    find_reveal(v);
+    return 1;
+}
+
+/* Draws the matches that overlap a text op, behind its text; the current one in the selection color. */
+static void find_draw(const ExReadingView *v, ExRenderer *r, const ExTheme *t, const Op *o, size_t i, float x, float y) {
+    size_t a, b, lo = 0, hi = v->nfm, k;
+    if (i >= v->nfstart || v->fstart[i] == NOPOS) return;
+    a = v->fstart[i]; b = a + o->len;
+    while (lo < hi) { size_t mid = (lo + hi) / 2; if (v->fm[mid][1] > a) hi = mid; else lo = mid + 1; }      /* the first match that ends after the op starts */
+    for (k = lo; k < v->nfm && v->fm[k][0] < b; k++) {
+        size_t ms = v->fm[k][0] > a ? v->fm[k][0] : a, me = v->fm[k][1] < b ? v->fm[k][1] : b;
+        float x0, x1;
+        if (me <= ms) continue;
+        x0 = ms > a ? ex_text_measure(r, o->font, o->size, o->text, ms - a) : 0.0f;
+        x1 = me >= b ? o->w : ex_text_measure(r, o->font, o->size, o->text, me - a);
+        ex_fill_rect(r, x + x0, y, x1 - x0, o->h, ex_theme_color(t, (long)k == v->fcur ? EX_COLOR_SELECTION : EX_COLOR_HIGHLIGHT));
+    }
 }
 
 /* ---- drawing and mouse ---- */
@@ -829,6 +1139,7 @@ static void draw_page(ExReadingView *v, ExRenderer *r, const ExTheme *t, float b
             float ty = y;
             int clipped = (o->flags & 0x1000) != 0;
             if (o->bg >= 0) ex_fill_rect(r, x, y, o->w, o->h, ex_theme_color(t, (ExColorToken)o->bg));
+            if (v->find && v->nfm) find_draw(v, r, t, o, i, x, y);
             if (ex_text_metrics(r, o->font, o->size, &m) == 0) ty = y + (o->h - (float)m.line_height) / 2.0f;
             if (clipped) ex_set_clip(r, (int)x, (int)v->vy, (int)(o->w + 1), (int)v->vh);
             ex_text_draw(r, o->font, o->size, x, ty, o->text, o->len, col);
@@ -949,7 +1260,7 @@ int ex_readingview_mouse(ExReadingView *v, ExMouse kind, float x, float y) {
         int link = v->press_link, tog = v->press_toggle;
         v->press_link = v->press_toggle = -1;
         if (o && o->link >= 0 && o->link == link && v->on_link) v->on_link(v->links[link].kind, v->links[link].target, v->link_user);
-        else if (o && o->toggle >= 0 && o->toggle == tog && (size_t)tog < v->nclosed) { v->closed[tog] = !v->closed[tog]; v->dirty = 1; }
+        else if (o && o->toggle >= 0 && o->toggle == tog && (size_t)tog < v->nclosed) { v->closed[tog] = !v->closed[tog]; remember_toggle(v, (size_t)tog); v->dirty = 1; }
     }
     return 1;
 }

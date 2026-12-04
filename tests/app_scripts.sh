@@ -744,7 +744,7 @@ printf 'wait 1000\nkey mod+p\nwait 400\ntext Insert attachment\nwait 400\nkey en
 EXHAUST_INSERT_ATTACHMENT="$work/dropsrc/pic.png" EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/insert_att.script" $lim "$exe" "$vault" >"$work/insert_att.log" 2>&1
 if cmp -s "$work/dropsrc/pic.png" "$vault/pic.png" && grep -q '!\[\[pic.png\]\]' "$vault/Home.md" && grep -q '# Welcome' "$vault/Home.md" && grep -q 'Hello\.' "$vault/Home.md"; then echo "ok: Insert attachment from the command palette copies the chosen file and links it in the note"; else echo "FAILED: Insert attachment (note: $(cat "$vault/Home.md"); log: $(tail -2 "$work/insert_att.log"))"; fail=1; fi
 sess_tabs() {   # the path of the active tab and the paths of all tabs, from the session file
-python3 - "$(find "$work/data" -name session.ini | head -1)" <<'PY'
+python3 - "$(find "$work" -name session.ini | head -1)" <<'PY'
 import sys,re
 t=open(sys.argv[1],encoding='utf-8').read()
 secs={}; cur=None

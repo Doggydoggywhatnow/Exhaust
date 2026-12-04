@@ -694,6 +694,33 @@ void ex_editor_fold(ExEditor *e, ExFoldCmd cmd) {
 
 size_t ex_editor_fold_count(ExEditor *e) { fold_sync(e); return e->nfolded; }
 size_t ex_editor_region_count(ExEditor *e) { fold_sync(e); return e->folds.n; }
+
+long ex_editor_folded_lines(ExEditor *e, size_t *out, size_t cap) {
+    size_t k, n = 0;
+    fold_sync(e);
+    if (e->mode == EX_EDITOR_PLAIN || (!e->fold_headings && !e->fold_lists)) return -1;
+    for (k = 0; k < e->folds.n; k++) {                                          /* the regions are ordered by header line */
+        if (find_folded(e, e->folds.r[k].hs) < 0) continue;
+        if (out && n < cap) out[n] = e->folds.r[k].hdr;
+        n++;
+    }
+    return (long)n;
+}
+
+size_t ex_editor_set_folded_lines(ExEditor *e, const size_t *lines, size_t n) {
+    size_t i, done = 0;
+    fold_sync(e);
+    if (e->mode == EX_EDITOR_PLAIN || (!e->fold_headings && !e->fold_lists)) return 0;
+    e->nfolded = 0;
+    for (i = 0; i < n; i++) {
+        long k = ex_folds_find_hdr(&e->folds, lines[i]);
+        if (k < 0) continue;
+        if (find_folded(e, e->folds.r[k].hs) < 0) { add_folded(e, e->folds.r[k].hs); done++; }
+    }
+    rebuild_hidden(e);
+    pull_caret_out(e);
+    return done;
+}
 int ex_editor_line_hidden(ExEditor *e, size_t line) { fold_sync(e); return line_hidden(e, line); }
 size_t ex_editor_row_count(ExEditor *e) { fold_sync(e); return row_count(e); }
 size_t ex_editor_row_of_line(ExEditor *e, size_t line) { fold_sync(e); return row_of_line(e, line); }

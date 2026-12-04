@@ -265,7 +265,7 @@ static void clear_all(ExWorkspace *ws) {
     for (i = 0; i < ws->n; i++) free_node_data(&ws->nodes[i]);
     ws->n = 0;
     ws->nwin = 0;
-    for (i = 0; i < ws->ntabs; i++) { free(ws->tabs[i].path); free(ws->tabs[i].view); free(ws->tabs[i].mode); }
+    for (i = 0; i < ws->ntabs; i++) { free(ws->tabs[i].path); free(ws->tabs[i].view); free(ws->tabs[i].mode); free(ws->tabs[i].folds); free(ws->tabs[i].callouts); }
     ws->ntabs = 0;
     for (i = 0; i < 2; i++) { for (k = 0; k < ws->side[i].n; k++) free(ws->side[i].panels[k]); ws->side[i].n = 0; }
     free(ws->search); ws->search = NULL;
@@ -444,6 +444,7 @@ ExId ex_ws_new_tab(ExWorkspace *ws, ExId group, const char *path, const char *vi
     t->path = dup_str(path ? path : "");
     t->view = dup_str(view ? view : "note");
     t->mode = dup_str("live");
+    t->folds = dup_str(""); t->callouts = dup_str("");
     g = node(ws, group);
     push_id(&g->tabs, &g->ntabs, &g->captabs, t->id);
     g->active = t->id;
@@ -456,7 +457,7 @@ static void free_tab(ExWorkspace *ws, ExId id) {
     ExTab *t = tab(ws, id);
     size_t i;
     if (!t) return;
-    free(t->path); free(t->view); free(t->mode);
+    free(t->path); free(t->view); free(t->mode); free(t->folds); free(t->callouts);
     i = (size_t)(t - ws->tabs);
     memmove(ws->tabs + i, ws->tabs + i + 1, (ws->ntabs - i - 1) * sizeof *t);
     ws->ntabs--;
@@ -666,6 +667,8 @@ int ex_ws_set_tab_path(ExWorkspace *ws, ExId tid, const char *path, const char *
     t->path = p; t->view = v;
     t->cursor_line = t->cursor_column = 0;
     t->scroll_y = 0;
+    free(t->folds); free(t->callouts);                              /* another file: its folds are not these (W9) */
+    t->folds = dup_str(""); t->callouts = dup_str("");
     touch_layout(ws);
     return 0;
 }
@@ -674,6 +677,52 @@ int ex_ws_set_tab_state(ExWorkspace *ws, ExId tid, int line, int col, float scro
     ExTab *t = tab(ws, tid);
     if (!t) return -1;
     if (t->cursor_line != line || t->cursor_column != col || t->scroll_y != scroll) { t->cursor_line = line; t->cursor_column = col; t->scroll_y = scroll; touch(ws); }
+    return 0;
+}
+
+/* A list of whole numbers (`folds`) or of state words (`callouts`) as the session keeps them, cleaned: words that are not what the list holds are dropped, at most
+ * `max` of them, one space between. Always returns a string (malloc'ed). */
+static char *clean_list(const char *in, int numbers, size_t max) {
+    size_t n = in ? strlen(in) : 0, count = 0;
+    char *out = malloc(n + 2), *w = out;
+    const char *p = in ? in : "";
+    if (!out) return NULL;
+    while (*p) {
+        const char *e;
+        size_t len, k;
+        int ok;
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p) break;
+        for (e = p; *e && *e != ' ' && *e != '\t'; e++) {}
+        len = (size_t)(e - p);
+        if (numbers) { ok = len > 0 && len <= 9; for (k = 0; ok && k < len; k++) if (p[k] < '0' || p[k] > '9') ok = 0; }
+        else {
+            ok = len == 17 && (p[0] == 'c' || p[0] == 'o');
+            for (k = 1; ok && k < 17; k++) if (!((p[k] >= '0' && p[k] <= '9') || (p[k] >= 'a' && p[k] <= 'f'))) ok = 0;
+        }
+        if (ok && numbers && count >= max) break;                   /* the first `max` numbers */
+        if (ok) { if (count) *w++ = ' '; memcpy(w, p, len); w += len; count++; }
+        p = e;
+    }
+    *w = 0;
+    if (!numbers && count > max) {                                  /* a list of states keeps the newest: the oldest words go */
+        size_t drop = count - max;
+        char *q = out;
+        while (drop--) { q = strchr(q, ' '); if (!q) break; q++; }
+        if (q) memmove(out, q, strlen(q) + 1);
+    }
+    return out;
+}
+
+int ex_ws_set_tab_view_state(ExWorkspace *ws, ExId tid, const char *folds, const char *callouts) {
+    ExTab *t = tab(ws, tid);
+    char *f = NULL, *c = NULL;
+    if (!t) return -1;
+    if (folds) { f = clean_list(folds, 1, 1000); if (!f) return -1; }
+    if (callouts) { c = clean_list(callouts, 0, 256); if (!c) { free(f); return -1; } }
+    if (f && strcmp(f, t->folds ? t->folds : "") != 0) { free(t->folds); t->folds = f; f = NULL; touch(ws); }
+    if (c && strcmp(c, t->callouts ? t->callouts : "") != 0) { free(t->callouts); t->callouts = c; c = NULL; touch(ws); }
+    free(f); free(c);
     return 0;
 }
 
@@ -945,6 +994,8 @@ char *ex_ws_serialize(const ExWorkspace *ws, size_t *len) {
         ex_ini_set_int(ini, sec, "cursor_column", t->cursor_column);
         snprintf(buf, sizeof buf, "%.1f", t->scroll_y);
         ex_ini_set(ini, sec, "scroll_y", buf);
+        if (t->folds && t->folds[0]) ex_ini_set(ini, sec, "folds", t->folds);                 /* (W9) written only when there are some */
+        if (t->callouts && t->callouts[0]) ex_ini_set(ini, sec, "callouts", t->callouts);
     }
     if (ws->search && ws->search[0]) ex_ini_set(ini, "search", "text", ws->search);
     for (i = 0; i < ex_ini_section_count(ws->extra); i++) {   /* what this version does not know */
@@ -1156,6 +1207,10 @@ int ex_ws_deserialize(ExWorkspace *ws, const char *text, size_t len) {
             t->cursor_column = col < 0 ? 0 : col > 100000000 ? 100000000 : (int)col;
             t->scroll_y = !(sy == sy) || sy < 0 ? 0.0f : sy > 1e9 ? 1e9f : (float)sy;       /* NaN, infinity and negative values are 0 or the top of the range */
         }
+        t->folds = clean_list(ex_ini_get(ini, name, "folds"), 1, 1000);              /* (W9) a file written by hand or damaged: only whole numbers and state words stay */
+        t->callouts = clean_list(ex_ini_get(ini, name, "callouts"), 0, 256);
+        if (!t->folds) t->folds = dup_str("");
+        if (!t->callouts) t->callouts = dup_str("");
         if (tid > max_tab) max_tab = tid;
     }
     ws->next_tab = max_tab + 1;

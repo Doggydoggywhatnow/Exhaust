@@ -31,6 +31,8 @@ typedef struct ExTab {
     int pinned, stacked;
     int cursor_line, cursor_column;
     float scroll_y;
+    char *folds;               /* the header lines of the folded regions of its editor, as numbers separated by spaces ("" for none; W9) */
+    char *callouts;            /* what the reader toggled in the callouts of its reading view: `c<key>` or `o<key>` words ("" for none; W9) */
 } ExTab;
 
 ExWorkspace *ex_ws_create(void);   /* a main window with one empty group, both sidebars visible */
@@ -95,6 +97,9 @@ int ex_ws_set_pinned(ExWorkspace *ws, ExId tab, int pinned);
 int ex_ws_set_stacked(ExWorkspace *ws, ExId tab, int stacked);
 int ex_ws_set_tab_path(ExWorkspace *ws, ExId tab, const char *path, const char *view);  /* the tab shows another file */
 int ex_ws_set_tab_state(ExWorkspace *ws, ExId tab, int cursor_line, int cursor_column, float scroll_y);
+/* The folds and the callout state of a tab (W9, docs/formats.md *View state that stays*); NULL keeps the value. The strings are cleaned as they are read from a
+ * session (see ex_ws_load): `folds` is at most 1000 whole numbers, `callouts` at most 256 words. Returns -1 for an unknown tab. */
+int ex_ws_set_tab_view_state(ExWorkspace *ws, ExId tab, const char *folds, const char *callouts);
 int ex_ws_set_tab_mode(ExWorkspace *ws, ExId tab, const char *mode);
 /* Linked panes follow each other. */
 int ex_ws_link_groups(ExWorkspace *ws, ExId a, ExId b);

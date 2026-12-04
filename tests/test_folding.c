@@ -187,6 +187,51 @@ int main(int argc, char **argv) {
         CHECK(ex_editor_row_count(e) >= 1 && ex_editor_row_count(e) <= ex_buffer_line_count(ex_doc_buffer(d)));
     }
 
+    /* W9: the folds as header lines, for the session: read from one editor, applied to another made later for the same text */
+    {
+        ExDoc *d2 = ex_doc_create(NOTE, strlen(NOTE)), *d3 = ex_doc_create(NOTE, strlen(NOTE));
+        ExEditor *e2 = ex_editor_create(d2), *e3 = ex_editor_create(d3);
+        size_t got[8], want[3] = { 2, 8, 99 }, one[2] = { 1, 6 };
+        long n;
+        ex_editor_set_mode(e3, EX_EDITOR_LIVE);                             /* (e is full of the random edits above: a fresh editor on the same text) */
+        n = ex_editor_folded_lines(e3, got, 8);
+        CHECK(n == 0);                                                      /* nothing folded: nothing to save */
+        ex_editor_toggle_fold_at_line(e3, 8);
+        ex_editor_toggle_fold_at_line(e3, 2);
+        n = ex_editor_folded_lines(e3, got, 8);
+        CHECK(n == 2 && got[0] == 2 && got[1] == 8);                        /* header lines, ascending, whatever order they were folded in */
+        CHECK(ex_editor_folded_lines(e3, got, 1) == 2 && got[0] == 2);      /* the count is the whole count, the array holds what fits */
+        ex_editor_set_font(e2, ex_font_builtin(ex_renderer_fonts(r), EX_FONT_UI_REGULAR), 16.0f, 150);
+        ex_editor_set_viewport(e2, 0, 0, 800, 600);
+        CHECK(ex_editor_folded_lines(e2, got, 8) == -1);                    /* a plain editor does not fold: nothing is said, so the caller keeps what it had */
+        ex_editor_set_mode(e2, EX_EDITOR_LIVE);
+        CHECK(ex_editor_set_folded_lines(e2, want, 3) == 2);                /* line 99 is no region: ignored */
+        CHECK(ex_editor_fold_count(e2) == 2 && ex_editor_line_hidden(e2, 3) && ex_editor_line_hidden(e2, 4) && !ex_editor_line_hidden(e2, 2));
+        CHECK(ex_editor_line_hidden(e2, 9) && ex_editor_line_hidden(e2, 11) && !ex_editor_line_hidden(e2, 12));
+        n = ex_editor_folded_lines(e2, got, 8);
+        CHECK(n == 2 && got[0] == 2 && got[1] == 8);
+        CHECK(ex_editor_set_folded_lines(e2, one, 2) == 0);                 /* line 1 is a paragraph, 6 a body line: only a header counts, and the earlier folds are replaced, not added to */
+        CHECK(ex_editor_fold_count(e2) == 0 && !ex_editor_line_hidden(e2, 3));
+        CHECK(ex_editor_set_folded_lines(e2, NULL, 0) == 0 && ex_editor_fold_count(e2) == 0 && !ex_editor_line_hidden(e2, 3));
+        /* a caret inside a region that is folded opens it, as typing there always does */
+        ex_editor_set_folded_lines(e2, want, 2);
+        ex_doc_set_caret(d2, ex_buffer_line_start(ex_doc_buffer(d2), 3));
+        CHECK(ex_editor_line_hidden(e2, 3) == 0 && ex_editor_fold_count(e2) == 1);
+        /* the header lines follow the edits: a line added above moves them down by one */
+        ex_editor_set_folded_lines(e2, want, 2);
+        ex_doc_set_caret(d2, 0);
+        ex_doc_replace_selections(d2, "new\n", 4, 0);
+        n = ex_editor_folded_lines(e2, got, 8);
+        CHECK(n == 2 && got[0] == 3 && got[1] == 9);
+        /* folding off in the settings: the editor says it cannot fold, so what the tab saved stays */
+        ex_editor_set_folding(e2, 0, 0);
+        CHECK(ex_editor_folded_lines(e2, got, 8) == -1);
+        ex_editor_set_folding(e2, 1, 0);                                    /* headings only: the list item is not a region any more */
+        CHECK(ex_editor_set_folded_lines(e2, want, 2) == 1 && ex_editor_folded_lines(e2, got, 8) == 1);
+        ex_editor_free(e2); ex_editor_free(e3);
+        ex_doc_free(d2); ex_doc_free(d3);
+    }
+
     free(before);
     ex_editor_free(e);
     ex_doc_free(d);

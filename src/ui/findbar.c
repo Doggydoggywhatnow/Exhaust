@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "exhaust_findbar.h"
+#include "reading_view.h"
 
 #define MAX_COUNT 10000
 
@@ -11,7 +12,7 @@ struct ExFindBar {
     ExWidget *root, *find_row, *replace_row;
     ExWidget *find_field, *replace_field, *status, *b_regex, *b_case, *b_word;
     ExDoc *find_doc, *replace_doc;
-    ExWidget *target;                 /* the editor widget (not owned) */
+    ExWidget *target;                 /* the editor or reading widget (not owned) */
     ExFind *find;
     int regex, match_case, word;
     int open, replace_mode;
@@ -19,6 +20,8 @@ struct ExFindBar {
     int opts_dirty;
     unsigned long text_version;
     ExDoc *text_doc;
+    unsigned long rv_gen;             /* the reading view's find generation when the count was last made (W9) */
+    const ExReadingView *rv_seen;     /* the reading view that count was made for */
     size_t count;
     char err[160];
     char status_text[200];
@@ -46,10 +49,13 @@ static void set_field(ExDoc *d, const char *text) {
     ex_doc_set_selections(d, &all, 1);
 }
 
-static ExEditor *ed(const ExFindBar *fb) { return fb->target ? fb->target->editor : NULL; }
+static ExEditor *ed(const ExFindBar *fb) { return fb->target && fb->target->type == EX_WIDGET_EDITOR ? fb->target->editor : NULL; }
+/* The reading view the bar works on, or NULL (W9: find in reading mode; no replace there). */
+static ExReadingView *rv(const ExFindBar *fb) { return fb->target && fb->target->type == EX_WIDGET_READING ? fb->target->reading : NULL; }
 
 static void release_find(ExFindBar *fb) {
     if (ed(fb)) ex_editor_set_find(ed(fb), NULL);
+    if (rv(fb)) ex_readingview_set_find(rv(fb), NULL);
     ex_find_free(fb->find);
     fb->find = NULL;
 }
@@ -70,6 +76,16 @@ static void recount(ExFindBar *fb) {
     char *text;
     ExSel sel;
     fb->count = 0;
+    if (rv(fb)) {                                                                 /* a page: the view counts the matches in the text it draws */
+        fb->rv_gen = ex_readingview_find_generation(rv(fb));
+        fb->rv_seen = rv(fb);
+        if (fb->find) {
+            fb->count = ex_readingview_find_count(rv(fb));
+            if (ex_readingview_find_failed(rv(fb))) snprintf(fb->err, sizeof fb->err, "This pattern takes too long to match");
+        }
+        refresh_status(fb, fb->find ? ex_readingview_find_current(rv(fb)) : 0);
+        return;
+    }
     if (!e || !fb->find) { refresh_status(fb, 0); return; }
     text = ex_buffer_text(ex_doc_buffer(ex_editor_doc(e)), &len);
     if (!text) return;
@@ -87,6 +103,10 @@ static void recount(ExFindBar *fb) {
 /* Moves to a match; wraps around. */
 void ex_findbar_next(ExFindBar *fb, int dir) {
     ExEditor *e = ed(fb);
+    if (rv(fb)) {
+        if (fb->find) { ex_readingview_find_step(rv(fb), dir); recount(fb); }
+        return;
+    }
     ExDoc *d;
     char *text;
     size_t len, s, en, a, b;
@@ -125,6 +145,7 @@ static void compile(ExFindBar *fb) {
     }
     free(pat);
     if (fb->find && ed(fb)) ex_editor_set_find(ed(fb), fb->find);
+    if (fb->find && rv(fb)) ex_readingview_set_find(rv(fb), fb->find);      /* the page highlights every match and goes to the first one below its top */
 }
 
 void ex_findbar_update(ExFindBar *fb) {
@@ -132,6 +153,10 @@ void ex_findbar_update(ExFindBar *fb) {
     int pattern_changed = pv != fb->pat_version || fb->opts_dirty;
     ExEditor *e = ed(fb);
     if (!fb->open) return;
+    if (rv(fb) && !pattern_changed) {                                              /* a page: the count changes when it is laid out or its text changes */
+        if (fb->rv_gen != ex_readingview_find_generation(rv(fb)) || fb->rv_seen != rv(fb)) recount(fb);
+        return;
+    }
     if (pattern_changed) {
         compile(fb);
         fb->pat_version = pv;
@@ -354,6 +379,7 @@ void ex_findbar_target_closed(ExFindBar *fb, ExWidget *editor) {
     fb->find = NULL;
     fb->target = NULL;
     fb->text_doc = NULL;
+    fb->rv_seen = NULL;
     fb->count = 0;
     if (fb->open) refresh_status(fb, 0);
 }
@@ -364,6 +390,8 @@ void ex_findbar_set_target(ExFindBar *fb, ExWidget *editor) {
     fb->target = editor;
     fb->opts_dirty = 1;                                    /* compile again for the new editor */
     fb->text_doc = NULL;
+    fb->rv_seen = NULL;
+    if (fb->open) fb->replace_row->hidden = !fb->replace_mode || !ed(fb);      /* a page cannot be replaced in (W9) */
 }
 
 void ex_findbar_open(ExFindBar *fb, ExWidget *editor, int replace) {
@@ -377,7 +405,7 @@ void ex_findbar_open(ExFindBar *fb, ExWidget *editor, int replace) {
     fb->open = 1;
     fb->replace_mode = replace;
     fb->root->hidden = 0;
-    fb->replace_row->hidden = !replace;
+    fb->replace_row->hidden = !replace || !ed(fb);             /* a page (reading mode) has no replace row (W9) */
     fb->opts_dirty = 1;
     sync_buttons(fb);
     ex_ui_set_focus(fb->ui, fb->find_field);

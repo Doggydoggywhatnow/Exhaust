@@ -120,6 +120,7 @@ typedef struct App {
     ExUi *ui;
     ExTheme theme;
     ExWidget *root, *editor, *tree, *status;     /* editor: the editor of the active tab, or NULL */
+    ExWidget *reading;             /* the reading view of the active tab (a note in reading mode), or NULL (find works there: W9) */
     ExFindBar *findbar;
     ExWidget *title;               /* the inline title of the active tab (a child of its editor), or NULL */
     ExGraphModel *gm;              /* the graph's data and layout, while a graph tab exists */
@@ -1977,6 +1978,7 @@ static ExWidget *make_content(ExPanes *p, const ExTab *t, void *user) {
         if (rv) {
             make_title(a, rv, t->id);
             ex_reading_set_link_handler(rv, on_reading_link, a);
+            ex_reading_set_callout_state(rv, t->callouts);                      /* the callouts the reader toggled last time (W9) */
             { ExReadingMedia rm; memset(&rm, 0, sizeof rm); rm.user = a; rm.images = a->icache; rm.resolve = embed_resolve; rm.audio_state = embed_audio_state; ex_reading_set_media(rv, &rm); }
             if (a->panels) ex_panels_expand_queries(a->panels, t->path, txt, tl);
             if (!note_for_tab(a, t->id)) remember_tab_note(a, t->id, n);
@@ -1990,6 +1992,18 @@ static ExWidget *make_content(ExPanes *p, const ExTab *t, void *user) {
     ex_editor_set_wrap(ed->editor, 1);                                          /* long lines continue on the next row, at the width of the editor */
     ex_editor_set_state(ed->editor, t->cursor_line, t->cursor_column, t->scroll_y);
     ex_editor_set_mode(ed->editor, editor_mode_for(t->mode));
+    if (t->folds && t->folds[0]) {                                              /* the folds of last time (W9): header lines in the tab, applied once the mode is set */
+        size_t lines[1000], nl = 0;
+        const char *p = t->folds;
+        while (*p && nl < 1000) {
+            char *end;
+            unsigned long v = strtoul(p, &end, 10);
+            if (end == p) break;
+            lines[nl++] = (size_t)v;
+            p = end;
+        }
+        ex_editor_set_folded_lines(ed->editor, lines, nl);
+    }
     make_title(a, ed, t->id);
     if (!note_for_tab(a, t->id)) remember_tab_note(a, t->id, n);
     if (res == EX_OPEN_RECOVERED) show_banner(a, BANNER_RECOVERED, "Exhaust closed unexpectedly. The text you typed was restored from the recovery journal.", "OK", NULL, NULL);
@@ -2011,6 +2025,7 @@ static void content_closed(ExPanes *p, ExId tab, ExWidget *content, void *user) 
     for (i = 0; i < a->ntabnotes; i++) if (a->tabnotes[i].tab == tab) { n = a->tabnotes[i].note; a->tabnotes[i] = a->tabnotes[--a->ntabnotes]; break; }
     if (!n) return;
     if (a->editor == content) a->editor = NULL;
+    if (a->reading == content) a->reading = NULL;
     for (i = 0; i < a->ntabnotes; i++) if (a->tabnotes[i].note == n) return;      /* another tab still shows it */
     if (a->note == n) a->note = NULL;
     if (a->banner_note == n) { a->banner_note = NULL; show_banner(a, BANNER_NONE, "", NULL, NULL, NULL); }
@@ -2610,7 +2625,8 @@ static void cmd_unfold_all(void *u) { fold_cmd(u, EX_FOLD_UNFOLD_ALL); }
 static void cmd_fold_more(void *u) { fold_cmd(u, EX_FOLD_MORE); }
 static void cmd_fold_less(void *u) { fold_cmd(u, EX_FOLD_LESS); }
 static void cmd_fold_toggle(void *u) { fold_cmd(u, EX_FOLD_TOGGLE_LINE); }
-static void cmd_find(void *u) { App *a = u; if (a->findbar && a->editor) ex_findbar_open(a->findbar, a->editor, 0); }
+static int has_findable(void *u) { App *a = u; return a->editor != NULL || a->reading != NULL; }
+static void cmd_find(void *u) { App *a = u; if (a->findbar && (a->editor || a->reading)) ex_findbar_open(a->findbar, a->editor ? a->editor : a->reading, 0); }
 static void cmd_find_replace(void *u) { App *a = u; if (a->findbar && a->editor) ex_findbar_open(a->findbar, a->editor, 1); }
 static void format_cmd(App *a, ExFormat f) { if (a->editor && a->editor->editor) ex_editor_format(a->editor->editor, f); }
 static void cmd_fmt_toggle_bold(void *u) { format_cmd(u, EX_FMT_BOLD); }
@@ -3363,7 +3379,7 @@ static void register_features_and_commands(App *a) {
     ex_commands_bind(a->commands, "editor.fold-more", cmd_fold_more, has_editor, a);
     ex_commands_bind(a->commands, "editor.fold-less", cmd_fold_less, has_editor, a);
     ex_commands_bind(a->commands, "editor.toggle-fold-on-the-current-line", cmd_fold_toggle, has_editor, a);
-    ex_commands_bind(a->commands, "app.search-current-file", cmd_find, has_editor, a);
+    ex_commands_bind(a->commands, "app.search-current-file", cmd_find, has_findable, a);
     ex_commands_bind(a->commands, "app.search-and-replace-in-current-file", cmd_find_replace, has_editor, a);
     ex_commands_bind(a->commands, "editor.toggle-bold", cmd_fmt_toggle_bold, has_editor, a);
     ex_commands_bind(a->commands, "editor.toggle-italic", cmd_fmt_toggle_italic, has_editor, a);
@@ -3721,6 +3737,9 @@ static void sync_ui(App *a) {
     t = ex_ws_group_active(a->ws, g);
     c = t ? ex_panes_content(a->panes, t) : NULL;
     a->editor = c && c->type == EX_WIDGET_EDITOR ? c : NULL;
+    {   const ExTab *at = t ? ex_ws_tab(a->ws, t) : NULL;                              /* a note in reading mode (not the slides or a plugin's page) */
+        a->reading = c && c->type == EX_WIDGET_READING && c->reading && at && at->view && !strcmp(at->view, "note") ? c : NULL;
+    }
     {                                                                                /* the fold and indent settings apply to every editor */
         int tabs = ex_settings_get_bool(a->settings, "editor", "indent_with_tabs"), width = ex_settings_get_int(a->settings, "editor", "indent_width");
         int fh = ex_settings_get_bool(a->settings, "editor", "fold_heading"), fi = ex_settings_get_bool(a->settings, "editor", "fold_indent");
@@ -3760,7 +3779,7 @@ static void sync_ui(App *a) {
     } else if (a->sel_path && a->note && !a->editor && !strcmp(ex_note_path(a->note), a->sel_path)) { free(a->sel_path); a->sel_path = NULL; }
     update_wordcount(a);
     update_statusbar(a);
-    if (a->findbar && ex_findbar_is_open(a->findbar)) { if (a->editor) ex_findbar_set_target(a->findbar, a->editor); ex_findbar_update(a->findbar); }
+    if (a->findbar && ex_findbar_is_open(a->findbar)) { if (a->editor) ex_findbar_set_target(a->findbar, a->editor); else if (a->reading) ex_findbar_set_target(a->findbar, a->reading); ex_findbar_update(a->findbar); }
     if (a->diff_doc && a->banner_kind == BANNER_HISTORY && a->note != a->banner_note) { stop_showing_diff(a); free(a->hist_old); a->hist_old = NULL; banner_for_note(a, a->note); }   /* another tab: the comparison ends */
     if (a->note != a->banner_note && !a->diff_doc) banner_for_note(a, a->note);
     if (a->focus_tab && a->focus_tab == t && c && c->on_key == slide_key) { ex_ui_set_focus(ui_of(a, c), c); a->focus_tab = 0; }       /* the slides take the keyboard (6e-iii) */
@@ -3777,10 +3796,27 @@ static void capture_tab_state(App *a) {
         ExWidget *c = ex_panes_content(a->panes, t);
         int line, col;
         float sc;
+        if (c && c->type == EX_WIDGET_READING && c->reading) {                    /* the callouts the reader toggled in a note's page (W9) */
+            const ExTab *rt = ex_ws_tab(a->ws, t);
+            char *st = rt && rt->view && !strcmp(rt->view, "note") ? ex_reading_callout_state(c) : NULL;
+            if (st) { ex_ws_set_tab_view_state(a->ws, t, NULL, st); free(st); }
+            continue;
+        }
         if (!c || c->type != EX_WIDGET_EDITOR || !c->editor || (c == a->editor && a->diff_doc)) continue;
         if (!note_for_tab(a, t)) continue;
         ex_editor_get_state(c->editor, &line, &col, &sc);
         ex_ws_set_tab_state(a->ws, t, line, col, sc);
+        {                                                                          /* the folded headings and list items, by header line (W9) */
+            size_t lines[1000];
+            long nf = ex_editor_folded_lines(c->editor, lines, 1000);
+            if (nf >= 0) {
+                char fb[1000 * 11 + 1], *w = fb;
+                size_t k;
+                for (k = 0; k < (size_t)nf && k < 1000; k++) w += sprintf(w, "%s%zu", k ? " " : "", lines[k]);
+                *w = 0;
+                ex_ws_set_tab_view_state(a->ws, t, fb, NULL);
+            }
+        }
     }
     canvas_save_views(a);                                                    /* the view of every open canvas (6a) */
 }
@@ -3905,6 +3941,7 @@ static void destroy_pop(App *a, ExPopWin *pw) {
     for (k = 0; k < a->npops; k++) if (k != i) ex_panes_link(ex_popwin_panes(a->pops[k]), ex_popwin_panes(pw), 0);
     ex_panes_link(a->main_panes, ex_popwin_panes(pw), 0);
     if (a->editor && pop_of_widget(a, a->editor) == pw) a->editor = NULL;
+    if (a->reading && pop_of_widget(a, a->reading) == pw) a->reading = NULL;
     if (a->title && pop_of_widget(a, a->title) == pw) a->title = NULL;
     a->pops[i] = a->pops[--a->npops];
     ex_popwin_free(pw);

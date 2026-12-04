@@ -211,7 +211,8 @@ static int same_node(const ExWorkspace *a, ExId x, const ExWorkspace *b, ExId y)
         for (i = 0; i < ex_ws_group_tab_count(a, x); i++) {
             const ExTab *p = ex_ws_tab(a, ex_ws_group_tab(a, x, i)), *q = ex_ws_tab(b, ex_ws_group_tab(b, y, i));
             if (!p || !q || strcmp(p->path, q->path) || strcmp(p->view, q->view) || strcmp(p->mode, q->mode) || p->pinned != q->pinned ||
-                p->stacked != q->stacked || p->cursor_line != q->cursor_line || p->cursor_column != q->cursor_column || fabsf(p->scroll_y - q->scroll_y) > 0.1f) return 0;
+                p->stacked != q->stacked || p->cursor_line != q->cursor_line || p->cursor_column != q->cursor_column || fabsf(p->scroll_y - q->scroll_y) > 0.1f ||
+                strcmp(p->folds, q->folds) || strcmp(p->callouts, q->callouts)) return 0;
         }
         return ex_ws_group_active(a, x) == ex_ws_group_active(b, y);
     }
@@ -228,6 +229,8 @@ static void test_session_restore(void) {
     ex_ws_set_pinned(ws, a, 1);
     ex_ws_set_stacked(ws, b, 1);
     ex_ws_set_tab_state(ws, a, 12, 3, 240.5f);
+    CHECK(ex_ws_set_tab_view_state(ws, a, "2 8 14", "c0123456789abcdef o00000000000000ff") == 0);       /* W9: the folds and the callouts' state of a tab */
+    CHECK(ex_ws_set_tab_view_state(ws, b, NULL, "o0000000000000001") == 0);
     ex_ws_set_tab_mode(ws, b, "source");
     g1 = ex_ws_split(ws, g0, EX_SPLIT_HORIZONTAL, 1, b);
     g2 = ex_ws_split(ws, g1, EX_SPLIT_VERTICAL, 1, c);
@@ -262,6 +265,8 @@ static void test_session_restore(void) {
         }
     }
     CHECK(ex_ws_main_window(re) == ex_ws_main_window(ws));
+    CHECK(strcmp(ex_ws_tab(re, a)->folds, "2 8 14") == 0 && strcmp(ex_ws_tab(re, a)->callouts, "c0123456789abcdef o00000000000000ff") == 0);   /* W9: they come back */
+    CHECK(ex_ws_tab(re, b)->folds[0] == 0 && strcmp(ex_ws_tab(re, b)->callouts, "o0000000000000001") == 0 && ex_ws_tab(re, c)->folds[0] == 0 && ex_ws_tab(re, c)->callouts[0] == 0);
     CHECK(ex_ws_sidebar_visible(re, EX_SIDE_RIGHT) == 0 && ex_ws_sidebar_width(re, EX_SIDE_LEFT) == 333 && ex_ws_sidebar_width(re, EX_SIDE_RIGHT) == 280);
     CHECK(ex_ws_panel_count(re, EX_SIDE_LEFT) == 1 && strcmp(ex_ws_panel(re, EX_SIDE_LEFT, 0), "files") == 0);
     CHECK(ex_ws_panel_count(re, EX_SIDE_RIGHT) == 1 && strcmp(ex_ws_panel(re, EX_SIDE_RIGHT, 0), "backlinks") == 0);
@@ -307,6 +312,68 @@ static void test_damaged_and_unknown(void) {
     ex_ws_free(ws);
 }
 
+/* W9: the folds and the callouts' state of a tab: what is kept, what is cleaned, what is not written, and that another file does not inherit them. */
+static void test_view_state(void) {
+    ExWorkspace *ws = ex_ws_create(), *re = ex_ws_create();
+    ExId a = ex_ws_new_tab(ws, 0, "a.md", "note"), b = ex_ws_new_tab(ws, 0, "b.md", "note");
+    char *text, big[20000];
+    size_t len, i, n;
+    unsigned long rev;
+    CHECK(ex_ws_tab(ws, a)->folds && ex_ws_tab(ws, a)->callouts && ex_ws_tab(ws, a)->folds[0] == 0 && ex_ws_tab(ws, a)->callouts[0] == 0);   /* a new tab has none */
+    text = ex_ws_serialize(ws, &len);
+    CHECK(text && strstr(text, "folds") == NULL && strstr(text, "callouts") == NULL);                                      /* and writes none */
+    free(text);
+    CHECK(ex_ws_set_tab_view_state(ws, 9999, "1", NULL) == -1);
+    rev = ex_ws_revision(ws);
+    CHECK(ex_ws_set_tab_view_state(ws, a, "3  x 4 -5 007 1e3 99999999999 12", NULL) == 0);
+    CHECK(strcmp(ex_ws_tab(ws, a)->folds, "3 4 007 12") == 0);                                                              /* only whole numbers stay, one space between */
+    CHECK(ex_ws_revision(ws) > rev);
+    rev = ex_ws_revision(ws);
+    CHECK(ex_ws_set_tab_view_state(ws, a, "3 4 007 12", NULL) == 0 && ex_ws_revision(ws) == rev);                         /* the same value is not a change: the session is not rewritten */
+    CHECK(ex_ws_set_tab_view_state(ws, a, NULL, "o0123456789ABCDEF c0123456789abcdef cZZ o0123456789abcdeff x") == 0);
+    CHECK(strcmp(ex_ws_tab(ws, a)->callouts, "c0123456789abcdef") == 0);                                                   /* a state is c or o and 16 lower-case hexadecimal digits */
+    CHECK(strcmp(ex_ws_tab(ws, a)->folds, "3 4 007 12") == 0);                                                              /* NULL kept the folds */
+
+    for (i = 0, n = 0; i < 1200; i++) n += (size_t)snprintf(big + n, sizeof big - n, "%zu ", i);
+    CHECK(ex_ws_set_tab_view_state(ws, b, big, NULL) == 0);
+    {
+        size_t words = 0;
+        const char *p = ex_ws_tab(ws, b)->folds;
+        for (; *p; p++) if (*p == ' ') words++;
+        CHECK(words == 999 && strstr(ex_ws_tab(ws, b)->folds, " 999") && !strstr(ex_ws_tab(ws, b)->folds, "1000"));        /* the first 1000 numbers */
+    }
+    for (i = 0, n = 0; i < 300; i++) n += (size_t)snprintf(big + n, sizeof big - n, "%c%016zx ", i % 2 ? 'c' : 'o', i);
+    CHECK(ex_ws_set_tab_view_state(ws, b, NULL, big) == 0);
+    {
+        size_t words = 0;
+        const char *p = ex_ws_tab(ws, b)->callouts;
+        for (; *p; p++) if (*p == ' ') words++;
+        CHECK(words == 255 && strncmp(ex_ws_tab(ws, b)->callouts, "o000000000000002c", 17) == 0);                       /* the newest 256: 44 to 299 (the oldest go) */
+        CHECK(strcmp(ex_ws_tab(ws, b)->callouts + strlen(ex_ws_tab(ws, b)->callouts) - 17, "c000000000000012b") == 0);
+    }
+
+    /* written and read back, and a hand-edited or damaged file keeps only what is good */
+    text = ex_ws_serialize(ws, &len);
+    CHECK(text && strstr(text, "folds = 3 4 007 12") && strstr(text, "callouts = c0123456789abcdef"));
+    CHECK(ex_ws_deserialize(re, text, len) == 0);
+    CHECK(strcmp(ex_ws_tab(re, a)->folds, "3 4 007 12") == 0 && strcmp(ex_ws_tab(re, a)->callouts, "c0123456789abcdef") == 0);
+    free(text);
+    {
+        const char *bad = "[session]\nversion = 1\n[tab.1]\npath = a.md\nview = note\nmode = live\nfolds = a b 3 -1 4.5 9 # not a comment\ncallouts = zz o12 c0123456789abcdef\n"
+                          "[tab.2]\npath = b.md\nview = note\nmode = live\nfolds =\ncallouts =\n[tab.3]\npath = c.md\nview = note\nmode = live\n";
+        CHECK(ex_ws_deserialize(re, bad, strlen(bad)) == 0);
+        CHECK(strcmp(ex_ws_tab(re, 1)->folds, "3 9") == 0 && strcmp(ex_ws_tab(re, 1)->callouts, "c0123456789abcdef") == 0);
+        CHECK(ex_ws_tab(re, 2)->folds[0] == 0 && ex_ws_tab(re, 2)->callouts[0] == 0 && ex_ws_tab(re, 3)->folds[0] == 0 && ex_ws_tab(re, 3)->callouts[0] == 0);   /* an old file has none */
+    }
+
+    /* another file in the same tab: its folds are not these */
+    CHECK(ex_ws_set_tab_path(ws, a, "other.md", "note") == 0);
+    CHECK(ex_ws_tab(ws, a)->folds[0] == 0 && ex_ws_tab(ws, a)->callouts[0] == 0);
+    ex_ws_close_tab(ws, a);
+    ex_ws_close_tab(ws, b);
+    ex_ws_free(ws); ex_ws_free(re);
+}
+
 int main(int argc, char **argv) {
     int layout = argc < 2 || strcmp(argv[1], "session") != 0, session = argc < 2 || strcmp(argv[1], "layout") != 0;
     if (layout) {
@@ -320,6 +387,7 @@ int main(int argc, char **argv) {
     if (session) {
         test_session_restore();
         test_damaged_and_unknown();
+        test_view_state();
     }
     if (failures) { fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     puts("workspace tests: ok");

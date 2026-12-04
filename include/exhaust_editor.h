@@ -308,6 +308,12 @@ void ex_editor_set_folding(ExEditor *e, int headings, int lists);
 void ex_editor_fold(ExEditor *e, ExFoldCmd cmd);
 size_t ex_editor_fold_count(ExEditor *e);      /* folded regions that hide something now */
 size_t ex_editor_region_count(ExEditor *e);    /* regions that could be folded */
+/* The header lines (from 0, ascending) of the folded regions, for the session (W9). Writes at most `cap` to `out` and returns how many there are; -1 when this editor
+ * does not fold (a plain field, or both `fold_heading` and `fold_indent` off), so the caller keeps what it saved. */
+long ex_editor_folded_lines(ExEditor *e, size_t *out, size_t cap);
+/* Folds the regions whose header lines are given and no other (the editor's folds are replaced); a line that is not the header of a region is ignored. Returns how many
+ * were folded. Call it after the mode is set; a caret inside a folded region opens it at the next sync, as typing there does. */
+size_t ex_editor_set_folded_lines(ExEditor *e, const size_t *lines, size_t n);
 int ex_editor_line_hidden(ExEditor *e, size_t line);
 size_t ex_editor_row_count(ExEditor *e);       /* lines shown: all lines minus the hidden ones */
 size_t ex_editor_row_of_line(ExEditor *e, size_t line);

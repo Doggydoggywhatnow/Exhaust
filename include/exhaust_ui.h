@@ -171,6 +171,8 @@ void ex_reading_set_scroll(ExWidget *w, float y);
 void ex_ui_request_frame(void);
 int ex_ui_take_frame_request(void);
 void ex_reading_scroll_smooth(ExWidget *w, float dy);   /* the wheel: eases towards the place */
+char *ex_reading_callout_state(const ExWidget *w);               /* the callouts the reader toggled, as the session writes them (W9; malloc'ed, "" for none) */
+void ex_reading_set_callout_state(ExWidget *w, const char *state);
 void ex_reading_set_properties(ExWidget *w, int mode);   /* the setting properties_in_document for a note's page: 0 visible (a table), 1 hidden, 2 source (a code block); a page never told shows none */
 void ex_reading_set_options(ExWidget *w, int strict_line_breaks, int readable_line_length);   /* the settings editor.strict_line_breaks and editor.readable_line_length */
 void ex_reading_set_page_scale(ExWidget *w, float f);

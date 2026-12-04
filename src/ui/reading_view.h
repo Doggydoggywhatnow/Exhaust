@@ -52,6 +52,25 @@ int ex_readingview_diagram_pending(const ExReadingView *v);
  * header row, then the body rows (the delimiter row is not drawn); the rectangle is in the view's content coordinates, so on screen it is at (viewport x + x,
  * viewport y + y - scroll). Empty until the view has been laid out. */
 size_t ex_readingview_cell_count(const ExReadingView *v);
+
+/* Find in the page (W9). `f` (compiled by the find bar, which owns it) is searched in the text of the page as drawn; every match is drawn behind its text and the
+ * current one in the selection color. A new pattern goes to the first match at or below the top of the page. NULL ends the find (the view then keeps nothing). The
+ * matches exist once the page has been laid out (the next draw, or at once when it already was). At most 10,000 matches are kept. */
+struct ExFind;
+void ex_readingview_set_find(ExReadingView *v, struct ExFind *f);
+size_t ex_readingview_find_count(const ExReadingView *v);
+size_t ex_readingview_find_current(const ExReadingView *v);        /* 1 to the count, or 0 when no match is current */
+int ex_readingview_find_failed(const ExReadingView *v);            /* 1 when the pattern took too long to match */
+unsigned long ex_readingview_find_generation(const ExReadingView *v);   /* grows whenever the matches or the current one change: the find bar looks at it each frame */
+int ex_readingview_find_step(ExReadingView *v, int dir);          /* next (dir >= 0) or previous match, wrapping; scrolls only if it is not on screen; 1 if there is one */
+const char *ex_readingview_find_text(const ExReadingView *v, size_t *len);   /* the text searched (for tests) */
+int ex_readingview_find_match(const ExReadingView *v, size_t i, size_t *start, size_t *end);
+int ex_readingview_find_rect(const ExReadingView *v, ExRenderer *r, size_t i, float *x, float *y, float *w, float *h);   /* where match i is drawn (its first band), for tests */
+
+/* What the reader toggled in the callouts, as the session writes it (`c` or `o` and 16 hexadecimal digits for each, separated by spaces; malloc'ed, "" for none). The
+ * state survives a new text (an edit) and is what a tab keeps (docs/formats.md, View state that stays). */
+char *ex_readingview_callout_state(const ExReadingView *v);
+void ex_readingview_set_callout_state(ExReadingView *v, const char *state);
 int ex_readingview_cell(const ExReadingView *v, size_t i, int *row, int *col, float *x, float *y, float *w, float *h);
 
 #endif
