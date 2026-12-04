@@ -911,7 +911,7 @@ void ex_panes_free(ExPanes *p) {
 
 /* ---- sidebars ---- */
 
-typedef struct SidebarState { ExUi *ui; ExWorkspace *ws; ExSide side; int dragging, keep_width; float origin; ExWidget *sidebar, *divider, *line, *edge; } SidebarState;
+typedef struct SidebarState { ExUi *ui; ExWorkspace *ws; ExSide side; int dragging, keep_width; float origin; ExWidget *sidebar, *divider, *line, *edge, *eline; } SidebarState;
 
 /* The widest the sidebar can be, in pixels at 100%: the window minus the ribbon and the other sidebar. When the other sidebar is
  * shown, the main text view between them may shrink all the way to its two divider strips (its text wraps down to one character a
@@ -948,6 +948,7 @@ void ex_sidebar_sync(ExWidget *sb) {
     if (st->divider) st->divider->hidden = !visible;
     if (st->edge) st->edge->hidden = visible;                       /* a hidden sidebar leaves a handle at the window's edge to pull it back */
     if (st->line) st->line->bg_token = st->dragging ? EX_COLOR_ACCENT : EX_COLOR_BORDER;
+    if (st->eline) st->eline->bg_token = st->dragging ? EX_COLOR_ACCENT : EX_COLOR_BORDER;     /* the handle of a hidden sidebar looks like the divider of a shown one */
 }
 
 /* Where a drag has reached, as the sidebar's width in pixels at 100%. It is measured from the sidebar's outer edge (the window's edge
@@ -1029,19 +1030,25 @@ ExWidget *ex_sidebar_divider_create(ExWidget *sidebar) {
     return d;
 }
 
-/* The handle of a hidden sidebar, at the window's edge (put it last in the row for the right sidebar, before the left sidebar for the left one). */
+/* The handle of a hidden sidebar, at the window's edge (put it last in the row for the right sidebar, before the left sidebar for the left one). It looks like the divider of a shown
+ * sidebar, and like the two dividers that are all that is left of a main text view squeezed away: a thin line in the colour of borders in the middle of a narrow strip (the strip is
+ * what is grabbed), and the accent colour while it is dragged. */
 ExWidget *ex_sidebar_edge_create(ExWidget *sidebar) {
     SidebarState *st = sidebar ? sidebar->owned : NULL;
-    ExWidget *e;
+    ExWidget *e, *line;
     if (!st) return NULL;
     e = ex_widget_box(st->ui, 1, st->side == EX_SIDE_RIGHT ? "Show right sidebar" : "Show left sidebar");
+    line = ex_widget_box(st->ui, 1, "Show sidebar line");
     if (!e) return NULL;
-    e->width = ex_size_px(st->ui, 8); e->height = ex_size_grow();
-    e->bg_token = EX_COLOR_BORDER;
+    e->width = ex_size_px(st->ui, 6); e->height = ex_size_grow(); e->align_x = 1;
     e->cursor = 1;
     e->on_mouse = divider_mouse; e->on_mouse_user = st;
     e->hidden = ex_ws_sidebar_visible(st->ws, st->side);
-    st->edge = e;
+    if (line) {
+        line->width = ex_size_px(st->ui, 1); line->height = ex_size_grow(); line->bg_token = EX_COLOR_BORDER;
+        ex_widget_add(e, line);
+    }
+    st->edge = e; st->eline = line;
     return e;
 }
 
