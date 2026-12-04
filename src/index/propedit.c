@@ -49,17 +49,34 @@ static void put_quoted(B *b, const char *s) {
     bstr(b, "\"");
 }
 
-static void put_scalar(B *b, int type, const char *v) {
-    if (type == EX_PROP_LINKS || (type == EX_PROP_TEXT && needs_quote(v)) || (type == EX_PROP_LIST && (needs_quote(v) || strstr(v, "[[")))) put_quoted(b, v);
+/* flow: the item stands inside [ ... ], where a comma, a bracket or a brace ends or opens something, so it needs quotes too */
+static void put_scalar(B *b, int type, const char *v, int flow) {
+    if (type == EX_PROP_LINKS || (type == EX_PROP_TEXT && needs_quote(v)) || (type == EX_PROP_LIST && (needs_quote(v) || strstr(v, "[[") || (flow && strpbrk(v, ",[]{}"))))) put_quoted(b, v);
     else bstr(b, v);
 }
 
-/* The lines of a property ("name: value\n" or a block list). */
-static char *format_prop(const char *name, int type, const char *value, size_t *n) {
+/* The lines of a property ("name: value\n", a block list, or with flow a list on one line as the note had it: "name: [a, b]\n"). */
+static char *format_prop(const char *name, int type, const char *value, size_t *n, int flow) {
     B b = {0};
     if (type == EX_PROP_LIST) {
         if (!value[0]) { bstr(&b, name); bstr(&b, ": []\n"); }
-        else {
+        else if (flow) {
+            const char *s = value;
+            bstr(&b, name); bstr(&b, ": [");
+            for (;;) {
+                const char *e = strchr(s, '\n');
+                size_t len = e ? (size_t)(e - s) : strlen(s);
+                char *item = malloc(len + 1);
+                if (!item) { b.oom = 1; break; }
+                memcpy(item, s, len); item[len] = 0;
+                put_scalar(&b, EX_PROP_LIST, item, 1);
+                free(item);
+                if (!e) break;
+                bstr(&b, ", ");
+                s = e + 1;
+            }
+            bstr(&b, "]\n");
+        } else {
             const char *s = value;
             bstr(&b, name); bstr(&b, ":\n");
             for (;;) {
@@ -68,14 +85,14 @@ static char *format_prop(const char *name, int type, const char *value, size_t *
                 char *item = malloc(len + 1);
                 if (!item) { b.oom = 1; break; }
                 memcpy(item, s, len); item[len] = 0;
-                bstr(&b, "  - "); put_scalar(&b, EX_PROP_LIST, item); bstr(&b, "\n");
+                bstr(&b, "  - "); put_scalar(&b, EX_PROP_LIST, item, 0); bstr(&b, "\n");
                 free(item);
                 if (!e) break;
                 s = e + 1;
             }
         }
     } else {
-        bstr(&b, name); bstr(&b, ": "); put_scalar(&b, type, value); bstr(&b, "\n");
+        bstr(&b, name); bstr(&b, ": "); put_scalar(&b, type, value, 0); bstr(&b, "\n");
     }
     if (b.oom) { free(b.v); return NULL; }
     if (n) *n = b.n;
@@ -137,6 +154,16 @@ static char *follow_eol(const char *text, size_t len, char *lines, size_t *flen)
     return out;
 }
 
+/* Was the property written as a list on its own line, "name: [a, b]"? (A list that is edited keeps its style.) */
+static int is_flow_list(const char *text, const ExXProp *p) {
+    size_t i = p->start;
+    if (p->type != EX_PROP_LIST) return 0;
+    while (i < p->end && text[i] != '\n' && text[i] != ':') i++;
+    if (i >= p->end || text[i] != ':') return 0;
+    for (i++; i < p->end && (text[i] == ' ' || text[i] == '\t'); i++) {}
+    return i < p->end && text[i] == '[';
+}
+
 char *ex_prop_text_set(const char *text, size_t len, const char *name, int type, const char *value, size_t *out_len) {
     ExExtract *x;
     const ExXProp *p;
@@ -146,11 +173,11 @@ char *ex_prop_text_set(const char *text, size_t len, const char *name, int type,
     if (!valid_key(name)) return NULL;
     x = ex_extract(text, len);
     if (!x) return NULL;
-    lines = format_prop(name, type, value, &flen);
+    p = find_prop(x, name);
+    lines = format_prop(name, type, value, &flen, p && type == EX_PROP_LIST && is_flow_list(text, p));
     if (lines) lines = follow_eol(text, len, lines, &flen);
     { const char *nl = memchr(text, '\n', len); crlf = nl && nl > text && nl[-1] == '\r'; }
     if (!lines) { ex_extract_free(x); return NULL; }
-    p = find_prop(x, name);
     if (p) out = splice(text, len, p->start, p->end, lines, flen, out_len);
     else if (x->front_end > x->front_start) {
         if (!x->front_valid) out = NULL;
@@ -225,7 +252,7 @@ char *ex_prop_text_retype(const char *text, size_t len, const char *name, int ty
     case EX_PROP_LINKS: if (!strstr(val, "[[")) { memmove(val + 2, val, strlen(val) + 1); val[0] = '['; val[1] = '['; strcat(val, "]]"); } break;
     default: break;
     }
-    lines = format_prop(name, type, val, &flen);
+    lines = format_prop(name, type, val, &flen, type == EX_PROP_LIST && is_flow_list(text, p));
     if (lines) out = splice(text, len, p->start, p->end, lines, flen, out_len);
 done:
     free(lines); free(val);

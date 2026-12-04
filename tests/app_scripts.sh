@@ -826,7 +826,7 @@ aliases:
 
 Body line one.
 '
-if [ "$(cat "$work/prop_chips/Home.md")" = "$(printf -- '---\ntitle: Plan\ndone: false\ncount: 3\ndue: 2026-12-04\ntags:\n  - a\n  - b\n  - c\n  - d\n  - e\naliases:\n  - x\n  - y\n---\n\n# Plan\n\nBody line one.\n')" ]; then echo "ok: a list of the drawn properties was edited as chips, in two properties, and no other line of the note changed"; else echo "FAILED: the chips' edit changed the note wrongly: $(cat "$work/prop_chips/Home.md")"; fail=1; fi
+if [ "$(cat "$work/prop_chips/Home.md")" = "$(printf -- '---\ntitle: Plan\ndone: false\ncount: 3\ndue: 2026-12-04\ntags: [a, b, c, d, e]\naliases:\n  - x\n  - y\n---\n\n# Plan\n\nBody line one.\n')" ]; then echo "ok: a list of the drawn properties was edited as chips, in two properties, and no other line of the note changed"; else echo "FAILED: the chips' edit changed the note wrongly: $(cat "$work/prop_chips/Home.md")"; fail=1; fi
 reset_state
 
 # numbered lists keep their numbers (W4): Enter in the middle of a list renumbers the items after the new one

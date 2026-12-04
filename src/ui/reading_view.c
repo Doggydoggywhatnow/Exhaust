@@ -643,12 +643,13 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
         case EX_RBK_TABLE_ROW: {
             /* the table's rows are laid out together, so the columns line up */
             size_t j = i, rows, k, cols = 0, c;
-            float *cw, total = 0, rowh = line_height(&L, L.base) + 0.5f * em, y = L.y;
+            float *cw, *mw, total = 0, rowh = line_height(&L, L.base) + 0.5f * em, y = L.y, avail_t = x0 + col_w - L.x_left;
             while (j < nb && blk(v, j)->kind == EX_RBK_TABLE_ROW && blk(v, j)->nframes == b->nframes) j++;
             rows = j - i;
             for (k = i; k < j; k++) if (blk(v, k)->ncells > cols) cols = blk(v, k)->ncells;
             cw = calloc(cols ? cols : 1, sizeof *cw);
-            if (!cw) break;
+            mw = calloc(cols ? cols : 1, sizeof *mw);
+            if (!cw || !mw) { free(cw); free(mw); break; }
             for (k = i; k < j; k++) {
                 const ExRBlock *rb = blk(v, k);
                 for (c = 0; c < rb->ncells; c++) {
@@ -660,21 +661,64 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
                     }
                     wcell += em;
                     if (wcell > cw[c]) cw[c] = wcell;
+                    for (q = 0; q < rb->cells[c].n; q++) {                 /* the widest word of the column: a cell is not made narrower than that while it can wrap */
+                        const char *tx = rb->cells[c].spans[q].text ? rb->cells[c].spans[q].text : "";
+                        size_t a = 0, tl = strlen(tx);
+                        ExFont *tf = font_for(&L, rb->cells[c].spans[q].style | (rb->header_row ? EX_RS_BOLD : 0));
+                        while (a < tl) {
+                            size_t z = a;
+                            float ww;
+                            while (z < tl && tx[z] != ' ' && tx[z] != '\n') z++;
+                            ww = z > a ? ex_text_measure(r, tf, L.base, tx + a, z - a) + em : 0;
+                            if (ww > mw[c]) mw[c] = ww;
+                            a = z + 1;
+                        }
+                    }
                 }
             }
-            for (c = 0; c < cols; c++) total += cw[c];
-            if (total > x0 + col_w - L.x_left) { float k2 = (x0 + col_w - L.x_left) / total; for (c = 0; c < cols; c++) cw[c] *= k2; total = x0 + col_w - L.x_left; }
+            for (c = 0; c < cols; c++) { if (mw[c] > cw[c]) mw[c] = cw[c]; total += cw[c]; }
+            if (total > avail_t) {
+                /* too wide for the page: every column keeps its widest word whole, and what is left is shared in proportion to what each column would still want, so a short key column is not squeezed with a long value */
+                float minsum = 0, want = 0, room;
+                for (c = 0; c < cols; c++) { minsum += mw[c]; want += cw[c] - mw[c]; }
+                if (minsum >= avail_t) { for (c = 0; c < cols; c++) cw[c] = mw[c] * avail_t / minsum; }
+                else {
+                    room = avail_t - minsum;
+                    for (c = 0; c < cols; c++) cw[c] = mw[c] + (want > 0 ? (cw[c] - mw[c]) * room / want : 0);
+                }
+                total = avail_t;
+            }
             for (k = i; k < j; k++) {
                 const ExRBlock *rb = blk(v, k);
-                float x = L.x_left;
+                float x = L.x_left, rh = rowh;
+                size_t tc0 = v->ntcells, ti;
                 Op line;
                 memset(&line, 0, sizeof line);
                 line.kind = OP_RULE; line.x = L.x_left; line.y = y; line.w = total; line.h = 1.0f * scale; line.fg = EX_COLOR_BORDER; line.link = -1; line.toggle = -1;
                 push_op(&v->ops, &v->nops, &v->capops, &line);
                 for (c = 0; c < rb->ncells; c++) {
                     size_t q;
-                    float xx = x + 0.5f * em / 2.0f;
+                    float xx = x + 0.5f * em / 2.0f, wnat = em;
+                    int wraps;
                     for (q = 0; q < rb->cells[c].n; q++) {
+                        const char *tx = rb->cells[c].spans[q].text ? rb->cells[c].spans[q].text : "";
+                        wnat += ex_text_measure(r, font_for(&L, rb->cells[c].spans[q].style | (rb->header_row ? EX_RS_BOLD : 0)), L.base, tx, strlen(tx));
+                    }
+                    wraps = wnat > cw[c] + 0.5f;
+                    if (wraps) {                                           /* a cell that does not fit on one line wraps inside its column, from its top; the row is as high as its tallest cell */
+                        size_t n0 = v->nops, oi;
+                        float save_l = L.x_left, save_r = L.x_right, save_y = L.y;
+                        L.x_left = x + 0.25f * em; L.x_right = x + cw[c] - 0.25f * em; L.y = y + 0.5f * em;
+                        flow(&L, rb->cells[c].spans, rb->cells[c].n, rb->header_row ? EX_RS_BOLD : 0, 1.0f, EX_COLOR_TEXT);
+                        if (L.y - y > rh) rh = L.y - y;
+                        for (oi = n0; oi < v->nops; oi++) {                /* a word wider than the column is cut at its edge, as an unwrapped cell's text is */
+                            Op *wo = &v->ops[oi];
+                            wo->flags |= 0x1000;
+                            if (wo->x + wo->w > x + cw[c]) wo->w = x + cw[c] > wo->x ? x + cw[c] - wo->x : 0;
+                        }
+                        L.x_left = save_l; L.x_right = save_r; L.y = save_y;
+                    }
+                    for (q = 0; q < (wraps ? 0 : rb->cells[c].n); q++) {
                         const ExRSpan *s = &rb->cells[c].spans[q];
                         Op op;
                         unsigned st = s->style | (rb->header_row ? EX_RS_BOLD : 0);
@@ -698,11 +742,12 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
                     if (v->ntcells < v->captc) { struct TCell *tc = &v->tcells[v->ntcells++]; tc->x = x; tc->y = y; tc->w = cw[c]; tc->h = rowh; tc->row = (int)(k - i); tc->col = (int)c; }
                     x += cw[c];
                 }
-                y += rowh;
+                for (ti = tc0; ti < v->ntcells; ti++) v->tcells[ti].h = rh;      /* every cell of the row is as high as the row */
+                y += rh;
             }
             { Op line; memset(&line, 0, sizeof line); line.kind = OP_RULE; line.x = L.x_left; line.y = y; line.w = total; line.h = 1.0f * scale; line.fg = EX_COLOR_BORDER; line.link = -1; line.toggle = -1; push_op(&v->ops, &v->nops, &v->capops, &line); }
             L.y = y;
-            free(cw);
+            free(cw); free(mw);
             (void)rows;
             i = j - 1;
             break;

@@ -150,6 +150,37 @@ static void test_edits(void) {
     out = ex_prop_text_set(s, len, "tags", EX_PROP_LIST, "one\ntwo words\nthree", &n);
     CHECK(out && strstr(out, "tags:\n  - one\n  - two words\n  - three\naliases:") && strstr(out, "# Alpha\n\nBody with"));
     free(out);
+    /* a list that was written on one line stays on one line when it is edited (ISSUES 108); nothing else in the note moves */
+    {
+        const char *f = "---\ntags: [a, b]\naliases:   [ x,y ]\nstatus: ok\n---\nbody\n";
+        size_t fl = strlen(f), fn = 0;
+        char *o = ex_prop_text_set(f, fl, "tags", EX_PROP_LIST, "a\nb\nc", &fn);
+        CHECK(o && !strcmp(o, "---\ntags: [a, b, c]\naliases:   [ x,y ]\nstatus: ok\n---\nbody\n"));
+        free(o);
+        o = ex_prop_text_set(f, fl, "aliases", EX_PROP_LIST, "q\nr", &fn);               /* the spaces inside the brackets are the property's own */
+        CHECK(o && !strcmp(o, "---\ntags: [a, b]\naliases: [q, r]\nstatus: ok\n---\nbody\n"));
+        free(o);
+        o = ex_prop_text_set(f, fl, "tags", EX_PROP_LIST, "a\nx, y\n[[Note]]\n3\nfoo]", &fn);   /* what a flow list cannot hold bare is quoted */
+        CHECK(o && strstr(o, "tags: [a, \"x, y\", \"[[Note]]\", \"3\", \"foo]\"]\n"));
+        if (o) {
+            ExExtract *x2 = ex_extract(o, fn);
+            CHECK(x2 && x2->front_valid && x2->nprops == 3 && !strcmp(x2->props[0].value, "a\nx, y\n[[Note]]\n3\nfoo]"));   /* the items read back as they were written */
+            if (x2) ex_extract_free(x2);
+        }
+        free(o);
+        o = ex_prop_text_set(f, fl, "tags", EX_PROP_LIST, "", &fn);
+        CHECK(o && !strcmp(o, "---\ntags: []\naliases:   [ x,y ]\nstatus: ok\n---\nbody\n"));
+        free(o);
+        o = ex_prop_text_set(f, fl, "status", EX_PROP_LIST, "ok\nmore", &fn);              /* a text that becomes a list is a block list (it was not a list before) */
+        CHECK(o && strstr(o, "status:\n  - ok\n  - more\n"));
+        free(o);
+        {
+            const char *c = "---\r\ntags: [a]\r\nx: 1\r\n---\r\nbody\r\n";
+            o = ex_prop_text_set(c, strlen(c), "tags", EX_PROP_LIST, "a\nb", &fn);
+            CHECK(o && !strcmp(o, "---\r\ntags: [a, b]\r\nx: 1\r\n---\r\nbody\r\n"));
+            free(o);
+        }
+    }
     /* a new property goes before the closing dashes; a note without frontmatter gets one */
     out = ex_prop_text_set(s, len, "author", EX_PROP_TEXT, "Ann", &n);
     {

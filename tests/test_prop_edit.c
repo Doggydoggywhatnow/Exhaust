@@ -1,6 +1,7 @@
 /* prop_edit: the properties of a note, drawn in live preview, are edited where they are drawn (W6b; docs/formats.md, "Editing the properties where they are
  * drawn (W6)"): a click on a value opens an edit box (a checkbox toggles), Enter commits, Escape throws the box away, Tab goes on to the next property, a click
  * elsewhere commits, the x removes a property, the last row adds one. Every change is one undo step and changes only the bytes of that property. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -314,6 +315,24 @@ int main(void) {
     frames(e, 2);
     t = text_of(e); CHECK(strstr(t, "a: 1\ntitle: PlanX\n") != NULL); free(t);
     free_editor(e);
+
+    /* a long value wraps in its cell (ISSUES 109): the cell is taller, the box opens with the whole text, and the Add row's label stays on one line */
+    {
+        const char *longn = "---\ntitle: Plan\ndescription: This is a rather long description of the plan that goes on and on and on for quite a while\n---\nbody";
+        float tx, ty, tw, th2, dx, dy, dw, dh, ax, ay, aw, ah;
+        e = new_editor(longn);
+        ex_editor_set_viewport(e, 0, 0, 480, 4000);                          /* as wide as the real program's page */
+        frames(e, 4);
+        CHECK(ex_editor_prop_cell(e, R, 0, 1, &tx, &ty, &tw, &th2) && ex_editor_prop_cell(e, R, 1, 1, &dx, &dy, &dw, &dh) && ex_editor_prop_cell(e, R, 2, 0, &ax, &ay, &aw, &ah));
+        CHECK(dh > th2 * 1.4f);                                              /* the description is two lines or more */
+        CHECK(ah == th2);                                                    /* "+ Add property" is one line */
+        CHECK(fabsf(ay - (dy + dh)) < 1.5f && fabsf(dy - (ty + th2)) < 1.5f);   /* the rows follow each other */
+        CHECK(click(e, 1, 1, 0));
+        CHECK(box_is(e, "This is a rather long description of the plan that goes on and on and on for quite a while"));
+        key(e, EX_KEY_ESCAPE, 0);
+        CHECK(is_text(e, longn));
+        free_editor(e);
+    }
 
     /* the note closes while a box is open: the text typed in it is written first (ex_editor_prop_box_commit) */
     e = new_editor(NOTE);

@@ -1214,7 +1214,7 @@ static int blk_drawn_at(const ExEditor *e, size_t line) {
 
 static void bview_link(ExRSpanKind kind, const char *target, void *user) { ExEditor *e = user; if (e->blink) e->blink((int)kind, target, e->blink_user); }
 
-#define PE_ADD_ROW "+ Add property"
+#define PE_ADD_ROW "+\xC2\xA0" "Add\xC2\xA0" "property"        /* non-breaking blanks: the label is one word, so its column is never narrower than it */
 static int pinfo_get(ExEditor *e, size_t bi);
 /* The picture of a block: found by what the block says, made when it is needed (at most BVIEWS are kept). */
 static BView *bview_get(ExEditor *e, size_t i) {
