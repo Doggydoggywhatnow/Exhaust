@@ -41,6 +41,9 @@ ExRenderer *ex_renderer_create(const char *title, int width, int height);
 ExRenderer *ex_renderer_create_hidden(const char *title, int width, int height);
 void ex_renderer_show(ExRenderer *r);
 void ex_renderer_destroy(ExRenderer *r);
+/* One slot for what a module keeps for a renderer (the icons' textures): free_fn runs in ex_renderer_destroy before the renderer goes, so textures never outlive it. */
+void ex_renderer_set_cache(ExRenderer *r, void *cache, void (*free_fn)(ExRenderer *r, void *cache));
+void *ex_renderer_cache(const ExRenderer *r);
 const char *ex_render_error(void);
 
 struct SDL_Window *ex_renderer_window(ExRenderer *r);
@@ -62,6 +65,8 @@ int ex_texture_max_size(ExRenderer *r);
 int ex_texture_update_rows(ExTexture *t, const uint8_t *rgba, int y0, int rows);
 /* Draws the part of the texture (sx, sy, sw, sh in texture pixels; sw <= 0 for all of it) into the rectangle; alpha 0..255. */
 void ex_texture_draw(ExRenderer *r, ExTexture *t, float sx, float sy, float sw, float sh, float x, float y, float w, float h, uint8_t alpha, int smooth);
+/* Draws all of the texture into the rectangle with its colour multiplied by c (a white mask takes the colour c) and its alpha by c.a. */
+void ex_texture_draw_color(ExRenderer *r, ExTexture *t, float x, float y, float w, float h, ExColor c, int smooth);
 void ex_texture_free(ExTexture *t);
 
 /* Output size in pixels. */

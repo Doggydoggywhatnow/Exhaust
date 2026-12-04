@@ -146,6 +146,8 @@ typedef enum ExIcon {
 } ExIcon;
 void ex_widget_set_icon(ExWidget *button, int icon);                 /* a square button of the theme's spacing: 3 units */
 void ex_icon_draw(ExRenderer *r, int icon, float x, float y, float w, float h, ExColor c);
+/* How many icon textures were made (an icon at a size is made once for a renderer) and how many icons were drawn: for tests of the cache. */
+void ex_icon_stats(unsigned long *made, unsigned long *drawn);
 /* A slider (5b): a track with a filled part, from min to max in steps of step. Mouse: press or drag sets the value from the pointer.
  * Keyboard (when focused): Left and Down one step less, Right and Up one more, Page Down and Page Up ten steps, Home and End the ends.
  * Its accessible name is "name: value" and follows the value. fn is called with each change the user makes (not by ex_slider_set_value). */

@@ -181,6 +181,22 @@ add_custom_command(OUTPUT ${THEME_C}
     ${THEME_DIR}/exhaust-hc-dark.theme ${THEME_DIR}/exhaust-hc-light.theme
   COMMENT "Embedding built-in themes")
 
+# The icons: SVG files in data/icons/, embedded as C arrays (the names are those of ICON_LIST in src/ui/icons.c) and drawn by nanosvg.
+set(ICON_NAMES files search bookmark backlinks links tags properties file_properties outline footnotes new_note new_folder sort expand more palette graph canvas theme
+  sidebar_left sidebar_right mode trash copy external move clipboard chevron_right chevron_down gear wand arrow_left arrow_right book play pause volume)
+set(ICONS_C ${CMAKE_CURRENT_BINARY_DIR}/icons_embedded.c)
+set(ICON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/data/icons)
+set(ICON_ARGS "")
+set(ICON_DEPS "")
+foreach(n IN LISTS ICON_NAMES)
+  list(APPEND ICON_ARGS ex_icon_svg_${n} ${ICON_DIR}/${n}.svg)
+  list(APPEND ICON_DEPS ${ICON_DIR}/${n}.svg)
+endforeach()
+add_custom_command(OUTPUT ${ICONS_C}
+  COMMAND embed ${ICONS_C} ${ICON_ARGS}
+  DEPENDS embed ${ICON_DEPS}
+  COMMENT "Embedding the SVG icons")
+
 # ---- Libraries ----
 add_library(exhaust_core STATIC src/version.c)
 target_include_directories(exhaust_core PUBLIC include ${CMAKE_CURRENT_BINARY_DIR}/include)
@@ -511,8 +527,8 @@ target_link_libraries(exhaust_pdf PUBLIC SDL3::SDL3-static)
 add_library(exhaust_theme STATIC src/ui/theme.c src/ui/theme_data.c src/settings/themes.c ${THEME_C})
 target_include_directories(exhaust_theme PUBLIC include)
 target_link_libraries(exhaust_theme PUBLIC exhaust_ini exhaust_platform SDL3::SDL3-static)
-add_library(exhaust_ui STATIC src/ui/diagramdraw.c src/ui/graphview.c src/ui/canvasview.c src/ui/baseview.c src/ui/imageview.c src/ui/imagecache.c src/ui/audioview.c src/ui/mediaview.c src/ui/pdfview.c src/ui/slider.c src/ui/graph_panel.c src/ui/explorer.c src/ui/sample_window.c src/ui/ui_a11y.c src/ui/editor.c src/ui/editor_layout.c src/ui/editor_fold.c src/ui/editor_keys.c src/ui/editor_format.c src/ui/editor_table.c src/ui/editor_smart.c src/ui/settings_view.c src/ui/settings_rows.c src/ui/findbar.c src/ui/reading_view.c src/ui/ui.c src/ui/list.c src/ui/icons.c src/ui/service.c src/ui/views.c src/ui/popwin.c src/ui/ribbon.c src/ui/statusbar.c src/ui/dialogs.c src/ui/history_dialog.c src/ui/panels.c src/ui/fileactions.c src/ui/editor_menu.c src/ui/calendar.c src/ui/fileprops.c src/ui/panes.c src/ui/vault_screen.c)
-target_include_directories(exhaust_ui PUBLIC include PRIVATE src/ui)
+add_library(exhaust_ui STATIC src/ui/diagramdraw.c src/ui/graphview.c src/ui/canvasview.c src/ui/baseview.c src/ui/imageview.c src/ui/imagecache.c src/ui/audioview.c src/ui/mediaview.c src/ui/pdfview.c src/ui/slider.c src/ui/graph_panel.c src/ui/explorer.c src/ui/sample_window.c src/ui/ui_a11y.c src/ui/editor.c src/ui/editor_layout.c src/ui/editor_fold.c src/ui/editor_keys.c src/ui/editor_format.c src/ui/editor_table.c src/ui/editor_smart.c src/ui/settings_view.c src/ui/settings_rows.c src/ui/findbar.c src/ui/reading_view.c src/ui/ui.c src/ui/list.c src/ui/icons.c src/ui/service.c src/ui/views.c src/ui/popwin.c src/ui/ribbon.c src/ui/statusbar.c src/ui/dialogs.c src/ui/history_dialog.c src/ui/panels.c src/ui/fileactions.c src/ui/editor_menu.c src/ui/calendar.c src/ui/fileprops.c src/ui/panes.c src/ui/vault_screen.c ${ICONS_C})
+target_include_directories(exhaust_ui PUBLIC include PRIVATE src/ui third_party/nanosvg)
 target_link_libraries(exhaust_ui PUBLIC exhaust_plugins exhaust_diagram exhaust_pdf exhaust_mpv exhaust_audio exhaust_image exhaust_base exhaust_canvas exhaust_theme exhaust_layout exhaust_nav exhaust_index exhaust_spell exhaust_settings exhaust_find exhaust_render exhaust_buffer exhaust_vault exhaust_a11y exhaust_workspace exhaust_markdown clay_impl)
 if(NOT MSVC)
   target_link_libraries(exhaust_ui PUBLIC m)

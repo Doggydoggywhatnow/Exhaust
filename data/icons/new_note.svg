@@ -1,0 +1,5 @@
+<!-- A mask: drawn in the colour of the button that shows it (src/ui/icons.c). 24 x 24 grid, 2 wide strokes. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3.6" y="2.8" width="11" height="17.4" rx="2"/>
+<path d="M6.6 8.4H11.6M6.6 12.4H11.6M18.4 14.2V21M15 17.6H21.8"/>
+</svg>

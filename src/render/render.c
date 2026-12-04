@@ -19,6 +19,8 @@ struct ExRenderer {
     ExAtlas *atlas;
     ExFontLib *fonts;
     float display_scale, zoom;
+    void *cache;                                       /* what a module keeps for this renderer: textures belong to it (ex_renderer_set_cache) */
+    void (*cache_free)(ExRenderer *r, void *cache);
 };
 
 static char g_error[256] = "";
@@ -60,8 +62,13 @@ static ExRenderer *create_window(const char *title, int width, int height, int h
     return r;
 }
 
+void ex_renderer_set_cache(ExRenderer *r, void *cache, void (*free_fn)(ExRenderer *r, void *cache)) { if (r) { r->cache = cache; r->cache_free = free_fn; } }
+void *ex_renderer_cache(const ExRenderer *r) { return r ? r->cache : NULL; }
+
 void ex_renderer_destroy(ExRenderer *r) {
     if (!r) return;
+    if (r->cache_free) r->cache_free(r, r->cache);                          /* its textures go before the renderer they belong to */
+    r->cache = NULL; r->cache_free = NULL;
     ex_atlas_destroy(r->atlas);
     ex_fontlib_destroy(r->fonts);
     if (r->renderer) SDL_DestroyRenderer(r->renderer);
@@ -165,6 +172,16 @@ void ex_texture_draw(ExRenderer *r, ExTexture *t, float sx, float sy, float sw, 
     SDL_SetTextureAlphaMod(t->tex, alpha);
     if (sw > 0.0f && sh > 0.0f) { src.x = sx; src.y = sy; src.w = sw; src.h = sh; SDL_RenderTexture(r->renderer, t->tex, &src, &dst); }
     else SDL_RenderTexture(r->renderer, t->tex, NULL, &dst);
+}
+
+void ex_texture_draw_color(ExRenderer *r, ExTexture *t, float x, float y, float w, float h, ExColor c, int smooth) {
+    SDL_FRect dst;
+    if (!r || !t || w <= 0.0f || h <= 0.0f) return;
+    dst.x = x; dst.y = y; dst.w = w; dst.h = h;
+    SDL_SetTextureScaleMode(t->tex, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    SDL_SetTextureColorMod(t->tex, c.r, c.g, c.b);
+    SDL_SetTextureAlphaMod(t->tex, c.a);
+    SDL_RenderTexture(r->renderer, t->tex, NULL, &dst);
 }
 
 void ex_texture_free(ExTexture *t) { if (t) { if (t->tex) SDL_DestroyTexture(t->tex); free(t); } }

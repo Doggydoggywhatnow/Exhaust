@@ -130,7 +130,7 @@ The README's features, made as good as their wording. Sketches; each gets a full
 | D8 | Canvas to the end | export as image, group background, follow a card's `subpath`, Markdown in text cards, the ISSUES 56 list |
 | D9 | Importers you can trust | a preview of what an import will do, an undo (a list of what it made), a single-file chooser, encodings (74); then the *(later)* importers by demand (Evernote, Notion, Google Keep, Apple Notes) |
 | D10 | Panes and pop-outs to parity | pop-outs with the pane menu, find bar, dialogs and status bar, tabs between windows (52); stacking views vertically (GitHub issue 1); *Move to right sidebar* in the tab menu (44); the main window's place restored |
-| D11 | A design pass | every screen in light, dark and both high-contrast themes at 100, 150 and 200 percent and at narrow widths against `screenshots/`; the Midori notebook look the README names; icons from SVG (GitHub issue 3); the light theme of ISSUES 33 and 38 |
+| D11 | A design pass | every screen in light, dark and both high-contrast themes at 100, 150 and 200 percent and at narrow widths against `screenshots/`; the Midori notebook look the README names; icons from SVG (GitHub issue 3: done 2026-12-04, `data/icons/`); the light theme of ISSUES 33 and 38 |
 | D12 | Scale | a 50,000-note vault: start, search that is bounded (18), graph layout and draw, the status bar's word count on a worker (51); only if T5's slope says it matters, otherwise later |
 
 ## 10. M6 0.3.0 Reach
