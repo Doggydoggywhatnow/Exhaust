@@ -44,6 +44,7 @@ typedef struct LLine {
     int rule;                    /* draw a horizontal rule (a hidden --- line) */
     int quote_depth;
     char *text;                  /* a copy of the line's text; the runs point into it */
+    int cached, refs;            /* cached: the editor's layout cache owns it (do not free; refs counts who is using it); 0: the caller frees it with ll_free */
 } LLine;
 
 typedef struct LEnv {

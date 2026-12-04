@@ -29,6 +29,13 @@ typedef struct CachedLine {
     int valid;
 } CachedLine;
 
+/* The layout of a line in source mode or live preview (runs, shaped text) kept while nothing it depends on has changed: the text (the document's version, which also
+ * stands for its Markdown tokens), the selections (live preview shows the syntax where the carets are), the size, the scale, the font and the fonts the system offered
+ * as a fallback, the mode. Every place that wants a line's x positions used to build it again (and shape its text again): a frame did that two or three times for each
+ * line on screen, whether or not anything had changed. */
+#define LAYOUT_CACHE 96
+typedef struct LCEntry { LLine *l; size_t line, ls, le; const ExDoc *doc; unsigned long ver, sel, fontgen, used; float size, scale; int mode; uint32_t font; } LCEntry;
+
 /* Rendered blocks of live preview: a table, an equation, a Mermaid diagram, a picture on a line of its own and the properties are drawn as the reading view draws
  * them while the caret is outside, and show their source while it is inside. A block is its lines [first, last]: the lines after the first are hidden (as in a fold) and
  * the first takes as many rows as the picture is high. */
@@ -62,6 +69,8 @@ struct ExEditor {
     int have_clip;
     CachedLine cache[CACHE_LINES];
     unsigned long tick;
+    LCEntry lc[LAYOUT_CACHE]; unsigned long lc_tick;
+    ExEditorStats stats;         /* counts of work done, for the tests that check what a frame costs (counts, not clocks) */
     size_t drag_anchor;
     int dragging;
     unsigned long caret_dirty;
@@ -117,9 +126,11 @@ struct ExEditor {
     /* soft wrap: a long line is shown on several rows, cut where the viewport is full */
     int wrap;
     uint32_t *nseg; size_t wn;   /* the rows each line takes; 0: not measured yet (an estimate stands in) */
+    uint32_t *est;               /* the estimate for a line not measured yet, worked out once (0: not yet): it took two lookups in the text for each line, at every call of wrap_prefix */
     size_t *vpre; int vpre_ok;   /* vpre[i]: the first row of line i (a hidden line takes none), vpre[wn]: all rows */
     const ExDoc *wrap_doc; unsigned long wrap_ver; float wrap_w; int wrap_px; uint32_t wrap_font; ExEditorMode wrap_mode;
     size_t wrap_caret;
+    unsigned long wrap_sig;      /* the document version and the selections the caret line's rows were last measured for */
     float avgw;                  /* an average character width, for lines not measured yet */
     size_t last_rows;            /* the rows at the last measure (for the owner that sizes the editor to its text) */
 };
@@ -151,6 +162,7 @@ static void clear_cache(ExEditor *e) {
     int i;
     for (i = 0; i < CACHE_LINES; i++)
         if (e->cache[i].valid) { free(e->cache[i].text); ex_shaped_free(&e->cache[i].sh); e->cache[i].valid = 0; }
+    for (i = 0; i < LAYOUT_CACHE; i++) if (e->lc[i].l) { ll_free(e->lc[i].l); e->lc[i].l = NULL; }      /* nobody is using a layout when the font, the mode or the document is changed */
 }
 
 static void blocks_free(ExEditor *e);
@@ -166,7 +178,7 @@ void ex_editor_free(ExEditor *e) {
     free(e->folded);
     free(e->hid);
     blocks_free(e);
-    free(e->nseg); free(e->vpre);
+    free(e->nseg); free(e->vpre); free(e->est);
     free(e->hl);
     free(e->goal);
     free(e);
@@ -336,23 +348,75 @@ static void ensure_md(ExEditor *e) {
     e->md_valid = 1;
 }
 
-/* The layout of one line, or NULL in plain mode. The caller frees it. */
+/* A number that changes when any selection does (all of them: the syntax of a callout or a list item shows when a caret is anywhere in it). */
+static unsigned long sel_sig(const ExEditor *e) {
+    size_t n = ex_doc_sel_count(e->doc), i;
+    unsigned long h = 1469598103934665603ul ^ (unsigned long)n;
+    for (i = 0; i < n; i++) {
+        ExSel s = ex_doc_sel(e->doc, i);
+        h = (h ^ (unsigned long)s.anchor) * 1099511628211ul;
+        h = (h ^ (unsigned long)s.head) * 1099511628211ul;
+    }
+    return h;
+}
+
+/* The layout of one line, or NULL in plain mode. The layout is shared (the cache owns it): give it back with layout_done, never ll_free. */
 static LLine *layout_of(ExEditor *e, ExRenderer *r, size_t line, size_t *ls_out, size_t *le_out) {
     LEnv env;
-    size_t len, s, en, n;
+    size_t len, s, en, n, i, victim = 0;
     char *t;
     LLine *l;
+    unsigned long ver, sig = 0, fgen;
+    float scale;
+    uint32_t fid;
+    int use_cache;
+    LCEntry *slot;
     if (e->mode == EX_EDITOR_PLAIN || !e->font) return NULL;
     ensure_md(e);
+    ver = ex_doc_version(e->doc);
+    use_cache = ex_doc_sel_count(e->doc) <= 64;                                  /* a great many cursors: not worth keying on */
+    scale = ex_renderer_scale(r); fid = ex_font_id(e->font); fgen = ex_fontlib_generation(ex_renderer_fonts(r));
+    if (use_cache) {
+        sig = sel_sig(e);
+        for (i = 0; i < LAYOUT_CACHE; i++) {
+            LCEntry *c = &e->lc[i];
+            if (c->l && c->line == line && c->ver == ver && c->doc == e->doc && c->sel == sig && c->size == e->size && c->scale == scale && c->mode == (int)e->mode && c->font == fid && c->fontgen == fgen) {
+                c->used = ++e->lc_tick;
+                c->l->refs++;
+                e->stats.layout_hits++;
+                if (ls_out) *ls_out = c->ls;
+                if (le_out) *le_out = c->le;
+                return c->l;
+            }
+        }
+    }
     t = line_text(e, line, &len);
     if (!t) return NULL;
     line_range(e, line, &s, &en, &n);
     env.r = r; env.size = e->size; env.live = e->mode == EX_EDITOR_LIVE; env.md = e->md; env.doc = e->doc; env.line = t; env.ls = s; env.le = en;
     l = ll_build(&env);
     free(t);              /* the runs point into the text: keep a copy that lives as long as the layout */
+    if (l) e->stats.layouts_built++;
     if (ls_out) *ls_out = s;
     if (le_out) *le_out = en;
+    if (!l || !use_cache) return l;
+    slot = NULL;                                                                 /* an empty place, else the one used longest ago that nobody is using */
+    for (i = 0; i < LAYOUT_CACHE; i++) {
+        if (!e->lc[i].l) { slot = &e->lc[i]; break; }
+        if (e->lc[i].l->refs == 0 && (!slot || e->lc[i].used < e->lc[victim].used)) { slot = &e->lc[i]; victim = i; }
+    }
+    if (!slot) return l;                                                         /* all of them are in use: this one is the caller's own */
+    if (slot->l) ll_free(slot->l);
+    slot->l = l; slot->line = line; slot->ls = s; slot->le = en; slot->doc = e->doc; slot->ver = ver; slot->sel = sig; slot->size = e->size; slot->scale = scale;
+    slot->mode = (int)e->mode; slot->font = fid; slot->fontgen = fgen; slot->used = ++e->lc_tick;
+    l->cached = 1; l->refs = 1;
     return l;
+}
+
+static void layout_done(LLine *l) {
+    if (!l) return;
+    if (l->cached) { if (l->refs > 0) l->refs--; }
+    else ll_free(l);
 }
 
 
@@ -626,7 +690,7 @@ static float x_of(ExEditor *e, ExRenderer *r, size_t line, size_t offset) {
     if (e->mode != EX_EDITOR_PLAIN) {
         LLine *l = layout_of(e, r, line, &s, &en);
         float x = 0;
-        if (l) { if (offset < s) offset = s; if (offset > en) offset = en; x = ll_x_of(l, offset); ll_free(l); }
+        if (l) { if (offset < s) offset = s; if (offset > en) offset = en; x = ll_x_of(l, offset); layout_done(l); }
         return x;
     }
     t = line_text(e, line, &len);
@@ -646,7 +710,7 @@ static size_t offset_at_x(ExEditor *e, ExRenderer *r, size_t line, float x) {
     if (e->mode != EX_EDITOR_PLAIN) {
         LLine *l = layout_of(e, r, line, &s, &en);
         size_t o = s;
-        if (l) { o = ll_offset_at(l, x, s, en); ll_free(l); }
+        if (l) { o = ll_offset_at(l, x, s, en); layout_done(l); }
         return o;
     }
     t = line_text(e, line, &len);
@@ -750,7 +814,7 @@ static int geom_open(ExEditor *e, ExRenderer *r, size_t line, Geom *g) {
     if (!g->ll && !g->sh) { free(g->t); g->t = NULL; return -1; }
     return 0;
 }
-static void geom_close(Geom *g) { if (g->ll) ll_free(g->ll); free(g->t); }
+static void geom_close(Geom *g) { layout_done(g->ll); free(g->t); }
 static float geom_x(const Geom *g, size_t off) {
     if (off < g->s) off = g->s;
     if (off > g->en) off = g->en;
@@ -781,6 +845,7 @@ static void wrap_line(ExEditor *e, ExRenderer *r, size_t line, WrapLine *w) {
     float avail, x0 = 0.0f, hang = 0.0f;
     size_t cur, guard;
     memset(w, 0, sizeof *w);
+    e->stats.wrap_lines++;
     if (!wrap_active(e) || geom_open(e, r, line, &g) != 0) { size_t st, en, nx; line_range(e, line, &st, &en, &nx); wl_push(w, st, 0.0f); return; }
     avail = wrap_avail(e, r);
     cur = g.s;
@@ -817,24 +882,31 @@ static size_t est_rows(const ExEditor *e, size_t line) {
     return rows < 1 ? 1 : rows;
 }
 
-static void wrap_free_all(ExEditor *e) { free(e->nseg); free(e->vpre); e->nseg = NULL; e->vpre = NULL; e->wn = 0; e->vpre_ok = 0; }
+static void wrap_free_all(ExEditor *e) { free(e->nseg); free(e->vpre); free(e->est); e->nseg = NULL; e->vpre = NULL; e->est = NULL; e->wn = 0; e->vpre_ok = 0; }
 
 static void wrap_reset(ExEditor *e, size_t n) {
-    free(e->nseg); free(e->vpre);
+    free(e->nseg); free(e->vpre); free(e->est);
     e->nseg = calloc(n + 1, sizeof *e->nseg);
     e->vpre = calloc(n + 2, sizeof *e->vpre);
-    e->wn = e->nseg && e->vpre ? n : 0;
+    e->est = calloc(n + 1, sizeof *e->est);
+    e->wn = e->nseg && e->vpre && e->est ? n : 0;
     e->vpre_ok = 0;
 }
 
 static void wrap_prefix(ExEditor *e) {
     size_t i, j = 0, acc = 0;
+    e->stats.prefix_runs++;
     for (i = 0; i < e->wn; i++) {
         int hidden;
         e->vpre[i] = acc;
         while (j < e->nhid && e->hid[j].last < i) j++;
         hidden = j < e->nhid && e->hid[j].first <= i;
-        if (!hidden) acc += e->nseg[i] ? e->nseg[i] : (uint32_t)est_rows(e, i);
+        if (hidden) continue;
+        if (e->nseg[i]) acc += e->nseg[i];
+        else {
+            if (!e->est[i]) { e->est[i] = (uint32_t)est_rows(e, i); e->stats.estimates++; }     /* worked out once for a line, not at every call */
+            acc += e->est[i];
+        }
     }
     e->vpre[e->wn] = acc;
     e->vpre_ok = 1;
@@ -845,7 +917,7 @@ static void wrap_remap(ExEditor *e, size_t n, unsigned long ver) {
     ExDocEdit edits[EX_DOC_EDIT_LOG];
     int k = ex_doc_edits_since(e->doc, e->wrap_ver, edits, EX_DOC_EDIT_LOG);
     size_t i, lo_off = 0, hi_old = 0, hi_new = 0, old_n = e->wn, size = ex_buffer_size(buf(e)), l0, l1_new, l1_old, tail;
-    uint32_t *fresh;
+    uint32_t *fresh, *fresh_est;
     if (k == 0) return;
     if (k < 0 || old_n == 0) { wrap_reset(e, n); return; }
     for (i = 0; i < (size_t)k; i++) {
@@ -869,11 +941,16 @@ static void wrap_remap(ExEditor *e, size_t n, unsigned long ver) {
     tail = n - (l1_new + 1);
     if (tail != old_n - (l1_old + 1)) { wrap_reset(e, n); return; }
     fresh = calloc(n + 1, sizeof *fresh);
-    if (!fresh) { wrap_reset(e, n); return; }
+    fresh_est = calloc(n + 1, sizeof *fresh_est);
+    if (!fresh || !fresh_est) { free(fresh); free(fresh_est); wrap_reset(e, n); return; }
     memcpy(fresh, e->nseg, l0 * sizeof *fresh);                                  /* before: as they were; l0..l1_new: measured again */
     memcpy(fresh + l1_new + 1, e->nseg + l1_old + 1, tail * sizeof *fresh);
+    memcpy(fresh_est, e->est, l0 * sizeof *fresh_est);                           /* the estimates of the lines that did not change stay too */
+    memcpy(fresh_est + l1_new + 1, e->est + l1_old + 1, tail * sizeof *fresh_est);
     free(e->nseg);
     e->nseg = fresh;
+    free(e->est);
+    e->est = fresh_est;
     free(e->vpre);
     e->vpre = calloc(n + 2, sizeof *e->vpre);
     e->wn = e->vpre ? n : 0;
@@ -1795,8 +1872,13 @@ static void wrap_sync(ExEditor *e, ExRenderer *r) {
     lh = line_height_px(e, r);
     {
         size_t caret = ex_buffer_line_of_offset(buf(e), ex_doc_sel(e->doc, ex_doc_primary(e->doc)).head);
-        if (e->mode == EX_EDITOR_LIVE) { if (caret < e->wn) e->nseg[caret] = 0; if (e->wrap_caret < e->wn) e->nseg[e->wrap_caret] = 0; }   /* the syntax shows where the caret is */
+        unsigned long sig = ver * 31u + sel_sig(e);
+        /* The syntax shows where the caret is, so the rows of the caret's line (and of the one it left) are measured again when the text or a selection has changed.
+         * They were measured again at every call, which is several for each frame and one for each pass of the main loop, and each time the rows of the whole note
+         * were added up again (ISSUES 102). */
+        if (e->mode == EX_EDITOR_LIVE && sig != e->wrap_sig) { if (caret < e->wn) e->nseg[caret] = 0; if (e->wrap_caret < e->wn) e->nseg[e->wrap_caret] = 0; }
         e->wrap_caret = caret;
+        e->wrap_sig = sig;
     }
     for (pass = 0; pass < 3; pass++) {
         size_t top, bottom, l0, l1, anchor, changed = 0;
@@ -2824,6 +2906,7 @@ void ex_editor_caret_rect(ExEditor *e, ExRenderer *r, float *x, float *y, float 
     if (h) *h = (float)lh;
 }
 
+void ex_editor_stats(const ExEditor *e, ExEditorStats *out) { if (out) *out = e->stats; }
 void ex_editor_set_wrap(ExEditor *e, int on) { if ((on != 0) != e->wrap) { e->wrap = on != 0; wrap_free_all(e); } }
 
 /* The height of all the rows of the text, for a field that grows with what is typed into it (the title). Valid once the editor has been
@@ -2842,7 +2925,7 @@ ExEditorMode ex_editor_mode(const ExEditor *e) { return e->mode; }
 size_t ex_editor_line_display(ExEditor *e, ExRenderer *r, size_t line, char *out, size_t cap) {
     size_t n = 0, len, s, en, nx;
     LLine *l = layout_of(e, r, line, NULL, NULL);
-    if (l) { n = ll_display(l, out, cap); ll_free(l); return n; }
+    if (l) { n = ll_display(l, out, cap); layout_done(l); return n; }
     {
         char *t = line_text(e, line, &len);
         if (!t) { if (cap) out[0] = 0; return 0; }
@@ -3014,7 +3097,7 @@ static void draw_layout_line(ExEditor *e, ExRenderer *r, const ExTheme *t, size_
         if (focused && blink_on) ex_fill_rect(r, cx, y, (float)ex_px(r, 1.5f), (float)lh, cur_c);
     }
     if (wrapped) ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
-    ll_free(ll);
+    layout_done(ll);
 }
 
 void ex_editor_set_find(ExEditor *e, struct ExFind *find) { e->find = find; }

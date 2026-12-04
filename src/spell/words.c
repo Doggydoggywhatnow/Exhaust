@@ -100,3 +100,14 @@ ExWordCount ex_wordcount(const char *text, size_t len, const struct ExMd *md) {
     free(sk.v);
     return wc;
 }
+
+ExWordCount ex_wordcount_job(const char *text, size_t len, size_t sel_lo, size_t sel_hi, size_t *sel_words) {
+    ExMd *md = ex_md_create();
+    ExWordCount wc;
+    if (md) ex_md_tokenize(md, text, len);
+    wc = ex_wordcount(text, len, md);
+    ex_md_free(md);
+    if (sel_hi > len) sel_hi = len;
+    if (sel_words) *sel_words = sel_lo < sel_hi ? ex_wordcount(text + sel_lo, sel_hi - sel_lo, NULL).words : 0;
+    return wc;
+}

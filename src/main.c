@@ -62,7 +62,7 @@
 
 /* The system font scan runs on a worker thread and hands its result to the UI
  * thread as a message; the queue wakes the UI loop with an SDL event. */
-enum { MSG_FONTS_READY = 1, MSG_EXPORT_PATH = 2, MSG_IMPORT_PATH = 3, MSG_ATTACH = 4 };
+enum { MSG_FONTS_READY = 1, MSG_EXPORT_PATH = 2, MSG_IMPORT_PATH = 3, MSG_ATTACH = 4, MSG_WORDCOUNT_JOB = 5, MSG_WORDCOUNT = 6 };
 static Uint32 g_wake_event;
 static volatile sig_atomic_t g_signal; /* SIGTERM or SIGHUP arrived: flush and leave */
 
@@ -76,10 +76,26 @@ static void wake_ui(void *unused) {
     SDL_PushEvent(&e);
 }
 
+/* The word count of a note is worked out on the background thread (ISSUES 104): the interface thread only copies the text and, a moment later, takes the answer. It used to
+ * scan the whole note on the interface thread every 300 ms while one typed. */
+typedef struct WcJob { char *text; size_t len, lo, hi; int has_sel; const void *doc; unsigned long version; size_t key; } WcJob;
+typedef struct WcResult { const void *doc; unsigned long version; size_t key; int has_sel; size_t words, chars, sel_words; } WcResult;
+static void wc_job_free(void *p) { WcJob *j = p; if (j) { free(j->text); free(j); } }
+
 static void worker_job(ExWorker *self, const ExMessage *job, void *unused) {
     (void)unused;
     if (job->type == MSG_FONTS_READY)
         ex_worker_send(self, MSG_FONTS_READY, ex_fontdb_scan(NULL, 0, NULL, NULL), 0, NULL);
+    else if (job->type == MSG_WORDCOUNT_JOB && job->payload) {
+        const WcJob *j = job->payload;
+        WcResult *r = calloc(1, sizeof *r);
+        ExWordCount wc;
+        if (!r) return;
+        wc = ex_wordcount_job(j->text, j->len, j->has_sel ? j->lo : 0, j->has_sel ? j->hi : 0, &r->sel_words);
+        r->words = wc.words; r->chars = wc.characters;
+        r->doc = j->doc; r->version = j->version; r->key = j->key; r->has_sel = j->has_sel;
+        ex_worker_send(self, MSG_WORDCOUNT, r, sizeof *r, free);
+    }
 }
 
 typedef enum Banner { BANNER_NONE, BANNER_RECOVERED, BANNER_CONFLICT, BANNER_ERROR, BANNER_HISTORY } Banner;
@@ -140,6 +156,8 @@ typedef struct App {
     const void *wc_doc;
     unsigned wc_tick;
     size_t wc_sel;
+    int wc_busy;                  /* a word count is being worked out on the background thread */
+    ExWorker *bg;                 /* the background thread (the font scan, the word count) */
     char spell_orig[64];          /* the misspelled word the replace command is cycling suggestions for */
     char spell_sug[8][EX_SPELL_WORD_MAX];
     size_t spell_nsug, spell_idx;
@@ -921,7 +939,7 @@ static int canvas_create_note(void *u, const char *text, char *path, size_t cap)
     if (len) ex_doc_apply(ex_note_doc(n), &ch, 1, 0, NULL, 0);
     snprintf(path, cap, "%s", ex_note_path(n));
     ex_notes_close(a->notes, n);                                                       /* writes it now (the user asked for it) */
-    if (a->vault) ex_vault_rescan(a->vault);
+    if (a->vault) ex_vault_rescan(a->vault);   /* ui-ok: the user converted a card into a note */
     return 1;
 }
 
@@ -1000,7 +1018,7 @@ static int base_export_file(void *u, const char *name, const char *data, size_t 
     }
     if (n >= 1000) return -1;
     if (ex_platform_save_file(full, data, len, &sr) != 0) return -1;
-    ex_vault_rescan(a->vault);
+    ex_vault_rescan(a->vault);   /* ui-ok: the user exported a CSV file */
     snprintf(msg, sizeof msg, "Exported %s.", rel);
     set_status(a, msg);
     return 0;
@@ -2605,36 +2623,49 @@ static void cmd_show_context_menu(void *u) {
     if (a->panels && has_text_focus(a)) ex_panels_editor_menu(a->panels, a->root, ex_ui_focus(a->ui), 0, 0, 0);
 }
 
-/* The word count of the note being edited (or of the selection), at most about three times a second and only when something changed. */
+/* The word count of the note being edited (or of the selection): asked of the background thread at most about three times a second, and only when something changed and no
+ * earlier question is still being worked on. What is shown is the answer to the last one asked; an answer to an older state is dropped and the state is asked again. */
 static void update_wordcount(App *a) {
     ExEditor *e = a->editor ? a->editor->editor : NULL;
     unsigned now = (unsigned)SDL_GetTicks();
-    char *text, buf[96];
-    size_t len = 0;
-    ExWordCount wc;
+    char *text;
+    size_t len = 0, key;
     ExSel sel;
     ExDoc *d;
-    if (!a->wordcount) return;
-    if (a->wordcount->hidden) return;
+    WcJob *j;
+    ExMessage m;
+    if (!a->wordcount || a->wordcount->hidden || !a->bg) return;
     if (!e) { if (a->wc_doc) { ex_widget_set_text(a->wordcount, ""); a->wc_doc = NULL; } return; }
     d = ex_editor_doc(e);
     sel = ex_doc_sel(d, ex_doc_primary(d));
-    if (a->wc_doc == d && a->wc_version == ex_doc_version(d) && a->wc_sel == (sel.anchor != sel.head ? ((size_t)(sel.anchor ^ (sel.head << 1)) | 1u) : 0)) return;
-    if (a->wc_doc == d && now - a->wc_tick < 300) return;
-    a->wc_tick = now;
+    key = sel.anchor != sel.head ? ((size_t)(sel.anchor ^ (sel.head << 1)) | 1u) : 0;
+    if (a->wc_doc == d && a->wc_version == ex_doc_version(d) && a->wc_sel == key) return;
+    if (a->wc_busy || (a->wc_doc == d && now - a->wc_tick < 300)) return;
     text = ex_buffer_text(ex_doc_buffer(d), &len);
     if (!text) return;
-    wc = ex_wordcount(text, len, ex_editor_tokens(e));
+    j = calloc(1, sizeof *j);
+    if (!j) { free(text); return; }
+    j->text = text; j->len = len; j->doc = d; j->version = ex_doc_version(d); j->key = key;
     if (sel.anchor != sel.head) {
-        size_t lo = sel.anchor < sel.head ? sel.anchor : sel.head, hi = sel.anchor < sel.head ? sel.head : sel.anchor;
-        ExWordCount ws = ex_wordcount(text + lo, hi - lo, NULL);
-        snprintf(buf, sizeof buf, "%zu of %zu words, %zu characters", ws.words, wc.words, wc.characters);
-    } else snprintf(buf, sizeof buf, "%zu words, %zu characters", wc.words, wc.characters);
-    free(text);
+        j->has_sel = 1;
+        j->lo = sel.anchor < sel.head ? sel.anchor : sel.head;
+        j->hi = sel.anchor < sel.head ? sel.head : sel.anchor;
+        if (j->hi > len) j->hi = len;
+    }
+    memset(&m, 0, sizeof m);
+    m.type = MSG_WORDCOUNT_JOB; m.payload = j; m.size = sizeof *j; m.free_payload = wc_job_free;
+    if (ex_worker_post(a->bg, &m) != 0) { wc_job_free(j); return; }
+    a->wc_busy = 1; a->wc_tick = now;
+    a->wc_doc = d; a->wc_version = j->version; a->wc_sel = key;
+}
+
+static void wordcount_result(App *a, const WcResult *r) {
+    char buf[96];
+    a->wc_busy = 0;
+    if (!a->wordcount || a->wordcount->hidden || a->wc_doc != r->doc || a->wc_version != r->version || a->wc_sel != r->key) return;   /* a newer state was asked for since, or the note is gone: the next frame asks again */
+    if (r->has_sel) snprintf(buf, sizeof buf, "%zu of %zu words, %zu characters", r->sel_words, r->words, r->chars);
+    else snprintf(buf, sizeof buf, "%zu words, %zu characters", r->words, r->chars);
     ex_widget_set_text(a->wordcount, buf);
-    a->wc_doc = d;
-    a->wc_version = ex_doc_version(d);
-    a->wc_sel = sel.anchor != sel.head ? ((size_t)(sel.anchor ^ (sel.head << 1)) | 1u) : 0;
 }
 
 static void on_wordcount_feature(const char *id, int enabled, void *user) {
@@ -3697,7 +3728,7 @@ static void handle_note_events(App *a) {
         switch (ev.kind) {
         case EX_NOTE_EVENT_SAVED:
             if (a->vault && !ex_vault_find(a->vault, ev.rel)) {                      /* the first write of a new note: the explorer shows it now */
-                ex_vault_rescan(a->vault);
+                ex_vault_rescan(a->vault);   /* ui-ok: the first write of a new note: once for each new note (ISSUES 105) */
                 if (a->tree) ex_tree_select_path(a->tree, ev.rel);
             }
             if (a->plugins && a->plugins_allowed) ex_plugins_emit(a->plugins, "file-save", ev.rel, NULL);
@@ -3717,7 +3748,7 @@ static void handle_note_events(App *a) {
             if (ev.note == a->note) show_conflict_banner(a);
             break;
         case EX_NOTE_EVENT_TREE_CHANGED:
-            ex_vault_rescan(a->vault);
+            ex_vault_rescan(a->vault);   /* ui-ok: a change made outside, once for a burst of them (ISSUES 105) */
             if (a->panels) ex_panels_tree_changed(a->panels);
             ex_imagecache_invalidate(a->icache, "");                                 /* a picture may have changed: every open one is read again */
             break;
@@ -3869,7 +3900,7 @@ static int host_move_file(void *u, const char *from, const char *to) {
         char abs[1200];
         snprintf(abs, sizeof abs, "%s/%s", ex_vault_path(a->vault), to_parent);
         ex_platform_make_dirs(abs);
-        ex_vault_rescan(a->vault);
+        ex_vault_rescan(a->vault);   /* ui-ok: the user moved or renamed a file (ISSUES 105) */
     }
     if (strcmp(from_parent, to_parent)) {
         const char *base = fs ? fs + 1 : from;
@@ -3881,7 +3912,7 @@ static int host_move_file(void *u, const char *from, const char *to) {
         }
     } else rc = ex_vault_rename(a->vault, from, to_name, NULL);
     free(out);
-    ex_vault_rescan(a->vault);
+    ex_vault_rescan(a->vault);   /* ui-ok: the user moved or renamed a file (ISSUES 105) */
     for (i = 0; i < k; i++) {
         ExId t = ex_ws_new_tab(a->ws, moved[i].group, rc == EX_VAULT_OK ? moved[i].path : "", "note");
         if (t && moved[i].mode[0]) ex_ws_set_tab_mode(a->ws, t, moved[i].mode);
@@ -4019,7 +4050,7 @@ static int host_file_op(void *u, int what, const char *path, const char *arg) {
         ex_panes_update(a->panes);
         if (a->notes) ex_notes_flush(a->notes);
         rc = ex_vault_delete(a->vault, path) == EX_VAULT_OK ? 0 : -1;
-        ex_vault_rescan(a->vault);
+        ex_vault_rescan(a->vault);   /* ui-ok: the user deleted a file (ISSUES 105) */
         if (rc == 0 && a->panels) ex_panels_file_removed(a->panels, path);
         break;
     }
@@ -4048,7 +4079,7 @@ static int host_file_op(void *u, int what, const char *path, const char *arg) {
             break;
         }
         free(bytes); free(src);
-        ex_vault_rescan(a->vault);
+        ex_vault_rescan(a->vault);   /* ui-ok: the user made a copy of a file (ISSUES 105) */
         break;
     }
     case EX_FILEOP_SHOW: abs = ex_vault_abs_path(a->vault, path); if (abs) { rc = ex_platform_show_in_file_manager(abs); free(abs); } break;
@@ -4482,7 +4513,8 @@ int main(int argc, char **argv) {
     g_wake_event = SDL_RegisterEvents(1);
     results = ex_queue_create(wake_ui, NULL);
     app.results = results;
-    worker = ex_worker_start("font scan", 1, worker_job, NULL, results);
+    worker = ex_worker_start("background", 1, worker_job, NULL, results);
+    app.bg = worker;
     memset(&job, 0, sizeof job);
     job.type = MSG_FONTS_READY;
     if (worker) ex_worker_post(worker, &job);
@@ -4526,6 +4558,7 @@ int main(int argc, char **argv) {
                 if (m.type == EX_MSG_IMPORT && m.payload) { import_message(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
                 else if (m.type == MSG_IMPORT_PATH && m.payload) { import_start(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
                 else if (m.type == MSG_ATTACH && m.payload) { attach_message(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
+                else if (m.type == MSG_WORDCOUNT && m.payload) { wordcount_result(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
                 else if (m.type == EX_MSG_EXPORT && m.payload) { export_message(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
                 else if (m.type == MSG_EXPORT_PATH && m.payload) { export_path_chosen(&app, m.payload); if (m.free_payload) m.free_payload(m.payload); }
                 else if (m.type == MSG_FONTS_READY) {
@@ -4650,7 +4683,7 @@ int main(int argc, char **argv) {
             relayout_and_draw(&app);
             draw_pops(&app);                                                                   /* one frame of each pop-out window (7g) */
         }
-        if (app.editor && app.editor->editor) {
+        if (!timed_out && app.editor && app.editor->editor) {                                   /* where the input method's window goes: only after something happened, not at every idle wake-up */
             float cx, cy, cw, ch;
             ExPopWin *home = pop_of_widget(&app, app.editor);
             ExRenderer *er = home ? ex_popwin_renderer(home) : app.main_r;

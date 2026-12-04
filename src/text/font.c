@@ -35,6 +35,7 @@ struct ExFontLib {
     int own_db;
     ExFont **dbfonts; /* by database index: NULL not yet opened, (ExFont *)1 failed */
     int ndb;
+    unsigned long gen;   /* grows when the fallback database is replaced: shaped text kept by others may be stale */
 };
 
 static uint32_t g_next_font_id = 1;
@@ -70,7 +71,10 @@ void ex_fontlib_set_db(ExFontLib *lib, ExFontDb *db, int take_ownership) {
     lib->ndb = 0;
     lib->db = db;
     lib->own_db = take_ownership;
+    lib->gen++;
 }
+
+unsigned long ex_fontlib_generation(const ExFontLib *lib) { return lib ? lib->gen : 0; }
 
 ExFontDb *ex_fontlib_db(ExFontLib *lib) { return lib ? lib->db : NULL; }
 

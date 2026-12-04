@@ -489,8 +489,8 @@ static int start_save(ExNote *n) {
     if (n->pending_new && ex_buffer_size(ex_doc_buffer(n->doc)) == 0) { n->dirty = 0; return 0; } /* nothing typed: no file */
     text = ex_buffer_text(ex_doc_buffer(n->doc), &tlen);
     if (!text) return -1;
-    bytes = ex_note_encode(text, tlen, &n->fmt, &blen);
-    free(text);
+    if (!n->fmt.bom && n->fmt.eol != EX_EOL_CRLF) { bytes = (uint8_t *)text; blen = tlen; }      /* the file is the text as it is: no second copy of a big note on the interface thread */
+    else { bytes = ex_note_encode(text, tlen, &n->fmt, &blen); free(text); }
     if (!bytes) return -1;
     j = calloc(1, sizeof *j);
     if (!j) { free(bytes); return -1; }
@@ -581,6 +581,7 @@ static void check_external(ExNote *n) {
     if (rc < 0) return;
     if (rc == 1) { /* deleted or not there */
         if (n->pending_new || n->disk_size < 0) return;
+        push_event(m, EX_NOTE_EVENT_TREE_CHANGED, NULL, "", NULL);   /* the explorer and the index must forget it: the tree is not read again for an open note's own events */
         if (!n->dirty) { n->disk_size = -1; return; }            /* the next save writes the buffer again */
         n->disk_size = -1;
         return;
@@ -671,11 +672,20 @@ void ex_notes_tick(ExNotes *m) {
     pump_results(m);
     if (m->hist_on && m->saver && t - m->hist_prune_ms >= 3600000u) ex_notes_set_history(m, 1, m->hist_interval_s / 60, m->hist_days);     /* once an hour */
     if (m->watcher) {
-        int tree_changed = 0;
+        int tree_changed = 0, by_modified = -1;
         while (ex_watcher_poll(m->watcher, rel, sizeof rel)) {
-            if (!rel[0]) { ExNote *o; for (o = m->notes; o; o = o->next) o->check_disk = 1; }     /* the empty path: events were lost, any open note may have changed */
-            else { ExNote *open = find_by_rel(m, rel); if (open) open->check_disk = 1; }
-            tree_changed = 1;
+            ExNote *open;
+            if (!rel[0]) { ExNote *o; for (o = m->notes; o; o = o->next) o->check_disk = 1; tree_changed = 1; continue; }     /* the empty path: events were lost, any open note may have changed */
+            if (strstr(rel, ".exhaust-tmp-")) continue;      /* the temporary file of an atomic save of ours (ex_platform_save_file): it is gone again at once */
+            open = find_by_rel(m, rel);
+            if (!open) { tree_changed = 1; continue; }       /* a file or folder we do not hold: the tree and the index must look again */
+            /* A note that is open: its text is checked (check_external), but the tree is not read again for it. Our own saves arrive here too, and every
+             * autosave used to cost a rescan of the whole vault on the interface thread, an index sync and a re-read of every open picture (ISSUES 101).
+             * A file that went away is noticed by check_external, which asks for the rescan itself. Sorting by the time of the last change is the one view
+             * that an edit of an existing note alters. */
+            open->check_disk = 1;
+            if (by_modified < 0) { ExVaultOptions vo; ex_vault_get_options(m->vault, &vo); by_modified = vo.sort_by == EX_SORT_MODIFIED; }
+            if (by_modified) tree_changed = 1;
         }
         if (tree_changed) push_event(m, EX_NOTE_EVENT_TREE_CHANGED, NULL, "", NULL);
     }

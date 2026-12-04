@@ -168,6 +168,15 @@ int main(void) {
             CHECK(e0.words == 0 && e0.characters == 0);
             CHECK(one.words == 1 && one.characters == 4);                 /* characters, not bytes */
         }
+        {   /* the same count as the status bar's background job makes it, with and without a selection (it tokenizes its own copy) */
+            size_t sw = 99;
+            ExWordCount j = ex_wordcount_job(note, strlen(note), 0, 0, &sw);
+            CHECK(j.words == wc.words && j.characters == wc.characters && sw == 0);
+            j = ex_wordcount_job(note, strlen(note), (size_t)(strstr(note, "Some") - note), (size_t)(strstr(note, "end.") - note) + 4, &sw);
+            CHECK(j.words == wc.words && sw == ex_wordcount(strstr(note, "Some"), (size_t)(strstr(note, "end.") - strstr(note, "Some")) + 4, NULL).words && sw > 0);
+            j = ex_wordcount_job(note, strlen(note), 5, 1000000, &sw);                      /* a selection past the end is cut to the text */
+            CHECK(j.words == wc.words && sw > 0);
+        }
         ex_md_free(md);
     }
     printf("%s\n", failures ? "FAIL" : "ok");

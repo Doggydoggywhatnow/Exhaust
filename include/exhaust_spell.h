@@ -46,6 +46,9 @@ typedef struct ExWordCount { size_t words, characters; } ExWordCount;
 /* Counts the words and the characters (not line breaks) of a note's text. With the Markdown tokens, front matter, comments and the
  * syntax characters (the `**` of bold text, the `#` of a heading, a link's address) are not counted; without them the whole text is. */
 ExWordCount ex_wordcount(const char *text, size_t len, const struct ExMd *md);
+/* The count the status bar shows, made so that it can run on a thread of its own (the interface thread only copies the text): it tokenizes its own copy of the Markdown, counts the
+ * whole note as ex_wordcount does with the tokens and, when sel_lo < sel_hi (clamped to the text), the words of that part as it does without them. 0 for sel_words when there is none. */
+ExWordCount ex_wordcount_job(const char *text, size_t len, size_t sel_lo, size_t sel_hi, size_t *sel_words);
 
 #ifdef __cplusplus
 }

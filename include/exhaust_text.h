@@ -90,6 +90,8 @@ int ex_font_has_color(const ExFont *font);
  * (exhaust_fontdb.h). With take_ownership the library frees it. */
 struct ExFontDb;
 void ex_fontlib_set_db(ExFontLib *lib, struct ExFontDb *db, int take_ownership);
+/* Grows each time the database is set: whoever keeps shaped text (the editor's layouts) drops it then, since another fallback font may now be found. */
+unsigned long ex_fontlib_generation(const ExFontLib *lib);
 uint32_t ex_font_glyph_index(ExFont *font, uint32_t codepoint); /* 0 = missing */
 int ex_font_metrics(ExFont *font, int px, ExFontMetrics *out);
 /* Rasterizes one glyph at a pixel size. Returns 0 on success. */
