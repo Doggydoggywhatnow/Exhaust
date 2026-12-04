@@ -820,7 +820,11 @@ static void draw_widget(ExUi *ui, ExWidget *w, int blink_on) {
     {
         int is_page = w->type == EX_WIDGET_EDITOR || w->type == EX_WIDGET_READING;
         int in_page = w->parent && (w->parent->type == EX_WIDGET_EDITOR || w->parent->type == EX_WIDGET_READING);   /* the inline title: a child of its page */
-        int has_focus = ui->focus == w || (is_page && ui->focus && ui->focus->parent == w && ui->focus->type == EX_WIDGET_EDITOR);   /* the page has it while its title is being edited */
+        int has_focus = ui->focus == w;
+        if (!has_focus && is_page) {                                        /* the page has it while its title is being edited (the focus pointer is only compared: a widget freed without ex_ui_release must not be read) */
+            ExWidget *ch;
+            for (ch = w->first_child; ch; ch = ch->next) if (ch == ui->focus && ch->type == EX_WIDGET_EDITOR) { has_focus = 1; break; }
+        }
         if (w->focusable && has_focus && is_page && !in_page) {   /* a page shows that it has the focus with a bar along its left edge, the whole height of the page, also while its title is edited (the caret does the rest): a frame around the whole page was noise */
             ex_fill_rect(r, w->x, w->y, (float)ex_px(r, 2), w->h, ex_theme_color(t_theme(ui), EX_COLOR_ACCENT));
         } else if (w->focusable && ui->focus == w && !in_page) { /* the visible focus ring, drawn last so nothing covers it */
@@ -843,6 +847,13 @@ void ex_ui_tooltip_hide(ExUi *ui) { if (ui) { ui->tip_off = 1; ui->tip_shown = 0
 void ex_ui_set_tooltip_delay(ExUi *ui, int ms) { if (ui) ui->tip_delay = ms < 0 ? 0 : ms; }
 const char *ex_ui_tooltip_text(const ExUi *ui) { return ui && ui->tip && ui->tip_shown && !ui->tip_off ? ui->tip->name : NULL; }
 
+static int has_widget(const ExWidget *root, const ExWidget *w) {
+    const ExWidget *c;
+    if (root == w) return 1;
+    for (c = root ? root->first_child : NULL; c; c = c->next) if (has_widget(c, w)) return 1;
+    return 0;
+}
+
 static void draw_tooltip(ExUi *ui, ExWidget *root) {
     ExWidget *w = ui->tip;
     ExRenderer *r = ui->r;
@@ -851,7 +862,7 @@ static void draw_tooltip(ExUi *ui, ExWidget *root) {
     ExFontMetrics m;
     float size, tw, bw, bh, x, y, px, py, scale;
     int ww = 0, wh = 0;
-    if (!w || ui->tip_off || w->hidden || !inside(root, w)) return;
+    if (!w || ui->tip_off || !has_widget(root, w) || w->hidden) return;       /* found by walking down from the root: a button freed without ex_ui_release is never read */
     if (!ui->tip_shown) {
         if ((unsigned long)SDL_GetTicks() - ui->tip_t0 < (unsigned long)ui->tip_delay) { ex_ui_request_frame(); return; }    /* not yet: draw again until it is time */
         ui->tip_shown = 1;
