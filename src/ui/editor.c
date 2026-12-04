@@ -13,6 +13,8 @@
 #include "exhaust_find.h"
 #include "exhaust_markdown.h"
 #include "exhaust_platform.h"
+#include "exhaust_calendar.h"
+#include "exhaust_datefmt.h"
 #include "exhaust_props.h"
 #include "exhaust_slash.h"
 #include "exhaust_spell.h"
@@ -101,7 +103,8 @@ struct ExEditor {
     int cell_drag; size_t cell_s, cell_e, cell_anchor; float cell_tx;   /* a press in a cell: the drag stays in its text (W5) */
     float cell_hs;                               /* how far the text of the active cell is scrolled sideways, as last drawn */
     struct { int on, adding, bad, drag, chips; size_t row; char name[200]; unsigned long ver; ExEditor *fe; ExDoc *fd;
-             char **items; size_t nitems, capitems; struct { float x, y, w, h; } *pos; size_t cappos; } pe;   /* the edit box of a drawn property (W6b); chips: a list's items, and fe is the field for the next one (W6c) */
+             char **items; size_t nitems, capitems; struct { float x, y, w, h; } *pos; size_t cappos;
+             ExCalendar *cal; int cal_kind, cal_press; } pe;   /* the edit box of a drawn property (W6b); chips: a list's items, and fe is the field for the next one (W6c) */
     PInfo *pi; size_t pi_n; uint32_t pi_hash; int pi_ok, pi_valid;                        /* the rows of the drawn properties, for the block text with this hash */
     int (*ptype_fn)(void *user, const char *name); void *ptype_user;                      /* the vault's type of a property name, or -1 */
     int tight;                                   /* the editor is a small box (the property's edit box): little room at the sides */
@@ -1912,6 +1915,7 @@ static void pe_close(ExEditor *e) {
     if (e->pe.fd) ex_doc_free(e->pe.fd);
     for (i = 0; i < e->pe.nitems; i++) free(e->pe.items[i]);
     free(e->pe.items); free(e->pe.pos);
+    ex_calendar_free(e->pe.cal);
     memset(&e->pe, 0, sizeof e->pe);
 }
 
@@ -2065,6 +2069,51 @@ static char *pe_chip_value(ExEditor *e) {
     return o;
 }
 
+/* ---- the calendar of a date property's box (W6d) ---- */
+/* "YYYY-MM-DD" at the start of the field's text (a time after it is not read), or 0. */
+static int pe_parse_date(const char *t, size_t n, int *y, int *m, int *d) {
+    int i;
+    if (n < 10) return 0;
+    for (i = 0; i < 10; i++) if (i == 4 || i == 7 ? t[i] != '-' : (t[i] < '0' || t[i] > '9')) return 0;
+    if (n > 10 && t[10] != 'T' && t[10] != ' ') return 0;                        /* a date, or a date and a time: "2027-03-05x" is neither */
+    *y = (t[0] - '0') * 1000 + (t[1] - '0') * 100 + (t[2] - '0') * 10 + (t[3] - '0');
+    *m = (t[5] - '0') * 10 + (t[6] - '0');
+    *d = (t[8] - '0') * 10 + (t[9] - '0');
+    return *y > 0 && *m >= 1 && *m <= 12 && *d >= 1 && *d <= ex_days_in_month(*y, *m);
+}
+
+/* The calendar shows the date that is in the field (and its month), or none. */
+static void pe_cal_sync(ExEditor *e) {
+    size_t n = 0;
+    char *t;
+    int y, m, d;
+    if (!e->pe.cal) return;
+    t = ex_buffer_text(ex_doc_buffer(e->pe.fd), &n);
+    if (t && pe_parse_date(t, n, &y, &m, &d)) ex_calendar_set_selected(e->pe.cal, y, m, d);
+    else ex_calendar_set_selected(e->pe.cal, 0, 0, 0);
+    free(t);
+}
+
+/* The field takes a date: for a date and time the time that was there stays (00:00 if none; the time now when `now`). */
+static void pe_cal_set_text(ExEditor *e, int y, int m, int d, int now) {
+    char out[96], *old;
+    size_t on = 0;
+    int hh, mi, k;
+    old = ex_buffer_text(ex_doc_buffer(e->pe.fd), &on);
+    k = snprintf(out, sizeof out, "%04d-%02d-%02d", y, m, d);
+    if (e->pe.cal_kind == 2) {
+        if (now) { ex_calendar_today(NULL, NULL, NULL, &hh, &mi); snprintf(out + k, sizeof out - (size_t)k, "T%02d:%02d", hh, mi); }
+        else if (old && on >= 16 && (old[10] == 'T' || old[10] == ' ') && on - 10 < sizeof out - (size_t)k - 1) { memcpy(out + k, old + 10, on - 10); out[k + (int)(on - 10)] = 0; }
+        else snprintf(out + k, sizeof out - (size_t)k, "T00:00");
+    }
+    free(old);
+    pe_field_set(e, out, strlen(out));
+    pe_cal_sync(e);
+}
+
+/* What follows a change of the field: chips from commas, the calendar's day. */
+static void pe_changed(ExEditor *e) { pe_split_field(e); pe_cal_sync(e); }
+
 /* Opens the box of the value of row `row` (0 .. n-1; n is the Add row, whose box takes a name). A checkbox is toggled instead. Returns 1 if something was done. */
 static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select_all) {
     (void)r;
@@ -2099,6 +2148,11 @@ static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select
     if (row < (size_t)n) snprintf(e->pe.name, sizeof e->pe.name, "%s", e->pi[row].name);
     if (select_all && tn) { ExSel s; s.anchor = 0; s.head = tn; ex_doc_set_selections(e->pe.fd, &s, 1); }
     else ex_doc_set_caret(e->pe.fd, tn);
+    if (row < (size_t)n && (e->pi[row].type == EX_PROP_DATE || e->pi[row].type == EX_PROP_DATETIME)) {     /* a date: a calendar under the box */
+        e->pe.cal = ex_calendar_create();
+        e->pe.cal_kind = e->pi[row].type == EX_PROP_DATE ? 1 : 2;
+        pe_cal_sync(e);
+    }
     if (chips) {                                                             /* a list: its items are chips and the field takes the next one */
         size_t a = 0, i;
         e->pe.chips = 1;
@@ -2294,6 +2348,17 @@ static void props_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, 
         ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
         ex_fill_rect(r, x, y, w, bw, edge); ex_fill_rect(r, x, y + h - bw, w, bw, edge);
         ex_fill_rect(r, x, y, bw, h, edge); ex_fill_rect(r, x + w - bw, y, bw, h, edge);
+        if (e->pe.cal) {                                                    /* the calendar stands under the box, or over it when there is no room below (W6d) */
+            float cw, ch, cx = x, cy, gap = 0.3f * em;
+            ex_calendar_size(e->pe.cal, r, e->size, &cw, &ch);
+            if (cx + cw > e->vx + e->vw) cx = e->vx + e->vw - cw;
+            if (cx < e->vx) cx = e->vx;
+            cy = y + h + gap;
+            if (cy + ch > e->vy + e->vh) cy = y - ch - gap;
+            if (cy < e->vy) cy = e->vy + e->vh - ch > e->vy ? e->vy + e->vh - ch : e->vy;
+            ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
+            ex_calendar_draw(e->pe.cal, r, t, e->font, e->size, cx, cy);
+        }
     }
 }
 
@@ -2310,6 +2375,19 @@ static int pe_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y, 
         bi = pe_block(e);
         pe_layout(e, r, (size_t)bi, &bx, &by, &bw, &bh);
         if (e->pe.drag && kind != EX_MOUSE_DOWN) { ex_editor_mouse(e->pe.fe, r, kind, x, y, mods, clicks); if (kind == EX_MOUSE_UP) e->pe.drag = 0; return 1; }
+        if (e->pe.cal_press && kind != EX_MOUSE_DOWN) { if (kind == EX_MOUSE_UP) e->pe.cal_press = 0; return 1; }
+        if (e->pe.cal && kind == EX_MOUSE_DOWN && ex_calendar_contains(e->pe.cal, x, y)) {              /* a press in the calendar (W6d) */
+            int cy, cm, cd;
+            ExCalEvent ev = ex_calendar_press(e->pe.cal, x, y, &cy, &cm, &cd);
+            int done = 0, added;
+            e->pe.cal_press = 1; e->pe.bad = 0;
+            if (ev == EX_CAL_PICK || ev == EX_CAL_TODAY) { pe_cal_set_text(e, cy, cm, cd, ev == EX_CAL_TODAY); done = e->pe.cal_kind == 1; }    /* a date is done; a date and time waits for the time */
+            else if (ev == EX_CAL_CLEAR) { pe_field_set(e, "", 0); pe_cal_sync(e); done = 1; }
+            if (done) {
+                if (pe_commit(e, (size_t)bi, &added)) { ex_doc_seal(e->doc); pe_close(e); }
+            }
+            return 1;
+        }
         if (kind != EX_MOUSE_DOWN) return 0;
         if (e->pe.chips && bw > 0 && x >= bx && x < bx + bw && y >= by && y < by + bh) {                 /* the x of a chip takes that item out (W6c) */
             size_t i;
@@ -2370,6 +2448,13 @@ static int pe_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
     if (!pe_alive(e)) return 0;
     bi = pe_block(e);
     if (key == EX_KEY_ESCAPE) { pe_close(e); return 1; }
+    if (e->pe.cal && !(mods & (EX_MOD_PRIMARY | EX_MOD_ALT | EX_MOD_SHIFT)) && (key == EX_KEY_UP || key == EX_KEY_DOWN || key == EX_KEY_PAGE_UP || key == EX_KEY_PAGE_DOWN)) {
+        int y, m, d;                                                        /* Up and Down: a week back and on; Page Up and Page Down: a month (W6d) */
+        ex_calendar_move(e->pe.cal, key == EX_KEY_UP ? -7 : key == EX_KEY_DOWN ? 7 : 0, key == EX_KEY_PAGE_UP ? -1 : key == EX_KEY_PAGE_DOWN ? 1 : 0);
+        if (ex_calendar_selected(e->pe.cal, &y, &m, &d)) pe_cal_set_text(e, y, m, d, 0);
+        e->pe.bad = 0;
+        return 1;
+    }
     if (e->pe.chips && key == EX_KEY_ENTER) {                               /* Enter with something in the field makes it a chip; with nothing in it, Enter commits (W6c) */
         size_t fn = 0, i;
         char *f = ex_buffer_text(ex_doc_buffer(e->pe.fd), &fn);
@@ -2393,11 +2478,12 @@ static int pe_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
     }
     e->pe.bad = 0;
     ex_editor_key(e->pe.fe, r, key, mods);
-    pe_split_field(e);                                                      /* a paste of "a, b, c" is three chips */
+    pe_changed(e);                                                          /* a paste of "a, b, c" is three chips; a typed date moves the calendar */
     return 1;
 }
 
 int ex_editor_prop_box_open(const ExEditor *e) { return e->pe.on; }
+const ExCalendar *ex_editor_prop_calendar(const ExEditor *e) { return e->pe.on ? e->pe.cal : NULL; }
 size_t ex_editor_prop_chip_count(const ExEditor *e) { return e->pe.on ? e->pe.nitems : 0; }
 int ex_editor_prop_chip(const ExEditor *e, size_t i, char *text, size_t cap, float *x, float *y, float *w, float *h) {
     if (!e->pe.on || i >= e->pe.nitems || i >= e->pe.cappos) return 0;
@@ -2874,7 +2960,7 @@ static void slash_accept(ExEditor *e, ExRenderer *r) {
 
 static void text_input_raw(ExEditor *e, const char *text, size_t len);
 void ex_editor_text_input(ExEditor *e, const char *text, size_t len) {
-    if (e->pe.on && pe_alive(e)) { ex_editor_text_input(e->pe.fe, text, len); pe_split_field(e); return; }
+    if (e->pe.on && pe_alive(e)) { ex_editor_text_input(e->pe.fe, text, len); pe_changed(e); return; }
     char *cell = NULL;
     size_t clen = 0;
     if (len && !e->readonly && e->blocks_on && e->mode == EX_EDITOR_LIVE) {     /* typed into a cell of a drawn table: no line break, no bare pipe (W5) */
@@ -3125,7 +3211,7 @@ void ex_editor_table(ExEditor *e, ExTableCmd c) {
 int ex_editor_table_can(ExEditor *e, ExTableCmd c) { return !e->readonly && ex_doc_table_can(e->doc, c); }
 
 void ex_editor_perform(ExEditor *e, ExRenderer *r, ExEditAction act, int extend) {
-    if (e->pe.on && pe_alive(e)) { ex_editor_perform(e->pe.fe, r, act, extend); pe_split_field(e); return; }
+    if (e->pe.on && pe_alive(e)) { ex_editor_perform(e->pe.fe, r, act, extend); pe_changed(e); return; }
     if (cell_key(e, r, act, extend)) { ensure_visible(e, r); sync_goal(e, ex_doc_sel_count(e->doc)); return; }      /* the active cell of a drawn table (W5) */
     switch (act) {
     case EX_ACT_LEFT: move_horizontal(e, r, -1, 0, extend); break;

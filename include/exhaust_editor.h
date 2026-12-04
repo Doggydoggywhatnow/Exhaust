@@ -191,6 +191,9 @@ void ex_editor_set_prop_type_hook(ExEditor *e, int (*fn)(void *user, const char 
 int ex_editor_prop_box_open(const ExEditor *e);
 void ex_editor_prop_box_commit(ExEditor *e);                       /* writes what is in the open box and closes it (a note is closing) */
 /* The chips of a list's box (W6c): how many, and chip i's text and rectangle in window pixels as the last draw placed it. */
+struct ExCalendar;
+/* The calendar under the box of a date or date and time property (W6d), or NULL: read it with the functions of include/exhaust_calendar.h. */
+const struct ExCalendar *ex_editor_prop_calendar(const ExEditor *e);
 size_t ex_editor_prop_chip_count(const ExEditor *e);
 int ex_editor_prop_chip(const ExEditor *e, size_t i, char *text, size_t cap, float *x, float *y, float *w, float *h);
 size_t ex_editor_prop_box_text(const ExEditor *e, char *out, size_t cap);

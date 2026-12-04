@@ -827,6 +827,31 @@ aliases:
 Body line one.
 '
 if [ "$(cat "$work/prop_chips/Home.md")" = "$(printf -- '---\ntitle: Plan\ndone: false\ncount: 3\ndue: 2026-12-04\ntags: [a, b, c, d, e]\naliases:\n  - x\n  - y\n---\n\n# Plan\n\nBody line one.\n')" ]; then echo "ok: a list of the drawn properties was edited as chips, in two properties, and no other line of the note changed"; else echo "FAILED: the chips' edit changed the note wrongly: $(cat "$work/prop_chips/Home.md")"; fail=1; fi
+
+# a date of the drawn properties is picked on a calendar (W6d): a click on the value opens its box with a month calendar, a click on a day writes it and closes the box
+run prop_date "wait 1000
+move 480 259
+down 480 259
+up 480 259
+wait 300
+down 599 394
+up 599 394
+wait 2500
+quit" Home.md '---
+title: Plan
+done: false
+count: 3
+due: 2026-12-04
+tags: [a, b]
+aliases:
+  - x
+---
+
+# Plan
+
+Body line one.
+'
+if [ "$(cat "$work/prop_date/Home.md")" = "$(printf -- '---\ntitle: Plan\ndone: false\ncount: 3\ndue: 2026-12-09\ntags: [a, b]\naliases:\n  - x\n---\n\n# Plan\n\nBody line one.\n')" ]; then echo "ok: a date of the drawn properties was picked on the calendar, and no other line of the note changed"; else echo "FAILED: the calendar's pick changed the note wrongly: $(cat "$work/prop_date/Home.md")"; fail=1; fi
 reset_state
 
 # numbered lists keep their numbers (W4): Enter in the middle of a list renumbers the items after the new one

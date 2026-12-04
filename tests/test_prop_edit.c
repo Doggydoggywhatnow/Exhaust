@@ -8,6 +8,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "exhaust_calendar.h"
 #include "exhaust_editor.h"
 #include "exhaust_extract.h"
 #include "exhaust_props.h"
@@ -79,7 +80,30 @@ static int prop_is(ExEditor *e, const char *name, const char *want) {
     return ok;
 }
 
+/* the calendar under a date's box (W6d) */
+static int cal_press_at(ExEditor *e, float x, float y) {
+    ex_editor_mouse(e, R, EX_MOUSE_DOWN, x, y, 0, 1);
+    ex_editor_mouse(e, R, EX_MOUSE_UP, x, y, 0, 1);
+    frames(e, 3);
+    return 1;
+}
+static int cal_day(ExEditor *e, int day) {
+    const ExCalendar *c = ex_editor_prop_calendar(e);
+    float x, y, w, h;
+    if (!c || !ex_calendar_day_rect(c, day, &x, &y, &w, &h)) return 0;
+    return cal_press_at(e, x + w / 2.0f, y + h / 2.0f);
+}
+static int cal_button(ExEditor *e, ExCalEvent which, int next) {
+    const ExCalendar *c = ex_editor_prop_calendar(e);
+    float x, y, w, h;
+    if (!c || !ex_calendar_button_rect(c, which, next, &x, &y, &w, &h)) return 0;
+    return cal_press_at(e, x + w / 2.0f, y + h / 2.0f);
+}
+static int cal_sel(ExEditor *e, int y, int m, int d) { int a, b, c; const ExCalendar *cal = ex_editor_prop_calendar(e); return cal && ex_calendar_selected(cal, &a, &b, &c) && a == y && b == m && c == d; }
+static int cal_view(ExEditor *e, int y, int m) { int a, b; const ExCalendar *cal = ex_editor_prop_calendar(e); if (!cal) return 0; ex_calendar_month(cal, &a, &b); return a == y && b == m; }
+
 static int vault_type(void *user, const char *name) { (void)user; return !strcmp(name, "count") ? EX_PROP_NUMBER : -1; }
+static int due_is_date(void *user, const char *name) { (void)user; return !strcmp(name, "due") ? EX_PROP_DATE : -1; }
 
 int main(void) {
     ExEditor *e;
@@ -315,6 +339,94 @@ int main(void) {
     frames(e, 2);
     t = text_of(e); CHECK(strstr(t, "a: 1\ntitle: PlanX\n") != NULL); free(t);
     free_editor(e);
+
+    /* a date has a calendar under its box (W6d); a date and time too; other properties and the Add row have none */
+    {
+        const char *dn = "---\ntitle: Plan\ndue: 2026-12-04\ncreated: 2026-11-30T09:15\n---\nbody";
+        const char *base = "---\ntitle: Plan\ndue: %s\ncreated: 2026-11-30T09:15\n---\nbody";
+        char want[200];
+        ex_calendar_set_today_override(2026, 12, 4, 10, 30);
+        e = new_editor(dn);
+        d = ex_editor_doc(e);
+        CHECK(click(e, 0, 1, 0) && ex_editor_prop_calendar(e) == NULL);        /* a text */
+        key(e, EX_KEY_ESCAPE, 0);
+        CHECK(click(e, 3, 0, 0) && ex_editor_prop_box_open(e) && ex_editor_prop_calendar(e) == NULL);   /* the Add row */
+        key(e, EX_KEY_ESCAPE, 0);
+        CHECK(click(e, 1, 1, 0) && box_is(e, "2026-12-04") && ex_editor_prop_calendar(e) != NULL);
+        CHECK(cal_sel(e, 2026, 12, 4) && cal_view(e, 2026, 12));
+        {   /* it stands under the box, not over it */
+            float bx, by, bw, bh, px, py, pw, ph;
+            CHECK(ex_editor_prop_cell(e, R, 1, 1, &bx, &by, &bw, &bh) && ex_calendar_button_rect(ex_editor_prop_calendar(e), EX_CAL_MONTH, 0, &px, &py, &pw, &ph) && py > by + bh);
+        }
+        /* a day picked is written and closes the box: one undo step */
+        v0 = ex_doc_version(d);
+        CHECK(cal_day(e, 9));
+        CHECK(!ex_editor_prop_box_open(e) && ex_editor_prop_calendar(e) == NULL);
+        snprintf(want, sizeof want, base, "2026-12-09");
+        CHECK(is_text(e, want));
+        CHECK(last_edit_bytes(e, v0, &rem, &ins, &cnt) && cnt == 1 && rem == 1 && ins == 1);        /* only the digit that changed */
+        CHECK(ex_doc_undo(d) && is_text(e, dn));
+        frames(e, 3);
+        /* the arrows change the month shown only; a day of the next month is then picked */
+        CHECK(click(e, 1, 1, 0));
+        CHECK(cal_button(e, EX_CAL_MONTH, 1) && cal_view(e, 2027, 1) && cal_sel(e, 2026, 12, 4) && box_is(e, "2026-12-04") && is_text(e, dn));
+        CHECK(cal_day(e, 15));
+        snprintf(want, sizeof want, base, "2027-01-15");
+        CHECK(is_text(e, want) && !ex_editor_prop_box_open(e));
+        CHECK(ex_doc_undo(d) && is_text(e, dn));
+        frames(e, 3);
+        /* typing a date moves the calendar to it; something that is not a date selects none (and, the vault having made `due` a date, is refused) */
+        ex_editor_set_prop_type_hook(e, due_is_date, NULL);
+        frames(e, 3);
+        CHECK(click(e, 1, 1, 0));
+        select_all_in_box(e);
+        type(e, "2027-03-05");
+        CHECK(cal_sel(e, 2027, 3, 5) && cal_view(e, 2027, 3));
+        type(e, "x");
+        CHECK(ex_editor_prop_calendar(e) && !ex_calendar_selected(ex_editor_prop_calendar(e), NULL, NULL, NULL));
+        key(e, EX_KEY_ENTER, 0);
+        CHECK(ex_editor_prop_box_open(e) && is_text(e, dn));                     /* "2027-03-05x" is not a date: refused */
+        key(e, EX_KEY_ESCAPE, 0);
+        CHECK(!ex_editor_prop_box_open(e) && is_text(e, dn));
+        /* the keys: Down and Up a week, Page Down and Page Up a month, in the field; Enter writes it */
+        CHECK(click(e, 1, 1, 0));
+        key(e, EX_KEY_DOWN, 0);
+        CHECK(box_is(e, "2026-12-11") && cal_sel(e, 2026, 12, 11));
+        key(e, EX_KEY_PAGE_DOWN, 0);
+        CHECK(box_is(e, "2027-01-11") && cal_view(e, 2027, 1));
+        key(e, EX_KEY_UP, 0);
+        CHECK(box_is(e, "2027-01-04"));
+        key(e, EX_KEY_PAGE_UP, 0);
+        CHECK(box_is(e, "2026-12-04"));
+        key(e, EX_KEY_ENTER, 0);
+        CHECK(!ex_editor_prop_box_open(e) && is_text(e, dn));                    /* back where it was: nothing written */
+        /* Today, and Clear */
+        CHECK(click(e, 1, 1, 0));
+        key(e, EX_KEY_DOWN, 0);
+        key(e, EX_KEY_DOWN, 0);
+        CHECK(box_is(e, "2026-12-18"));
+        CHECK(cal_button(e, EX_CAL_TODAY, 0));
+        CHECK(!ex_editor_prop_box_open(e) && is_text(e, dn));                    /* today is the 4th: the same as it was */
+        CHECK(click(e, 1, 1, 0));
+        CHECK(cal_button(e, EX_CAL_CLEAR, 0));
+        CHECK(!ex_editor_prop_box_open(e) && prop_is(e, "due", ""));
+        CHECK(ex_doc_undo(d) && is_text(e, dn));
+        frames(e, 3);
+        /* a date and time: a day keeps the time and waits for Enter; Today takes the time now */
+        CHECK(click(e, 2, 1, 0) && box_is(e, "2026-11-30T09:15") && cal_sel(e, 2026, 11, 30) && cal_view(e, 2026, 11));
+        CHECK(cal_day(e, 15));
+        CHECK(ex_editor_prop_box_open(e) && box_is(e, "2026-11-15T09:15") && is_text(e, dn));
+        CHECK(cal_button(e, EX_CAL_TODAY, 0));
+        CHECK(ex_editor_prop_box_open(e) && box_is(e, "2026-12-04T10:30"));
+        CHECK(cal_day(e, 20));
+        CHECK(box_is(e, "2026-12-20T10:30"));
+        key(e, EX_KEY_ENTER, 0);
+        CHECK(!ex_editor_prop_box_open(e));
+        snprintf(want, sizeof want, "---\ntitle: Plan\ndue: 2026-12-04\ncreated: 2026-12-20T10:30\n---\nbody");
+        CHECK(is_text(e, want));
+        free_editor(e);
+        ex_calendar_set_today_override(0, 0, 0, 0, 0);
+    }
 
     /* a long value wraps in its cell (ISSUES 109): the cell is taller, the box opens with the whole text, and the Add row's label stays on one line */
     {
