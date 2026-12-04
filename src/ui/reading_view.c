@@ -57,6 +57,7 @@ struct ExReadingView {
     char *src; size_t src_len;         /* the text last given, kept to build the page again when the line-break setting changes */
     int inline_mode;                   /* drawn inside an editor, in the room of one block: no margin, no column, its height is its content (ex_readingview_set_inline) */
     int strict, unlimited;             /* strict_line_breaks; readable_line_length off (the page is as wide as the pane) */
+    int props;                         /* properties_in_document: 0 visible, 1 hidden (until the application says), 2 source */
     float page_scale;                  /* 1, or the factor of the slides' larger text: the page gets wider with it */
     ExReadingMedia media;
     unsigned long img_version;
@@ -111,6 +112,7 @@ ExReadingView *ex_readingview_create(const char *text, size_t len) {
     ExReadingView *v = calloc(1, sizeof *v);
     if (!v) return NULL;
     v->press_link = v->press_toggle = -1;
+    v->props = 1;                                           /* hidden, as the page has always been: only a note's own tab is told otherwise */
     v->base_size = 16.0f;
     v->math = ex_mathcache_create();
     v->dgc = ex_diagcache_create();
@@ -127,7 +129,7 @@ void ex_readingview_set_text(ExReadingView *v, const char *text, size_t len) {
         free(v->src); v->src = copy; v->src_len = copy ? len : 0;
         if (copy) text = copy;
     }
-    v->model = ex_reading_build_ex(text, len, v->strict);
+    v->model = ex_reading_build_props(text, len, v->strict, v->props);
     v->plain = v->model ? ex_reading_plain_text(v->model) : NULL;
     v->dirty = 1;
     if (v->model) reset_closed(v);
@@ -169,6 +171,14 @@ static void clamp_scroll(ExReadingView *v) {
 }
 void ex_readingview_column(const ExReadingView *v, float *x, float *w) { *x = v->col_x; *w = v->col_w; }
 void ex_readingview_set_head(ExReadingView *v, float px) { if (px < 0) px = 0; if (px != v->head) { v->head = px; v->dirty = 1; } }
+/* The setting properties_in_document: a change builds the page again from the text it was given. */
+void ex_readingview_set_properties(ExReadingView *v, int mode) {
+    if (!v) return;
+    if (mode < 0 || mode > 2) mode = 1;
+    if (mode == v->props) return;
+    v->props = mode;
+    if (v->src) ex_readingview_set_text(v, v->src, v->src_len);
+}
 /* The settings strict_line_breaks and readable_line_length. A change builds the page again from the text it was given. */
 void ex_readingview_set_options(ExReadingView *v, int strict_line_breaks, int readable_line_length) {
     int unlimited = !readable_line_length;

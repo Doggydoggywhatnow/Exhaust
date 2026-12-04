@@ -221,7 +221,8 @@ static void task_status(char *l, size_t n) {
     if (i + 4 < n + 0 && l[i] == ' ' && l[i + 1] == '[' && l[i + 3] == ']' && (i + 4 >= n || l[i + 4] == ' ') && l[i + 2] != ' ' && l[i + 2] != 'x' && l[i + 2] != 'X') l[i + 2] = 'x';
 }
 
-static void preprocess(const char *t, size_t len, Pre *pre) {
+char *ex_props_table_markdown(const char *y, size_t n, size_t *out_len, size_t *nrows);
+static void preprocess(const char *t, size_t len, Pre *pre, int props) {
     size_t pos = 0;
     int in_fence = 0, in_comment = 0, first = 1;
     char fch = 0;
@@ -231,13 +232,25 @@ static void preprocess(const char *t, size_t len, Pre *pre) {
     int in_foot = 0;
     /* front matter */
     if (len >= 4 && memcmp(t, "---", 3) == 0 && (t[3] == '\n' || t[3] == '\r')) {
-        size_t p = 3, e;
+        size_t p = 3, e, fm_start;
         while (p < len && t[p] != '\n') p++;
         p++;
+        fm_start = p;
         while (p < len) {
             e = p;
             while (e < len && t[e] != '\n') e++;
-            if ((e - p == 3 || (e - p == 4 && t[p + 3] == '\r')) && (memcmp(t + p, "---", 3) == 0 || memcmp(t + p, "...", 3) == 0)) { pos = e < len ? e + 1 : len; break; }
+            if ((e - p == 3 || (e - p == 4 && t[p + 3] == '\r')) && (memcmp(t + p, "---", 3) == 0 || memcmp(t + p, "...", 3) == 0)) {
+                pos = e < len ? e + 1 : len;
+                if (props == 0) {                                   /* the setting properties_in_document = visible: the properties are the page's first block, the table live preview draws */
+                    size_t tl = 0, nr = 0;
+                    char *tb = ex_props_table_markdown(t, pos, &tl, &nr);
+                    if (tb && nr > 0) { str_put(&pre->out, tb, tl); str_put(&pre->out, "\n", 1); }
+                    free(tb);
+                } else if (props == 2 && p > fm_start) {            /* source: the YAML as it is written, as a code block */
+                    str_put(&pre->out, "~~~yaml\n", 8); str_put(&pre->out, t + fm_start, p - fm_start); str_put(&pre->out, "~~~\n\n", 5);
+                }
+                break;
+            }
             p = e + 1;
         }
     }
@@ -827,7 +840,7 @@ static int text_cb(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *us
 
 /* ---- the whole note ---- */
 
-static ExReading *build(const char *text, size_t len, int depth, int strict);
+static ExReading *build(const char *text, size_t len, int depth, int strict, int props);
 
 /* The footnotes that were referenced, numbered in order of first reference, as a section at the end. */
 static void append_footnotes(Ctx *c, ExReading *r, const Pre *pre, int depth) {
@@ -842,7 +855,7 @@ static void append_footnotes(Ctx *c, ExReading *r, const Pre *pre, int depth) {
         ExReading *sub;
         char marker[24];
         for (k = 0; k < pre->nfoot; k++) if (strcmp(pre->foot[k].id, c->fn_names[i]) == 0) { body = pre->foot[k].text; break; }
-        sub = build(body, strlen(body), depth + 1, c->strict);
+        sub = build(body, strlen(body), depth + 1, c->strict, 1);
         snprintf(marker, sizeof marker, "%zu.", i + 1);
         if (!sub || sub->n == 0) {
             ExRBlock e;
@@ -868,7 +881,7 @@ static void append_footnotes(Ctx *c, ExReading *r, const Pre *pre, int depth) {
     }
 }
 
-static ExReading *build(const char *text, size_t len, int depth, int strict) {
+static ExReading *build(const char *text, size_t len, int depth, int strict, int props) {
     ExReading *r = calloc(1, sizeof *r);
     Ctx c;
     Pre pre;
@@ -877,7 +890,7 @@ static ExReading *build(const char *text, size_t len, int depth, int strict) {
     if (!r) return NULL;
     memset(&c, 0, sizeof c);
     memset(&pre, 0, sizeof pre);
-    preprocess(text, len, &pre);
+    preprocess(text, len, &pre, props);
     c.r = r; c.depth = depth; c.strict = strict; c.pre = &pre; c.link_kind = EX_RSK_TEXT;
     memset(&parser, 0, sizeof parser);
     parser.abi_version = 0;
@@ -894,8 +907,64 @@ static ExReading *build(const char *text, size_t len, int depth, int strict) {
     return r;
 }
 
-ExReading *ex_reading_build(const char *text, size_t len) { return build(text, len, 0, 0); }
-ExReading *ex_reading_build_ex(const char *text, size_t len, int strict_line_breaks) { return build(text, len, 0, strict_line_breaks); }
+ExReading *ex_reading_build(const char *text, size_t len) { return build(text, len, 0, 0, 1); }
+ExReading *ex_reading_build_ex(const char *text, size_t len, int strict_line_breaks) { return build(text, len, 0, strict_line_breaks, 1); }
+ExReading *ex_reading_build_props(const char *text, size_t len, int strict_line_breaks, int props) { return build(text, len, 0, strict_line_breaks, props < 0 || props > 2 ? 1 : props); }
+
+/* The properties as a table of the reading view's kind: the first level keys and their values (a list's items joined with commas). */
+char *ex_props_table_markdown(const char *y, size_t n, size_t *out_len, size_t *nrows) {
+    size_t cap = n * 2 + 128, w = 0, i = 0;
+    char *o = malloc(cap);
+    int any = 0;
+    if (!o) return NULL;
+    w += (size_t)snprintf(o + w, cap - w, "|  |  |\n| --- | --- |\n");                     /* a table with no header row drawn: the reading model leaves out a header with nothing in it */
+    while (i < n && y[i] != '\n') i++;                                         /* the first --- */
+    if (i < n) i++;
+    while (i < n) {
+        size_t ls = i, le = i, ke, vs, ve;
+        char val[1024];
+        size_t vw = 0;
+        while (le < n && y[le] != '\n') le++;
+        i = le < n ? le + 1 : n;
+        if (le - ls >= 3 && (!strncmp(y + ls, "---", 3) || !strncmp(y + ls, "...", 3))) break;
+        if (le == ls || y[ls] == ' ' || y[ls] == '\t' || y[ls] == '-' || y[ls] == '#') continue;
+        for (ke = ls; ke < le && y[ke] != ':'; ke++) {}
+        if (ke >= le) continue;
+        vs = ke + 1; ve = le;
+        while (vs < ve && (y[vs] == ' ' || y[vs] == '\t')) vs++;
+        while (ve > vs && (y[ve - 1] == ' ' || y[ve - 1] == '\r' || y[ve - 1] == '\t')) ve--;
+        for (; vs < ve && vw + 2 < sizeof val; vs++) {                         /* the value on the key's own line: quotes and the brackets of a flow list are dropped */
+            char c = y[vs];
+            if (c == '"' || c == '[' || c == ']') continue;
+            if (c == '|') val[vw++] = '\\';
+            val[vw++] = c;
+        }
+        if (vw == 0) {                                                         /* a block list under the key */
+            size_t j = i;
+            while (j < n) {
+                size_t a = j, b2 = j, k2;
+                while (b2 < n && y[b2] != '\n') b2++;
+                k2 = a;
+                while (k2 < b2 && (y[k2] == ' ' || y[k2] == '\t')) k2++;
+                if (k2 + 1 < b2 && y[k2] == '-' && y[k2 + 1] == ' ') {
+                    size_t t = k2 + 2;
+                    if (vw && vw + 3 < sizeof val) { val[vw++] = ','; val[vw++] = ' '; }
+                    while (t < b2 && vw + 2 < sizeof val) { char c = y[t++]; if (c == '"' || c == '\r') continue; if (c == '|') val[vw++] = '\\'; val[vw++] = c; }
+                    j = b2 < n ? b2 + 1 : n;
+                } else break;
+            }
+            i = j;
+        }
+        val[vw] = 0;
+        if (w + (ke - ls) * 2 + vw + 16 > cap) break;
+        w += (size_t)snprintf(o + w, cap - w, "| %.*s | %s |\n", (int)(ke - ls), y + ls, val);
+        any++;
+    }
+    if (nrows) *nrows = (size_t)any;
+    if (out_len) *out_len = w;
+    return o;
+}
+
 
 /* ---- plain text and the dump ---- */
 

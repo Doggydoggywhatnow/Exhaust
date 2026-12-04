@@ -1192,59 +1192,6 @@ static int blk_drawn_at(const ExEditor *e, size_t line) {
     return i;
 }
 
-/* The properties as a table of the reading view's kind: the first level keys and their values (a list's items joined with commas). */
-static char *props_markdown(const char *y, size_t n, size_t *out_len) {
-    size_t cap = n * 2 + 128, w = 0, i = 0;
-    char *o = malloc(cap);
-    int any = 0;
-    if (!o) return NULL;
-    w += (size_t)snprintf(o + w, cap - w, "|  |  |\n| --- | --- |\n");                     /* a table with no header row drawn: the reading model leaves out a header with nothing in it */
-    while (i < n && y[i] != '\n') i++;                                         /* the first --- */
-    if (i < n) i++;
-    while (i < n) {
-        size_t ls = i, le = i, ke, vs, ve;
-        char val[1024];
-        size_t vw = 0;
-        while (le < n && y[le] != '\n') le++;
-        i = le < n ? le + 1 : n;
-        if (le - ls >= 3 && (!strncmp(y + ls, "---", 3) || !strncmp(y + ls, "...", 3))) break;
-        if (le == ls || y[ls] == ' ' || y[ls] == '\t' || y[ls] == '-' || y[ls] == '#') continue;
-        for (ke = ls; ke < le && y[ke] != ':'; ke++) {}
-        if (ke >= le) continue;
-        vs = ke + 1; ve = le;
-        while (vs < ve && (y[vs] == ' ' || y[vs] == '\t')) vs++;
-        while (ve > vs && (y[ve - 1] == ' ' || y[ve - 1] == '\r' || y[ve - 1] == '\t')) ve--;
-        for (; vs < ve && vw + 2 < sizeof val; vs++) {                         /* the value on the key's own line: quotes and the brackets of a flow list are dropped */
-            char c = y[vs];
-            if (c == '"' || c == '[' || c == ']') continue;
-            if (c == '|') val[vw++] = '\\';
-            val[vw++] = c;
-        }
-        if (vw == 0) {                                                         /* a block list under the key */
-            size_t j = i;
-            while (j < n) {
-                size_t a = j, b2 = j, k2;
-                while (b2 < n && y[b2] != '\n') b2++;
-                k2 = a;
-                while (k2 < b2 && (y[k2] == ' ' || y[k2] == '\t')) k2++;
-                if (k2 + 1 < b2 && y[k2] == '-' && y[k2 + 1] == ' ') {
-                    size_t t = k2 + 2;
-                    if (vw && vw + 3 < sizeof val) { val[vw++] = ','; val[vw++] = ' '; }
-                    while (t < b2 && vw + 2 < sizeof val) { char c = y[t++]; if (c == '"' || c == '\r') continue; if (c == '|') val[vw++] = '\\'; val[vw++] = c; }
-                    j = b2 < n ? b2 + 1 : n;
-                } else break;
-            }
-            i = j;
-        }
-        val[vw] = 0;
-        if (w + (ke - ls) * 2 + vw + 16 > cap) break;
-        w += (size_t)snprintf(o + w, cap - w, "| %.*s | %s |\n", (int)(ke - ls), y + ls, val);
-        any = 1;
-    }
-    (void)any;
-    if (out_len) *out_len = w;
-    return o;
-}
 
 static void bview_link(ExRSpanKind kind, const char *target, void *user) { ExEditor *e = user; if (e->blink) e->blink((int)kind, target, e->blink_user); }
 
@@ -1263,7 +1210,7 @@ static BView *bview_get(ExEditor *e, size_t i) {
     if (bv->v) { if (e->bcap == bv->v) e->bcap = NULL; ex_readingview_free(bv->v); bv->v = NULL; }
     t = blk_slice(e, b, &n);
     if (!t) return NULL;
-    if (b->kind == BK_PROPS) { conv = props_markdown(t, n, &n); free(t); t = conv; if (!t) return NULL; }
+    if (b->kind == BK_PROPS) { conv = ex_props_table_markdown(t, n, &n, NULL); free(t); t = conv; if (!t) return NULL; }
     bv->v = ex_readingview_create(t, n);
     free(t);
     if (!bv->v) return NULL;

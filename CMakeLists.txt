@@ -996,6 +996,10 @@ add_executable(test_reading tests/test_reading.c)
 target_link_libraries(test_reading PRIVATE exhaust_markdown exhaust_platform)
 add_test(NAME reading_mode COMMAND test_reading ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/sample_note.md ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/reading_sample.txt)
 
+add_executable(test_reading_props tests/test_reading_props.c)
+target_link_libraries(test_reading_props PRIVATE exhaust_markdown exhaust_platform)
+add_test(NAME reading_props COMMAND test_reading_props)
+
 add_executable(settings_child tests/settings_child.c)
 target_link_libraries(settings_child PRIVATE exhaust_settings)
 add_executable(test_settings_writethrough tests/test_settings_writethrough.c)

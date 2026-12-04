@@ -74,6 +74,12 @@ typedef struct ExReading ExReading;
 ExReading *ex_reading_build(const char *text, size_t len);
 /* strict_line_breaks != 0: a single line break inside a paragraph is a blank (CommonMark); 0 shows it as a line break (the default of the setting). */
 ExReading *ex_reading_build_ex(const char *text, size_t len, int strict_line_breaks);
+/* The same with the setting properties_in_document (0 visible, 1 hidden, 2 source): visible makes the properties of the note's front matter the first block, a two-column
+ * table (the one live preview draws); source makes them a code block; hidden leaves them out (what the other builders do). */
+ExReading *ex_reading_build_props(const char *text, size_t len, int strict_line_breaks, int props);
+/* The properties of a front matter (y: its text with the two `---` lines) as Markdown for a table of two columns with no header, one row for each first level key; a list's
+ * items are joined by commas. malloc'ed; *nrows the rows it has (the reading builder leaves the table out when there are none). */
+char *ex_props_table_markdown(const char *y, size_t n, size_t *out_len, size_t *nrows);
 void ex_reading_free(ExReading *r);
 size_t ex_reading_block_count(const ExReading *r);
 const ExRBlock *ex_reading_block(const ExReading *r, size_t i);
