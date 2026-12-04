@@ -725,6 +725,8 @@ The built-in color values. **Exhaust Dark** takes its values from the colors mea
 | `colors.callout_bug` | `#e87fb0` | `#b01f6a` | `#ff9fd0` | `#900050` | derived |
 | `colors.callout_example` | `#b99ff2` | `#6a40c0` | `#d0baff` | `#4a1a98` | derived |
 | `colors.callout_quote` | `#9196b1` | `#5d6180` | `#c8cbe8` | `#3a3a52` | derived |
+| `colors.tooltip_background` | `#4b4c54` | `#5a5b63` | `#3a3a3a` | `#262626` | the grey box of a tooltip |
+| `colors.tooltip_text` | `#f0f0f2` | `#f4f4f6` | `#ffffff` | `#ffffff` | the white-grey text of a tooltip |
 
 In Dark, `background_alt`, `surface` and `code_background` share the darker `#181924` (cards, inputs and the title strip), and `background` is the lighter `#1e1f2d`. These values replace "from the built-in theme" in the token table below; a theme file overrides any of them.
 
@@ -771,6 +773,8 @@ In Dark, `background_alt`, `surface` and `code_background` share the darker `#18
 | `colors.callout_bug` | color | see Palette | 0.1.0 |
 | `colors.callout_example` | color | see Palette | 0.1.0 |
 | `colors.callout_quote` | color | see Palette | 0.1.0 |
+| `colors.tooltip_background` | color | see Palette | 0.1.0 (since the tooltips: a theme without it takes its base theme's) |
+| `colors.tooltip_text` | color | see Palette | 0.1.0 (as above) |
 | `fonts.interface` | string | see `settings.ini` | 0.1.0 |
 | `fonts.text` | string | see `settings.ini` | 0.1.0 |
 | `fonts.mono` | string | see `settings.ini` | 0.1.0 |
@@ -1219,6 +1223,10 @@ Not built: equations and diagrams drawn inline in a paragraph, a find match or a
 - **Keyboard and screen readers.** Once a box is open it takes the keys, but a drawn cell is opened only by a click. The other routes to the same edits work as before: a caret in the properties' source (it shows while the caret is in it, or with `properties_in_document = source`), the *Properties* panel and the command *Add file property* (`Ctrl+;`). **Not built (W6b):** a keyboard way into the drawn cells, and the box in the accessibility tree (ISSUES 107).
 
 *Not built:* renaming a property by its key cell (the properties panel and the command do it), a property whose key is not a plain first-level key, dragging rows to reorder, adding properties to a note that has no front matter from the page (the panel's *Add property* does).
+
+## Tooltips
+
+*Since 0.1.0.* Every button that shows an icon (the ribbon, the tab strip of a sidebar, the explorer's toolbar, the pane's header, the graph's gear and wand, the list of open tabs; not an entry of a popup menu, which has its own label) shows its name as a **tooltip**: simple text in the middle of a grey box, **below the pointer**, after the pointer has rested on the button for 500 ms (`ex_ui_set_tooltip_delay`). The text is the button's accessible name; the box is as wide as its text and a margin, in the theme's `colors.tooltip_text` (white-grey) on `colors.tooltip_background` (grey), with the corner radius of the theme. It is centred on the pointer, kept 4 px inside the window, and goes above the pointer when there is no room below it. It is drawn last, over everything. A click, a key, the wheel, the pointer leaving the window or the button, and the button going away put it away; it stays away while the pointer stays on the button after a click. It follows the pointer onto another icon button only after the delay again. **Not built:** a tooltip for a focused button (the keyboard), a setting for the delay or to turn them off, and tooltips for buttons that show text, the tab's close mark and the status bar (ISSUES 115).
 
 ## The writing area: look and feel
 

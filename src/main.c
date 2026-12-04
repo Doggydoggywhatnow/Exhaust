@@ -4596,6 +4596,9 @@ int main(int argc, char **argv) {
                 if (tw) { ExId wid = ex_popwin_window(tw); leave_pop(&app); ex_ws_close_window(app.ws, wid); }   /* the close button of a pop-out: its tabs go back to the main window */
                 else running = 0;                                                                              /* of the main window: the program ends */
                 break;
+            case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+                ex_ui_tooltip_hide(app.ui);                                  /* the pointer is not over any button now */
+                break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 if (app.notes) ex_notes_flush(app.notes); /* saving on focus loss */
                 break;
@@ -4650,6 +4653,7 @@ int main(int argc, char **argv) {
                 break;
             }
             case SDL_EVENT_MOUSE_WHEEL: {
+                ex_ui_tooltip_hide(app.ui);
                 float density = SDL_GetWindowPixelDensity(ex_renderer_window(app.r));
                 ExWidget *wheel_root = app.panels && ex_panels_modal(app.panels) ? ex_panels_overlay(app.panels) : app.root;
                 ExWidget *under = ex_ui_widget_at(wheel_root, e.wheel.mouse_x * density, e.wheel.mouse_y * density);

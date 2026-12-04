@@ -25,6 +25,7 @@ int main(void) {
         CHECK(ex_contrast_ratio(ex_theme_color(&t, EX_COLOR_TEXT_FAINT), ex_theme_color(&t, EX_COLOR_BACKGROUND)) >= 3.0);
         CHECK(ex_contrast_ratio(ex_theme_color(&t, EX_COLOR_ACCENT), ex_theme_color(&t, EX_COLOR_BACKGROUND)) >= 3.0);
         CHECK(ex_contrast_ratio(ex_theme_color(&t, EX_COLOR_LINK_UNRESOLVED), ex_theme_color(&t, EX_COLOR_BACKGROUND)) >= 3.0);
+        CHECK(ex_contrast_ratio(ex_theme_color(&t, EX_COLOR_TOOLTIP_TEXT), ex_theme_color(&t, EX_COLOR_TOOLTIP_BACKGROUND)) >= min_contrast[k]);     /* the white-grey text of a tooltip on its grey box */
         CHECK(t.is_dark == (k == EX_THEME_DARK || k == EX_THEME_HC_DARK));
         ex_theme_free(&t);
     }
@@ -76,6 +77,7 @@ int main(void) {
     }
     CHECK(ex_color_token_by_name("accent") == EX_COLOR_ACCENT && ex_color_token_by_name("nope") == -1);
     CHECK(strcmp(ex_color_token_name(EX_COLOR_CALLOUT_QUOTE), "callout_quote") == 0);
+    CHECK(strcmp(ex_color_token_name(EX_COLOR_TOOLTIP_BACKGROUND), "tooltip_background") == 0 && strcmp(ex_color_token_name(EX_COLOR_TOOLTIP_TEXT), "tooltip_text") == 0);
     {
         ExColor c;
         CHECK(ex_parse_color("#abc", &c) != 0 && ex_parse_color("abcdef", &c) != 0 && ex_parse_color("#12345g", &c) != 0);

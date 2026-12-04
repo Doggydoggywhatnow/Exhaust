@@ -47,6 +47,8 @@ callout_danger = #b01f3a
 callout_bug = #b01f6a
 callout_example = #6a40c0
 callout_quote = #5d6180
+tooltip_background = #5a5b63
+tooltip_text = #f4f4f6
 
 [sizes]
 radius = 6

@@ -54,7 +54,9 @@ extern "C" {
     X(CALLOUT_DANGER, "callout_danger") \
     X(CALLOUT_BUG, "callout_bug") \
     X(CALLOUT_EXAMPLE, "callout_example") \
-    X(CALLOUT_QUOTE, "callout_quote")
+    X(CALLOUT_QUOTE, "callout_quote") \
+    X(TOOLTIP_BACKGROUND, "tooltip_background") \
+    X(TOOLTIP_TEXT, "tooltip_text")
 
 typedef enum ExColorToken {
 #define X(id, name) EX_COLOR_##id,

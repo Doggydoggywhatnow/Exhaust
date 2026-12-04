@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL3/SDL.h>
+
 #include "clay.h"
 #include "exhaust_graphview.h"
 #include "exhaust_ui.h"
@@ -23,6 +25,11 @@ struct ExUi {
     ExWidget *last_root;
     int clay_errors;
     int tab_leaves_editor;   /* Escape was pressed in an editor: the next Tab leaves it */
+    ExWidget *tip;           /* the icon button the pointer is over: its name is shown below the pointer after tip_delay (a tooltip) */
+    float tip_x, tip_y;      /* where the pointer was while it waited, and so where the tooltip stands */
+    unsigned long tip_t0;    /* SDL_GetTicks() when the pointer came onto the button */
+    int tip_shown, tip_off;  /* showing now; put away by a click, a key or the wheel until the pointer is over another button */
+    int tip_delay;           /* milliseconds the pointer rests on a button before its tooltip appears */
     int clip_on, clip_x, clip_y, clip_w, clip_h;   /* the clip rectangle in force while drawing: nested clipped widgets draw inside the intersection (7a) */
 };
 
@@ -49,6 +56,7 @@ ExUi *ex_ui_create(ExRenderer *r, const ExTheme *theme, float base_text_size) {
     if (!ui) return NULL;
     ui->r = r;
     ui->theme = theme;
+    ui->tip_delay = 500;
     ui->base_size = base_text_size > 0 ? base_text_size : 16.0f;
     ui->next_id = 1;
     Clay_SetCurrentContext(NULL); /* a context from an earlier, freed UI must not be read */
@@ -822,7 +830,52 @@ static void draw_widget(ExUi *ui, ExWidget *w, int blink_on) {
     }
 }
 
-void ex_ui_draw(ExUi *ui, ExWidget *root, int blink_on) { draw_widget(ui, root, blink_on); }
+/* ---- tooltips: the name of an icon button, in white-grey text on a grey box below the pointer ---- */
+static int inside(const ExWidget *root, const ExWidget *w);
+
+static ExWidget *tip_target(ExWidget *w) {
+    for (; w; w = w->parent)
+        if (w->type == EX_WIDGET_BUTTON && w->icon && !w->menu_item && w->name && w->name[0]) return w;
+    return NULL;
+}
+
+void ex_ui_tooltip_hide(ExUi *ui) { if (ui) { ui->tip_off = 1; ui->tip_shown = 0; } }
+void ex_ui_set_tooltip_delay(ExUi *ui, int ms) { if (ui) ui->tip_delay = ms < 0 ? 0 : ms; }
+const char *ex_ui_tooltip_text(const ExUi *ui) { return ui && ui->tip && ui->tip_shown && !ui->tip_off ? ui->tip->name : NULL; }
+
+static void draw_tooltip(ExUi *ui, ExWidget *root) {
+    ExWidget *w = ui->tip;
+    ExRenderer *r = ui->r;
+    const ExTheme *t = t_theme(ui);
+    ExFont *f;
+    ExFontMetrics m;
+    float size, tw, bw, bh, x, y, px, py, scale;
+    int ww = 0, wh = 0;
+    if (!w || ui->tip_off || w->hidden || !inside(root, w)) return;
+    if (!ui->tip_shown) {
+        if ((unsigned long)SDL_GetTicks() - ui->tip_t0 < (unsigned long)ui->tip_delay) { ex_ui_request_frame(); return; }    /* not yet: draw again until it is time */
+        ui->tip_shown = 1;
+    }
+    f = ex_ui_font(ui, EX_FONT_TOKEN_TEXT, 0);
+    size = ui->base_size * 0.9f;
+    if (!f || ex_text_metrics(r, f, size, &m) != 0) return;
+    scale = ex_renderer_scale(r);
+    tw = ex_text_measure(r, f, size, w->name, strlen(w->name));
+    px = 0.7f * size * scale; py = 0.4f * size * scale;
+    bw = tw + 2.0f * px; bh = (float)m.line_height + 2.0f * py;
+    ex_renderer_size(r, &ww, &wh);
+    x = ui->tip_x - bw / 2.0f;                                              /* centred on the pointer, below it (above it when there is no room below) */
+    y = ui->tip_y + (float)ex_px(r, 22);
+    if (wh > 0 && y + bh > (float)wh - (float)ex_px(r, 4)) y = ui->tip_y - bh - (float)ex_px(r, 8);
+    if (ww > 0 && x + bw > (float)ww - (float)ex_px(r, 4)) x = (float)ww - (float)ex_px(r, 4) - bw;
+    if (x < (float)ex_px(r, 4)) x = (float)ex_px(r, 4);
+    if (y < (float)ex_px(r, 4)) y = (float)ex_px(r, 4);
+    ex_set_clip(r, 0, 0, -1, -1);
+    ex_fill_round_rect(r, x, y, bw, bh, (float)ex_px(r, ex_theme_size(t, EX_SIZE_RADIUS)), ex_theme_color(t, EX_COLOR_TOOLTIP_BACKGROUND));
+    ex_text_draw(r, f, size, x + px, y + py, w->name, strlen(w->name), ex_theme_color(t, EX_COLOR_TOOLTIP_TEXT));       /* the box is as wide as the text and a margin on each side: the text is in the middle */
+}
+
+void ex_ui_draw(ExUi *ui, ExWidget *root, int blink_on) { draw_widget(ui, root, blink_on); draw_tooltip(ui, root); }
 
 /* ---- input ---- */
 
@@ -928,6 +981,7 @@ void ex_ui_release(ExUi *ui, ExWidget *subtree) {
     if (ui->tree_drag && inside(subtree, ui->tree_drag)) ui->tree_drag = NULL;
     if (ui->last_root && inside(subtree, ui->last_root)) ui->last_root = NULL;
     if (ui->hover_graph && inside(subtree, ui->hover_graph)) ui->hover_graph = NULL;
+    if (ui->tip && inside(subtree, ui->tip)) { ui->tip = NULL; ui->tip_shown = 0; }
 }
 
 void ex_ui_pointer_moved(ExUi *ui, ExWidget *root, float x, float y) {
@@ -936,6 +990,11 @@ void ex_ui_pointer_moved(ExUi *ui, ExWidget *root, float x, float y) {
     if (ui->hover_graph && ui->hover_graph != w) ex_graphview_hover(ui->hover_graph, x, y, 0);    /* the pointer left it */
     ui->hover_graph = w;
     if (w) ex_graphview_hover(w, x, y, 1);
+    {   /* an icon button under the pointer: its name appears below the pointer when the pointer has rested on it */
+        ExWidget *b = tip_target(ex_ui_widget_at(root, x, y));
+        if (b != ui->tip) { ui->tip = b; ui->tip_shown = 0; ui->tip_off = 0; ui->tip_t0 = (unsigned long)SDL_GetTicks(); }
+        if (b && !ui->tip_shown) { ui->tip_x = x; ui->tip_y = y; ex_ui_request_frame(); }
+    }
 }
 
 int ex_ui_drop(ExUi *ui, ExWidget *root, int is_file, const char *data, float x, float y) {
@@ -954,6 +1013,7 @@ int ex_ui_cursor_at(ExUi *ui, ExWidget *root, float x, float y) {
 
 void ex_ui_mouse(ExUi *ui, ExWidget *root, ExMouse kind, float x, float y, int mods, int clicks) {
     ExWidget *hit, *target, *hook;
+    if (kind == EX_MOUSE_DOWN) ex_ui_tooltip_hide(ui);                      /* a click answers what the tooltip would have said */
     if (ui->tree_drag && kind != EX_MOUSE_DOWN) { tree_drag_event(ui, ui->tree_drag, kind, x, y); return; }
     hit = ex_ui_widget_at(root, x, y); target = hit;
     if (kind == EX_MOUSE_DOWN) {
@@ -1015,6 +1075,7 @@ ExWidget *ex_ui_focus_move(ExUi *ui, int dir) {
 
 void ex_ui_key(ExUi *ui, ExKey key, int mods) {
     ExWidget *f = ui->focus;
+    ex_ui_tooltip_hide(ui);
     int in_editor = f && f->type == EX_WIDGET_EDITOR && f->editor;
     int shift = (mods & EX_MOD_SHIFT) != 0, prim = (mods & EX_MOD_PRIMARY) != 0;
     if (f && f->on_key && f->on_key(f, key, mods, f->on_key_user)) return;
