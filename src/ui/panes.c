@@ -895,12 +895,13 @@ void ex_panes_free(ExPanes *p) {
     if (!p) return;
     for (i = 0; i < p->ncache; i++) {            /* detach so freeing the tree does not free them twice */
         if (p->cache[i].w->parent) ex_widget_remove(p->cache[i].w->parent, p->cache[i].w);
+        ex_ui_release(p->ui, p->cache[i].w);         /* the UI must not keep the focus or a press on a widget that is freed below: ex_panels_free walks the focus' parents afterwards, and on a freed one it could loop for ever (found when the allocations of the editor changed) */
         if (p->hooks.content_closed) p->hooks.content_closed(p, p->cache[i].tab, p->cache[i].w, p->user);
         ex_widget_free(p->cache[i].w);
     }
     /* the root widget belongs to whoever put it in a window; if it never was, free it here */
-    if (!p->root->parent) ex_widget_free(p->root);
-    if (!p->side_root->parent) ex_widget_free(p->side_root);
+    if (!p->root->parent) { ex_ui_release(p->ui, p->root); ex_widget_free(p->root); }
+    if (!p->side_root->parent) { ex_ui_release(p->ui, p->side_root); ex_widget_free(p->side_root); }
     for (i = 0; i < p->nfits; i++) fit_reset(&p->fits[i]);
     fit_reset(&p->scratch);
     free(p->fits);
