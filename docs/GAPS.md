@@ -338,7 +338,7 @@ The owner has hand-tested slices up to 4d and a few things after; per `PROGRESS.
 
 ### G29. Speed and memory: promised, unmeasured, with known costs
 
-- **The two promises** (warm start under 1 second; memory under 200 MB on the performance vault) have **no test** (`release_checks` does not exist). By the owner's order of 2026-12-05 they are measured **last**, in T5, after the debugging round B1.
+- **The two promises** (warm start under 1 second; memory under 200 MB on the performance vault) have **no test** (`release_checks` does not exist). By the owner's order of 2026-12-05 they are measured **last**, in T5, after the debugging round B1, on all three systems and before any installer is built.
 - **Known work on the interface thread** that grows with the data: the vault tree is **rescanned on the interface thread** after outside changes and several actions (ISSUES 105; "a stall in a very big one"); **equations** (24 a pass) and **Mermaid diagrams** (3 a pass) are laid out on the interface thread; the **status bar's word count** copies the note's text every 300 ms after a change (ISSUES 51); the *Settings* and some pages rebuild whole.
 - **Scale:** nothing has been run on a 50,000-note vault (D12); the graph, the search and the status bar are the likely places.
 - **The suite's own budgets** (`frame_budget`, `editor_cost`, `graph_frame`) are measured in CPU time and are guarded in CI, which is the right substitute until T5.
