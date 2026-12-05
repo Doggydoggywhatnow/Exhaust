@@ -152,7 +152,7 @@ static void put_text(St *s, const char *t, size_t n) {
             else if (c == '|' && s->in_cell) bc(b, '\\');
             else if (c == '<' && i + 1 < n && (isalpha((unsigned char)t[i + 1]) || t[i + 1] == '/')) bc(b, '\\');
             else if (line_start) {              /* the first character of a line must not start a heading, a quote, a list or a rule */
-                if (c == '#' || c == '>' || c == '+' || ((c == '-' || c == '=') && i + 1 < n && (t[i + 1] == ' ' || t[i + 1] == c))) bc(b, '\\');
+                if (c == '#' || c == '>' || c == '+' || c == '|' || ((c == '-' || c == '=') && i + 1 < n && (t[i + 1] == ' ' || t[i + 1] == c)) || (c == '~' && i + 2 < n && t[i + 1] == '~' && t[i + 2] == '~')) bc(b, '\\');      /* three tildes open a code fence, and the rest of the note would be code */
                 else if (c >= '0' && c <= '9') {
                     size_t k = i;
                     while (k < n && t[k] >= '0' && t[k] <= '9') k++;

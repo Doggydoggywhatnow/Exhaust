@@ -1,3 +1,5 @@
+#include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -197,8 +199,9 @@ long long ex_ini_get_int(const ExIni *ini, const char *section, const char *key,
     char *end;
     long long x;
     if (!v || !*v) return def;
+    errno = 0;
     x = strtoll(v, &end, 10);
-    return *end ? def : x;
+    return *end || errno == ERANGE ? def : x;                      /* a number that does not fit is not "the largest number": a window of 9223372036854775807 pixels */
 }
 
 double ex_ini_get_float(const ExIni *ini, const char *section, const char *key, double def) {
@@ -206,15 +209,22 @@ double ex_ini_get_float(const ExIni *ini, const char *section, const char *key, 
     char *end;
     double x;
     if (!v || !*v) return def;
+    if (strpbrk(v, "xXnN")) return def;                              /* no hex floats, "nan", "inf", "infinity": a font size of nan reaches layout code as it is */
+    errno = 0;
     x = strtod(v, &end);
-    return *end ? def : x;
+    return *end || errno == ERANGE || !isfinite(x) ? def : x;
+}
+
+static int same_ci(const char *a, const char *b) {                  /* ASCII, case does not matter: a hand-edited `True` or `YES` is read like `true` and `yes` */
+    for (; *a && *b; a++, b++) if ((*a | 32) != *b) return 0;
+    return !*a && !*b;
 }
 
 int ex_ini_get_bool(const ExIni *ini, const char *section, const char *key, int def) {
     const char *v = ex_ini_get(ini, section, key);
     if (!v) return def;
-    if (!strcmp(v, "true") || !strcmp(v, "yes") || !strcmp(v, "on") || !strcmp(v, "1")) return 1;
-    if (!strcmp(v, "false") || !strcmp(v, "no") || !strcmp(v, "off") || !strcmp(v, "0")) return 0;
+    if (same_ci(v, "true") || same_ci(v, "yes") || same_ci(v, "on") || !strcmp(v, "1")) return 1;
+    if (same_ci(v, "false") || same_ci(v, "no") || same_ci(v, "off") || !strcmp(v, "0")) return 0;
     return def;
 }
 

@@ -33,7 +33,7 @@ static void test_names(void) {
         { "a\tb", 0, 0 }, { "a\nb", 0, 0 }, { "a\rb", 0, 0 }, { "a\x01" "b", 0, 0 }, { "a\x7f" "b", 0, 0 }, { "a ", 0, 0 }, { "a.md ", 0, 0 }, { "a. ", 0, 0 }, { " a", 0, 1 },
         { "CON", 0, 0 }, { "con", 0, 0 }, { "Con.md", 0, 0 }, { "PRN", 0, 0 }, { "AUX.txt", 0, 0 }, { "NUL", 0, 0 }, { "nul.md", 0, 0 }, { "COM1", 0, 0 }, { "com9.md", 0, 0 }, { "LPT1", 0, 0 }, { "lpt5.txt", 0, 0 }, { "COM0", 1, 1 }, { "COM10", 1, 0 },
         { "CONSOLE", 1, 0 }, { "CON1", 1, 0 }, { "xCON", 1, 0 }, { "COM", 1, 0 }, { "LPT", 1, 0 }, { "COM1x", 1, 0 }, { "CON.", 0, 0 }, { "NUL.tar.gz", 0, 0 }, { "a*b", 0, 1 }, { "a?b", 0, 1 }, { "a<b", 0, 1 }, { "a>b", 0, 1 }, { "a\"b", 0, 1 },
-        { "\xFF\xFE", 0, 1 }, { "a\xC3", 0, 1 }, { "e\xCC\x81", 1, 0 }, { "\xE2\x80\xAE" "txt.exe", 0, 1 }, { "a\xE2\x80\x8B" "b", 1, 1 }, { "\xEF\xBB\xBF" "a", 1, 1 }, { "a\xC2\xA0", 1, 1 },
+        { "\xFF\xFE", 0, 0 }, { "a\xC3", 0, 0 }, { "\xC0\xAF", 0, 0 }, { "\xED\xA0\x80", 0, 0 }, { "\xF4\x90\x80\x80", 0, 0 }, { "\xF0\x9F\x98\x80", 1, 0 }, { "e\xCC\x81", 1, 0 }, { "\xE2\x80\xAE" "txt.exe", 0, 1 }, { "a\xE2\x80\x8B" "b", 1, 1 }, { "\xEF\xBB\xBF" "a", 1, 1 }, { "a\xC2\xA0", 1, 1 },
     };
     size_t i;
     char *big;
@@ -67,7 +67,7 @@ static void test_names(void) {
     }
 }
 
-/* A matcher that cannot go wrong: dynamic programming over pattern and text. `**` crosses folders, `*` does not, `?` is one character that is not a slash. ASCII case is ignored. */
+/* A matcher that cannot go wrong: dynamic programming over pattern and text. `**` crosses folders (and two stars with a slash, at the start or after a slash, may be no folder), `*` does not, `?` is one character that is not a slash. ASCII case is ignored. */
 static int dp_glob(const char *p, const char *t) {
     size_t pl = strlen(p), tl = strlen(t), i, j;
     unsigned char *m = (unsigned char *)calloc((pl + 1) * (tl + 1), 1);
@@ -76,6 +76,11 @@ static int dp_glob(const char *p, const char *t) {
     M(0, 0) = 1;
     for (i = 0; i < pl; i++) {
         int dstar = p[i] == '*' && ((i + 1 < pl && p[i + 1] == '*') || (i > 0 && p[i - 1] == '*'));
+        if (p[i] == '*' && (i == 0 || p[i - 1] != '*')) {            /* a run of stars, then a slash, at the start or after a slash: may stand for no folder at all (.gitignore) */
+            size_t q = i;
+            while (q < pl && p[q] == '*') q++;
+            if (q - i >= 2 && q < pl && p[q] == '/' && (i == 0 || p[i - 1] == '/')) for (j = 0; j <= tl; j++) if (M(i, j)) M(q + 1, j) = 1;
+        }
         for (j = 0; j <= tl; j++) {
             if (!M(i, j)) continue;
             if (p[i] == '*') {
@@ -120,7 +125,8 @@ static void test_patterns(void) {
             if (!strcmp(g[k].p, "?")) HUNT_SUSPECT(got == g[k].ok, "? should match one character, and \xC3\xA9 is one character (two bytes)");
             else HUNT_CHECKF(got == g[k].ok, "glob \"%s\" against \"%s\": %d, want %d", g[k].p, g[k].t, got, g[k].ok);
         }
-        HUNT_SUSPECT(ex_glob_match("a/**/b", "a/b") != 0, "a/**/b should match a/b (a double star matches zero folders, as in .gitignore)");
+        HUNT_CHECK(ex_glob_match("a/**/b", "a/b") != 0);          /* a double star and a slash match zero folders, as in .gitignore */
+        HUNT_CHECK(ex_glob_match("**/*.md", "a.md") != 0 && ex_glob_match("**/b", "b") != 0 && !ex_glob_match("**/b", "ab") && !ex_glob_match("a/**/b", "ab"));
     }
     hunt_step("patterns: ex_patterns_match (a pattern without a slash matches any part of the path; a trailing slash means a folder)");
     {

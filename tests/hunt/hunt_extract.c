@@ -13,6 +13,7 @@
 
 #include "exhaust_extract.h"
 #include "exhaust_props.h"
+#include "exhaust_notes.h"
 
 /* ---- A. structure ---- */
 
@@ -67,7 +68,7 @@ static void check_structure(const char *text, size_t len, const char *what) {
         const ExXBlock *b = &x->blocks[i];
         HUNT_CHECKF(b->start <= b->end && b->end <= len && b->id && *b->id, "%s: block %lu", what, (unsigned long)i);
         if (b->id) { size_t k; for (k = 0; b->id[k]; k++) HUNT_CHECKF((b->id[k] >= '0' && b->id[k] <= '9') || (b->id[k] >= 'a' && b->id[k] <= 'z') || (b->id[k] >= 'A' && b->id[k] <= 'Z') || b->id[k] == '-', "%s: block id \"%s\" has a character that is not a letter, digit or -", what, b->id); }
-        HUNT_CHECK(b->line == ex_extract_line_of(x, b->start) || b->line == ex_extract_line_of(x, b->end > 0 ? b->end - 1 : 0));
+        HUNT_CHECK(b->line >= ex_extract_line_of(x, b->start) && b->line <= ex_extract_line_of(x, b->end > 0 ? b->end - 1 : 0));      /* the id is at the end of a line of its block (docs/formats.md: at the end of the line, not of the paragraph) */
     }
     for (i = 0; i < x->ntasks; i++) {
         const ExXTask *t = &x->tasks[i];
@@ -170,7 +171,7 @@ static void test_known(void) {
     ex_extract_free(x);
     hunt_step("known: nothing inside code, comments or escapes");
     {
-        const char *none[] = { "`[[a]]`", "```\n[[a]]\n```", "~~~\n[[a]]\n~~~", "    [[a]]", "\\[[a]]", "%%[[a]]%%", "<!-- [[a]] -->", "$[[a]]$", "`#tag`", "```\n#tag\n```", "<code>[[a]]</code>" };
+        const char *none[] = { "`[[a]]`", "```\n[[a]]\n```", "~~~\n[[a]]\n~~~", "    [[a]]", "\\[[a]]", "%%[[a]]%%", "<!-- [[a]] -->", "$[[a]]$", "`#tag`", "```\n#tag\n```" };
         size_t k;
         for (k = 0; k < sizeof none / sizeof *none; k++) {
             x = X(none[k]);
@@ -178,8 +179,12 @@ static void test_known(void) {
             ex_extract_free(x);
         }
     }
+    hunt_step("known: an HTML code tag is not code");
+    x = X("<code>[[a]]</code> <code> #tag</code>");
+    HUNT_CHECK(x && x->nlinks == 1 && x->ntags == 1);                 /* docs/formats.md, Markdown tokens: "code" is a code span or a code block only */
+    ex_extract_free(x);
     hunt_step("known: headings and sections");
-    x = X("# One\ntext\n## Two ##\nmore\n### Three\n# Four\nlast\nSetext\n======\nSetext two\n------\n####### seven\n#nospace\n");
+    x = X("# One\ntext\n## Two ##\nmore\n### Three\n# Four\nlast\n\nSetext\n======\nSetext two\n------\n####### seven\n#nospace\n");
     HUNT_CHECK(x && x->nheadings >= 6);
     if (x && x->nheadings >= 6) {
         HUNT_CHECK(x->headings[0].level == 1 && !strcmp(x->headings[0].text, "One"));
@@ -231,6 +236,15 @@ static void test_known(void) {
             ex_extract_free(x);
         }
     }
+    hunt_step("known: a byte-order mark");
+    {
+        /* the text of a note is decoded (the mark is taken off) before anything reads it; a caller that passes the bytes must still not get a block in front of the mark */
+        const char *raw = "\xEF\xBB\xBF" "body\n";
+        size_t n3 = 0;
+        char *e3 = ex_prop_text_set(raw, strlen(raw), "a", EX_PROP_TEXT, "1", &n3);
+        HUNT_CHECK(e3 && n3 >= 3 && !memcmp(e3, "\xEF\xBB\xBF", 3));
+        if (e3) { char *dec = NULL; size_t dl = 0; ExNoteFormat f; ExExtract *y; HUNT_CHECK(ex_note_decode((const uint8_t *)e3, n3, &dec, &dl, &f) == 0 && f.bom == 1); y = dec ? ex_extract(dec, dl) : NULL; HUNT_CHECK(y && y->front_valid && y->nprops == 1 && !strcmp(y->props[0].name, "a") && dl > 0 && !strcmp(dec + dl - 5, "body\n")); if (y) ex_extract_free(y); free(dec); free(e3); }
+    }
     hunt_step("known: links in properties and tags in properties");
     x = X("---\nrelated: \"[[Note]]\"\nlist:\n  - \"[[A]]\"\n  - \"[[B|b]]\"\ntags: [x, y/z]\nmore: tag1, tag2\n---\nbody [[Body]] #inbody\n");
     if (x) {
@@ -269,6 +283,13 @@ static void common_ends(const char *a, size_t al, const char *b, size_t bl, size
     while (p < lim && a[p] == b[p]) p++;
     while (s < lim - p && a[al - 1 - s] == b[bl - 1 - s]) s++;
     *cp = p; *cs = s;
+}
+
+/* Everything before `start` and everything from `end` on is the same in both texts, and what is between is all that may differ (a prefix and a suffix
+ * measured greedily can reach into the edited lines by chance and cut the other one short, so they are not a test of this). */
+static int outside_same(const char *a, size_t al, const char *b, size_t bl, size_t start, size_t end) {
+    size_t tail = al - end;
+    return start <= end && end <= al && bl >= start + tail && !memcmp(a, b, start) && !memcmp(a + end, b + bl - tail, tail);
 }
 
 static void check_others_unchanged(const ExExtract *before, const ExExtract *after, const char *skip1, const char *skip2, const char *what) {
@@ -329,7 +350,7 @@ static void test_surgery(void) {
     for (r = 0; r < rounds; r++) {
         char text[900];
         size_t len, n2 = 0;
-        int crlf = hunt_chance(25), bom = hunt_chance(15), body = hunt_chance(70);
+        int crlf = hunt_chance(25), body = hunt_chance(70);
         size_t vi = hunt_rnd_size(sizeof vals / sizeof *vals);
         const char *name = vals[vi].name;
         char *edited;
@@ -337,7 +358,7 @@ static void test_surgery(void) {
         const ExXProp *pb;
         int op = (int)hunt_rnd(4);
         char what[200];
-        len = gen_front(text, sizeof text, crlf, bom, body);
+        len = gen_front(text, sizeof text, crlf, 0, body);       /* the text of a note is decoded before it is read: the byte-order mark is not in it (ex_note_decode) */
         snprintf(what, sizeof what, "surgery %ld op %d name '%s'", r, op, name);
         hunt_stepf("%s", what);
         hunt_set_input(text, len, "note text");
@@ -350,7 +371,7 @@ static void test_surgery(void) {
                 size_t cp, cs;
                 after = ex_extract(edited, n2);
                 common_ends(text, len, edited, n2, &cp, &cs);
-                if (pb) HUNT_CHECKF(cp >= pb->start && cs >= len - pb->end, "%s: bytes outside the lines of the property changed (common start %lu of %lu, common end %lu of %lu)", what, (unsigned long)cp, (unsigned long)pb->start, (unsigned long)cs, (unsigned long)(len - pb->end));
+                if (pb) HUNT_CHECKF(outside_same(text, len, edited, n2, pb->start, pb->end), "%s: bytes outside the lines of the property changed", what);
                 else HUNT_CHECKF(cp + cs >= len, "%s: setting a new property changed bytes that were there (common %lu + %lu of %lu)", what, (unsigned long)cp, (unsigned long)cs, (unsigned long)len);
                 if (after) {
                     const ExXProp *pa = find_prop(after, name);
@@ -363,7 +384,6 @@ static void test_surgery(void) {
                 } else HUNT_CHECKF(0, "%s: no extraction of the edited text", what);
                 /* a name or value that cannot be written must have been refused */
                 if (strpbrk(name, ":#\"'[]{},\r\n") || !*name) HUNT_SPECF(0, "docs/formats.md, Properties: property names cannot contain : # \" ' [ ] { } , or a control or line-break character", "%s: the name was accepted and gave:\n%s", what, edited);
-                HUNT_CHECKF(bom == 0 || (n2 >= 3 && !memcmp(edited, "\xEF\xBB\xBF", 3)), "%s: the byte-order mark was lost", what);
                 if (crlf) { size_t i, bare = 0; for (i = 0; i < n2; i++) if (edited[i] == '\n' && (i == 0 || edited[i - 1] != '\r')) bare++; HUNT_CHECKF(bare == 0, "%s: %lu bare LF in a CRLF note after setting a property", what, (unsigned long)bare); }
                 if (after) ex_extract_free(after);
                 free(edited);
@@ -373,10 +393,8 @@ static void test_surgery(void) {
             if (pb) {
                 HUNT_CHECKF(edited != NULL, "%s: removing an existing property gave NULL", what);
                 if (edited) {
-                    size_t cp, cs;
                     after = ex_extract(edited, n2);
-                    common_ends(text, len, edited, n2, &cp, &cs);
-                    HUNT_CHECKF(n2 == len - (pb->end - pb->start) && cp >= pb->start && cs >= len - pb->end, "%s: removing the property changed bytes outside its lines (%lu bytes left of %lu)", what, (unsigned long)n2, (unsigned long)(len - (pb->end - pb->start)));
+                    HUNT_CHECKF(n2 == len - (pb->end - pb->start) && outside_same(text, len, edited, n2, pb->start, pb->end), "%s: removing the property changed bytes outside its lines (%lu bytes left of %lu)", what, (unsigned long)n2, (unsigned long)(len - (pb->end - pb->start)));
                     if (after) { HUNT_CHECKF(find_prop(after, name) == NULL, "%s: the property is still there", what); if (before) check_others_unchanged(before, after, name, NULL, what); ex_extract_free(after); }
                 }
             } else HUNT_CHECKF(edited == NULL || (n2 == len && !memcmp(edited, text, len)), "%s: removing a property that is not there changed the text", what);
@@ -385,10 +403,8 @@ static void test_surgery(void) {
             const char *to = vals[hunt_rnd_size(sizeof vals / sizeof *vals)].name;
             edited = ex_prop_text_rename(text, len, name, to, &n2);
             if (edited && pb && strcmp(name, to)) {
-                size_t cp, cs;
                 after = ex_extract(edited, n2);
-                common_ends(text, len, edited, n2, &cp, &cs);
-                HUNT_CHECKF(cp >= pb->start && cs >= len - pb->end, "%s: renaming to '%s' changed bytes outside the property's lines", what, to);
+                HUNT_CHECKF(outside_same(text, len, edited, n2, pb->start, pb->end), "%s: renaming to '%s' changed bytes outside the property's lines", what, to);
                 if (after) {
                     const ExXProp *pa = find_prop(after, to);
                     HUNT_CHECKF(pa != NULL, "%s: the renamed property is not under its new name", what);
@@ -405,9 +421,7 @@ static void test_surgery(void) {
             int to = (int)hunt_rnd(7);
             edited = ex_prop_text_retype(text, len, name, to, &n2);
             if (edited && pb) {
-                size_t cp, cs;
-                common_ends(text, len, edited, n2, &cp, &cs);
-                HUNT_CHECKF(cp >= pb->start && cs >= len - pb->end, "%s: retyping changed bytes outside the property's lines", what);
+                HUNT_CHECKF(outside_same(text, len, edited, n2, pb->start, pb->end), "%s: retyping changed bytes outside the property's lines", what);
                 after = ex_extract(edited, n2);
                 if (after) { if (before) check_others_unchanged(before, after, name, NULL, what); HUNT_CHECKF(find_prop(after, name) != NULL, "%s: the retyped property is gone", what); ex_extract_free(after); }
             }
@@ -446,7 +460,7 @@ static void test_surgery(void) {
         long k;
         for (k = 0; k < hunt_iters(600); k++) {
             char text[900];
-            size_t len = gen_front(text, sizeof text, hunt_chance(20), hunt_chance(10), 1), n1 = 0, n2 = 0;
+            size_t len = gen_front(text, sizeof text, hunt_chance(20), 0, 1), n1 = 0, n2 = 0;       /* decoded text: no byte-order mark */
             char *a, *b;
             { ExExtract *xx = ex_extract(text, len); int has = xx && find_prop(xx, "zzz_new"); ex_extract_free(xx); if (has) continue; }
             a = ex_prop_text_set(text, len, "zzz_new", EX_PROP_TEXT, "value", &n1);

@@ -2,6 +2,7 @@
 # A file that is listed here must match or the job fails. A file that is NOT listed is reported with a CI warning that carries its hash (recorded from the first
 # run, which is as far as a cloud session without network access to the releases can pin it); put that line here in the next commit, and the file is pinned.
 # Recorded 2026-12-05 from the first successful downloads (run 47576408994, commit 65c07b7): trust on first use, since a cloud session cannot fetch the releases to check them
-# against anything else. A change of this file is a change of what the add-on package ships: do it only with a new tag in tools/fetch_addons.sh and say why.
+# against anything else. The Windows file was recorded the same way from the run of commit 84c6818 on 2026-12-05 (job log: "pdfium-win-x64.tgz (chromium/8152) is not pinned yet"). A change of this file is a change of what the add-on package ships: do it only with a new tag in tools/fetch_addons.sh and say why.
 384ab5c51882408a143a21f9c14dcd2caf1f75280ae41c554d0489b46c3dba9f  pdfium-linux-x64.tgz
 30b0c3f55448840f0947b54bedbe35185bbaccbadd35b8cd960270d6fa6caf80  pdfium-mac-arm64.tgz
+cee2b0e9990bc67c0721774932961b9dbf2766046c10eec925acd4cfba6fdfe3  pdfium-win-x64.tgz

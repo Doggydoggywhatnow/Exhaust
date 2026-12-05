@@ -323,7 +323,7 @@ static void test_parse(void) {
     for (i = 0; i < sizeof cases / sizeof *cases; i++) {
         int rc = ex_date_parse(cases[i].s, strlen(cases[i].s), 0, &ms, &has);
         if (cases[i].ok) { HUNT_CHECKF(rc == 0, "\"%s\" should parse", cases[i].s); if (rc == 0) HUNT_CHECKF(has == cases[i].has_time, "\"%s\": has_time %d", cases[i].s, has); }
-        else if (!strcmp(cases[i].s, " 2024-01-01") || !strcmp(cases[i].s, "2024-01-01 ")) HUNT_SUSPECT(rc != 0, "a date with a space at either end is read as the date (a value from a file or a typed cell may carry one): either answer is defensible");
+        else if (!strcmp(cases[i].s, " 2024-01-01") || !strcmp(cases[i].s, "2024-01-01 ")) HUNT_CHECKF(rc == 0, "\"%s\": a date with a space at either end is read as the date (a value from a file or a typed cell may carry one)", cases[i].s);
         else if (!strcmp(cases[i].s, "2024-01-01T12:00:00z") || !strcmp(cases[i].s, "2024-01-01\t12:00") || !strcmp(cases[i].s, "2024-01-01T12:00:00+0530")) HUNT_SUSPECT(rc != 0, "an unusual spelling");
         else HUNT_CHECKF(rc != 0, "\"%s\" should not parse (gave %.0f)", cases[i].s, rc == 0 ? ms : 0.0);
     }

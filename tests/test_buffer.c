@@ -343,6 +343,23 @@ static void test_amend(void) {
     ex_doc_free(d);
 }
 
+/* An edit that inserts nothing and removes nothing is not an undo step: the user would press Ctrl+Z and see nothing happen (found by hunt_buffer). */
+static void test_empty_edit(void) {
+    ExDoc *d = ex_doc_create("abc", 3);
+    ExChange c;
+    ExSel after = { 2, 2 };
+    CHECK(ex_doc_apply(d, NULL, 0, 0, NULL, 0) == 0 && ex_doc_node_count(d) == 1);
+    c.offset = 1; c.remove_len = 0; c.text = ""; c.text_len = 0;
+    CHECK(ex_doc_apply(d, &c, 1, 0, NULL, 0) == 0 && ex_doc_node_count(d) == 1);
+    CHECK(ex_doc_apply(d, &c, 1, 0, &after, 1) == 0 && ex_doc_node_count(d) == 1);           /* the caret still goes where the caller says */
+    CHECK(ex_doc_sel_count(d) == 1 && ex_doc_sel(d, 0).head == 2);
+    c.offset = 4; CHECK(ex_doc_apply(d, &c, 1, 0, NULL, 0) == -1);                          /* a wrong offset is still refused */
+    CHECK(ex_doc_undo(d) == 0 && doc_is(d, "abc"));                                          /* nothing to undo */
+    c.offset = 1; c.text = "x"; c.text_len = 1;
+    CHECK(ex_doc_apply(d, &c, 1, 0, NULL, 0) == 0 && ex_doc_node_count(d) == 2 && doc_is(d, "axbc"));
+    ex_doc_free(d);
+}
+
 int main(void) {
     test_raw_buffer();
     test_selections();
@@ -350,5 +367,6 @@ int main(void) {
     test_typing_coalesce();
     test_undo_tree();
     test_amend();
+    test_empty_edit();
     return failures ? 1 : 0;
 }

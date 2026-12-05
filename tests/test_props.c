@@ -130,6 +130,27 @@ static void test_bom_in_properties(void) {
     ex_extract_free(x);
 }
 
+/* An alias (`*name`) is a value: the key after it must still be read as a key (the hunt found the whole frontmatter lost after the first alias), and an
+ * alias to a name that no `&name` defines is not valid YAML, which libyaml's event parser does not report. */
+static void test_aliases(void) {
+    const char *ok1 = "---\na: &x 1\nb: *x\nc: 2\n---\n";
+    const char *ok2 = "---\na: &x [1, 2]\nb: *x\nc: 2\n---\n";
+    const char *bad1 = "---\na: &x 1\nb: *y\n---\n";
+    const char *bad2 = "---\nb: *y\nc: 1\n---\n";
+    ExExtract *x = ex_extract(ok1, strlen(ok1));
+    CHECK(x && x->front_valid && x->nprops == 3 && !strcmp(x->props[1].name, "b") && !strcmp(x->props[1].value, "*x") && !strcmp(x->props[2].name, "c") && !strcmp(x->props[2].value, "2"));
+    ex_extract_free(x);
+    x = ex_extract(ok2, strlen(ok2));
+    CHECK(x && x->front_valid && x->nprops == 3 && !strcmp(x->props[2].name, "c"));
+    ex_extract_free(x);
+    x = ex_extract(bad1, strlen(bad1));
+    CHECK(x && !x->front_valid && x->nprops == 0);
+    ex_extract_free(x);
+    x = ex_extract(bad2, strlen(bad2));
+    CHECK(x && !x->front_valid && x->nprops == 0);
+    ex_extract_free(x);
+}
+
 static void test_edits(void) {
     size_t len = strlen(NOTE_A), n = 0, i;
     char *out;
@@ -304,6 +325,7 @@ int main(void) {
     free(root);
     test_edits();
     test_bom_in_properties();
+    test_aliases();
     test_vault();
     if (failures) { fprintf(stderr, "%d check(s) failed\n", failures); return 1; }
     printf("ok\n");

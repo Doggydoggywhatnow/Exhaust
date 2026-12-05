@@ -612,7 +612,14 @@ static void test_manifests(void) {
             snprintf(dir, sizeof dir, "%s/mf/%s", g_vault, k[i].folder);
             memset(&m, 0, sizeof m);
             rc = ex_plugin_read_manifest(dir, k[i].folder, &m);
-            if (!strcmp(k[i].folder, "h6") /* an empty entry: the documented default is main.lua, and nothing says an empty value is invalid */ || !strcmp(k[i].folder, "h12") || !strcmp(k[i].folder, "h13") || !strcmp(k[i].folder, "h19") || !strcmp(k[i].folder, "h27") || !strcmp(k[i].folder, "h21") || !strcmp(k[i].folder, "h22") || !strcmp(k[i].folder, "h24") || !strcmp(k[i].folder, "h25")) { HUNT_SUSPECT(rc == 0, "a manifest that is odd but not covered by the documentation: read by hand"); if (rc != 0) hunt_note_("manifest %s was accepted", k[i].folder); continue; }
+            if (!strcmp(k[i].folder, "h6") /* an empty entry: the documented default is main.lua, and nothing says an empty value is invalid */ || !strcmp(k[i].folder, "h12") || !strcmp(k[i].folder, "h13") || !strcmp(k[i].folder, "h19") || !strcmp(k[i].folder, "h27") || !strcmp(k[i].folder, "h21") || !strcmp(k[i].folder, "h22") || !strcmp(k[i].folder, "h24") || !strcmp(k[i].folder, "h25")) {
+                /* odd but harmless, and read on purpose: an empty `entry` is the default main.lua, empty items in `permissions` are skipped, a trailing space is trimmed by the INI reader, a version is only text, and a name that is not UTF-8 is drawn with replacement characters (hunt_unicode). What must hold is that an accepted manifest has a sane id, because the id names the folder of the plugin's data. */
+                size_t q;
+                int id_ok = rc != 0 && m.id[0];
+                for (q = 0; rc != 0 && m.id[q]; q++) if (!((m.id[q] >= 'a' && m.id[q] <= 'z') || (m.id[q] >= '0' && m.id[q] <= '9') || m.id[q] == '-')) id_ok = 0;
+                HUNT_CHECKF(rc == 0 || id_ok, "manifest %s was accepted with the id \"%s\"", k[i].folder, m.id);
+                continue;
+            }
             HUNT_SPECF(rc == 0 && !m.valid && m.error[0], "docs/formats.md, Plugin manifest", "the hostile manifest %s was accepted (entry %s, id %s)", k[i].folder, m.entry, m.id);
         }
     }

@@ -227,6 +227,12 @@ int ex_doc_apply(ExDoc *d, const ExChange *ch, size_t n, int coalesce, const ExS
         prev_end = ch[i].offset + ch[i].remove_len;
     }
 
+    {   /* nothing is inserted and nothing removed: no undo step (Ctrl+Z would take back nothing); the carets still go where the caller says */
+        int any = 0;
+        for (i = 0; i < n && !any; i++) any = ch[i].remove_len != 0 || ch[i].text_len != 0;
+        if (!any) { if (sel_after && nsel_after) ex_doc_set_selections(d, sel_after, nsel_after); return 0; }
+    }
+
     /* selections after the edit */
     if (sel_after) {
         after = dup_sels(sel_after, nsel_after);

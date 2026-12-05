@@ -348,7 +348,7 @@ static void test_typed(void) {
         ex_ini_set(ini, "t", "v", ints[i].v);
         got = ex_ini_get_int(ini, "t", "v", -999);
         if (ints[i].exact) HUNT_CHECKF(got == ints[i].want, "get_int(\"%s\") = %lld, want %lld", ints[i].v, got, ints[i].want);
-        else HUNT_SUSPECT(got == ints[i].want, "an integer that does not fit should give the default, not the largest number (a window of 9223372036854775807 pixels)");
+        else HUNT_CHECKF(got == ints[i].want, "get_int(\"%s\") = %lld: an integer that does not fit gives the default, not the largest number (a window of 9223372036854775807 pixels)", ints[i].v, got);
     }
     HUNT_EQ_INT(ex_ini_get_int(ini, "t", "missing", 5), 5);
     HUNT_EQ_INT(ex_ini_get_int(ini, "nosection", "v", 6), 6);
@@ -361,10 +361,10 @@ static void test_typed(void) {
     HUNT_EQ_INT(ex_ini_get_bool(ini, "t", "b", 1), 1);
     HUNT_EQ_INT(ex_ini_get_bool(ini, "t", "b", 0), 0);
     for (i = 0; i < sizeof cased / sizeof *cased; i++) {
-        int want = (cased[i][0] == 'T' || cased[i][0] == 'Y' || (cased[i][0] == 'O' && cased[i][1] == 'N')) ? 1 : 0, got;
+        int want = (cased[i][0] == 'T' || cased[i][0] == 'Y' || (cased[i][0] == 'O' && (cased[i][1] == 'N' || cased[i][1] == 'n'))) ? 1 : 0, got;     /* On is on, Off is off */
         ex_ini_set(ini, "t", "b", cased[i]);
         got = ex_ini_get_bool(ini, "t", "b", !want);
-        HUNT_SUSPECT(got == want, "a hand-edited `True` or `YES` should be read like `true` and `yes` (the documented spellings are lower case; the user types what Python and Windows taught them)");
+        HUNT_CHECKF(got == want, "get_bool(\"%s\") = %d: a hand-edited `True` or `YES` is read like `true` and `yes` (the user types what Python and Windows taught them)", cased[i], got);
     }
     hunt_step("typed getters: floats");
     for (i = 0; i < sizeof fl / sizeof *fl; i++) {
@@ -373,7 +373,7 @@ static void test_typed(void) {
         got = ex_ini_get_float(ini, "t", "f", -1);
         if (fl[i].bad == 0) HUNT_CHECKF(got == fl[i].want, "get_float(\"%s\") = %g, want %g", fl[i].v, got, fl[i].want);
         else if (fl[i].bad == 1) HUNT_CHECKF(got == -1, "get_float(\"%s\") should give the default", fl[i].v);
-        else HUNT_SUSPECT(got == -1, "nan, inf, an overflowing number and hex floats should give the default: a font size of nan or inf reaches layout code as it is");
+        else HUNT_CHECKF(got == -1, "get_float(\"%s\") = %g: nan, inf, an overflowing number and hex floats give the default (a font size of nan or inf would reach layout code as it is)", fl[i].v, got);
     }
     ex_ini_free(ini);
 }

@@ -42,9 +42,14 @@ const ExSettingDef *ex_settings_def(const char *section, const char *key) {
     return NULL;
 }
 
+static int word_is(const char *v, const char *w) {                  /* ASCII, case does not matter: a hand-edited `True` or `YES` is read like `true` and `yes` */
+    for (; *v && *w; v++, w++) if ((*v | 32) != *w) return 0;
+    return !*v && !*w;
+}
+
 static int parse_bool(const char *v, int *out) {
-    if (!strcmp(v, "true") || !strcmp(v, "yes") || !strcmp(v, "on") || !strcmp(v, "1")) { *out = 1; return 1; }
-    if (!strcmp(v, "false") || !strcmp(v, "no") || !strcmp(v, "off") || !strcmp(v, "0")) { *out = 0; return 1; }
+    if (word_is(v, "true") || word_is(v, "yes") || word_is(v, "on") || !strcmp(v, "1")) { *out = 1; return 1; }
+    if (word_is(v, "false") || word_is(v, "no") || word_is(v, "off") || !strcmp(v, "0")) { *out = 0; return 1; }
     return 0;
 }
 

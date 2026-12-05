@@ -55,6 +55,20 @@ static void badd(B *b, const char *s, size_t n) {
     b->v[b->n] = 0;
 }
 
+/* Anchors (&name) seen so far, one for each line of the buffer: an alias (*name) to a name that was never defined is not valid YAML, and libyaml's
+ * event parser does not say so (only its document loader does). */
+static void anchor_note(B *a, const unsigned char *name) { if (name) { badd(a, (const char *)name, strlen((const char *)name)); badd(a, "\n", 1); } }
+static int anchor_known(const B *a, const unsigned char *name) {
+    size_t nl = strlen((const char *)name), i = 0;
+    while (a->v && i < a->n) {
+        size_t e = i;
+        while (e < a->n && a->v[e] != '\n') e++;
+        if (e - i == nl && !memcmp(a->v + i, name, nl)) return 1;
+        i = e + 1;
+    }
+    return 0;
+}
+
 static int add_prop(ExExtract *x, size_t *cap, const char *name, size_t nlen, uint32_t line) {
     ExXProp *p;
     size_t i;
@@ -105,7 +119,7 @@ void ex_extract_props(ExExtract *x, const char *text, size_t len) {
     yaml_parser_t parser;
     yaml_event_t ev;
     int depth = 0, want_key = 1, in_list = 0, ok = 1, quoted_val = 0, done = 0, any_tags = 0;
-    B items = {0};
+    B items = {0}, anchors = {0};
     if (x->front_end <= x->front_start || x->front_end > len) return;
     cs = x->front_start;
     while (cs < e && text[cs] != '\n') cs++;
@@ -120,10 +134,12 @@ void ex_extract_props(ExExtract *x, const char *text, size_t len) {
         if (!yaml_parser_parse(&parser, &ev)) { ok = 0; break; }
         switch (ev.type) {
         case YAML_MAPPING_START_EVENT:
+            anchor_note(&anchors, ev.data.mapping_start.anchor);
             if (depth == 0) { depth = 1; want_key = 1; if (ev.data.mapping_start.style == YAML_FLOW_MAPPING_STYLE) ok = 0; }
             else { if (depth == 1 && !want_key && x->nprops) { x->props[x->nprops - 1].type = EX_PROP_TEXT; } depth++; }
             break;
         case YAML_SEQUENCE_START_EVENT:
+            anchor_note(&anchors, ev.data.sequence_start.anchor);
             if (depth == 0) ok = 0;
             else {
                 if (depth == 1 && !want_key && x->nprops) { x->props[x->nprops - 1].type = EX_PROP_LIST; in_list = 1; items.n = 0; if (items.v) items.v[0] = 0; }
@@ -138,7 +154,27 @@ void ex_extract_props(ExExtract *x, const char *text, size_t len) {
                 want_key = 1;
             }
             break;
+        case YAML_ALIAS_EVENT:
+            if (depth == 0 || !anchor_known(&anchors, ev.data.alias.anchor)) { ok = 0; break; }
+            if (depth == 1) {
+                if (want_key) { ok = 0; break; }                                        /* an alias as a key cannot be edited as a line */
+                if (x->nprops) {                                                         /* the alias is the value: kept as written, so the next key is read as a key */
+                    ExXProp *p = &x->props[x->nprops - 1];
+                    size_t al = strlen((const char *)ev.data.alias.anchor);
+                    p->value = malloc(al + 2);
+                    if (!p->value) { ok = 0; break; }
+                    p->value[0] = '*'; memcpy(p->value + 1, ev.data.alias.anchor, al + 1);
+                    p->type = EX_PROP_TEXT;
+                }
+                want_key = 1;
+            } else if (in_list && depth >= 2) {
+                if (items.n) badd(&items, "\n", 1);
+                badd(&items, "*", 1);
+                badd(&items, (const char *)ev.data.alias.anchor, strlen((const char *)ev.data.alias.anchor));
+            }
+            break;
         case YAML_SCALAR_EVENT:
+            anchor_note(&anchors, ev.data.scalar.anchor);
             if (depth == 0) { ok = 0; break; }
             if (depth == 1) {
                 const char *v = (const char *)ev.data.scalar.value;
@@ -176,6 +212,7 @@ void ex_extract_props(ExExtract *x, const char *text, size_t len) {
         if (!ok) break;
     }
     yaml_parser_delete(&parser);
+    free(anchors.v);
     if (!ok) {                                                    /* not valid YAML: no properties, the text is left alone */
         for (i = 0; i < x->nprops; i++) { free(x->props[i].name); free(x->props[i].value); }
         x->nprops = 0;

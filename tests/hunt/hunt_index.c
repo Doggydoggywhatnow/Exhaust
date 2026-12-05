@@ -13,6 +13,7 @@
  *      block, alias), and nothing outside the links of a note may change.
  * Link: exhaust_index exhaust_platform. */
 #include "hunt.h"
+#include "exhaust_nfc.h"
 #include "hunt_fs.h"
 
 #include <ctype.h>
@@ -404,7 +405,13 @@ static void test_search(void) {
             if (ex_search_run(w, canon, s, &(ExSearchOptions){EX_SEARCH_PATH_AZ, 1000, 200, 0}, &ra, &na, NULL) == 0 && ex_search_run(w, canon, s, &(ExSearchOptions){EX_SEARCH_PATH_ZA, 1000, 200, 0}, &rb, &nb, NULL) == 0) {
                 HUNT_CHECK(na == nb);
                 for (k = 0; k < na && k < nb; k++) HUNT_CHECKF(!strcmp(ra[k].path, rb[nb - 1 - k].path), "A to Z and Z to A are not each other's reverse for \"%s\"", text);
-                for (k = 1; k < na; k++) HUNT_SUSPECT(strcmp(ra[k - 1].path, ra[k].path) <= 0 || hunt_strcasecmp(ra[k - 1].path, ra[k].path) <= 0, "results sorted by path should be in order of the path");
+                for (k = 1; k < na; k++) {                          /* docs/formats.md, search: "name A to Z (the default; the name without folder)": the name's key (NFC, folded), then the path */
+                    const char *pa = ra[k - 1].path, *pb = ra[k].path, *ba = strrchr(pa, '/'), *bb = strrchr(pb, '/');
+                    char *ka = ex_name_key(ba ? ba + 1 : pa, strlen(ba ? ba + 1 : pa)), *kb = ex_name_key(bb ? bb + 1 : pb, strlen(bb ? bb + 1 : pb));
+                    int c = ka && kb ? strcmp(ka, kb) : 0;
+                    HUNT_CHECKF(c < 0 || (c == 0 && strcmp(pa, pb) <= 0), "results sorted A to Z are not in the order of the name: \"%s\" before \"%s\" for \"%s\"", pa, pb, text);
+                    free(ka); free(kb);
+                }
             }
             ex_search_results_free(ra, na); ex_search_results_free(rb, nb);
             /* the result cap */

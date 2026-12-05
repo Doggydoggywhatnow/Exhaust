@@ -204,7 +204,27 @@ static void test_apply(void) {
     }
 }
 
+/* The typed getters of the INI model give the default for what is not a sane number, and read a boolean the way a person types it (found by hunt_ini). */
+static void test_typed_getters(void) {
+    ExIni *ini = ex_ini_new();
+    size_t i;
+    static const struct { const char *v; long long want; } ints[] = { { "42", 42 }, { "-7", -7 }, { "9223372036854775807", 9223372036854775807ll }, { "9223372036854775808", -999 }, { "99999999999999999999999", -999 }, { "-99999999999999999999999", -999 }, { "12abc", -999 }, { "0x10", -999 } };
+    static const struct { const char *v; double want; } fl[] = { { "1.5", 1.5 }, { "1e3", 1000 }, { "nan", -1 }, { "NaN", -1 }, { "inf", -1 }, { "-infinity", -1 }, { "1e999", -1 }, { "0x1p3", -1 }, { "abc", -1 }, { "1.5x", -1 } };
+    static const struct { const char *v; int want; } bl[] = { { "true", 1 }, { "True", 1 }, { "TRUE", 1 }, { "yes", 1 }, { "YES", 1 }, { "On", 1 }, { "1", 1 }, { "false", 0 }, { "False", 0 }, { "NO", 0 }, { "Off", 0 }, { "0", 0 } };
+    for (i = 0; i < sizeof ints / sizeof *ints; i++) { ex_ini_set(ini, "t", "v", ints[i].v); CHECK(ex_ini_get_int(ini, "t", "v", -999) == ints[i].want); }
+    for (i = 0; i < sizeof fl / sizeof *fl; i++) { ex_ini_set(ini, "t", "v", fl[i].v); CHECK(ex_ini_get_float(ini, "t", "v", -1) == fl[i].want); }
+    for (i = 0; i < sizeof bl / sizeof *bl; i++) { ex_ini_set(ini, "t", "v", bl[i].v); CHECK(ex_ini_get_bool(ini, "t", "v", !bl[i].want) == bl[i].want); }
+    ex_ini_set(ini, "t", "v", "maybe"); CHECK(ex_ini_get_bool(ini, "t", "v", 1) == 1 && ex_ini_get_bool(ini, "t", "v", 0) == 0);
+    ex_ini_set(ini, "t", "v", "tru"); CHECK(ex_ini_get_bool(ini, "t", "v", 0) == 0);                   /* a prefix is not a word */
+    {   /* the same words in a settings file: the validator and the reader of a setting agree with the INI getter */
+        const ExSettingDef *d = ex_settings_def("editor", "strict_line_breaks");
+        CHECK(d && d->type == EX_SET_BOOL && ex_settings_valid(d, "True") && ex_settings_valid(d, "YES") && ex_settings_valid(d, "off") && !ex_settings_valid(d, "tru") && !ex_settings_valid(d, "t"));
+    }
+    ex_ini_free(ini);
+}
+
 int main(void) {
+    test_typed_getters();
     test_patch();
     test_apply();
     test_values();

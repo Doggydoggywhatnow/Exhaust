@@ -182,9 +182,11 @@ char *ex_prop_text_set(const char *text, size_t len, const char *name, int type,
     else if (x->front_end > x->front_start) {
         if (!x->front_valid) out = NULL;
         else out = splice(text, len, front_content_end(x, text), front_content_end(x, text), lines, flen, out_len);
-    } else {                                                     /* no frontmatter yet: one is made at the top */
+    } else {                                                     /* no frontmatter yet: one is made at the top (after a byte order mark: the text is normally decoded, so the mark is not in it, but a caller that passes the file's bytes must not get the block in front of the mark) */
         B b = {0};
-        bstr(&b, crlf ? "---\r\n" : "---\n"); badd(&b, lines, flen); bstr(&b, crlf ? "---\r\n" : "---\n"); badd(&b, text, len);
+        size_t bo = len >= 3 && !memcmp(text, "\xEF\xBB\xBF", 3) ? 3 : 0;
+        badd(&b, text, bo);
+        bstr(&b, crlf ? "---\r\n" : "---\n"); badd(&b, lines, flen); bstr(&b, crlf ? "---\r\n" : "---\n"); badd(&b, text + bo, len - bo);
         out = b.oom ? NULL : b.v;
         if (b.oom) free(b.v);
         if (out && out_len) *out_len = b.n;

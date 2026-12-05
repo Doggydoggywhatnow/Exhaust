@@ -48,6 +48,12 @@ int main(void) {
     CHECK(ex_fuzzy_score("xyz", "Save current file") < 0);
     CHECK(ex_fuzzy_score("SAVE", "save current file") >= 0);          /* case does not matter */
     CHECK(ex_fuzzy_score("", "anything") == 0);
+    CHECK(ex_fuzzy_score("\xC3\xA9", "\xC3\x89") >= 0 && ex_fuzzy_score("\xC3\x89" "cole", "\xC3\xA9" "cole") >= 0);         /* an accented capital matches its lowercase, both ways (hunt_find) */
+    CHECK(ex_fuzzy_score("\xC3\xA9", "caf\xC3\xA9") >= 0 && ex_fuzzy_score("e", "caf\xC3\xA9") < 0);              /* but é is not e */
+    CHECK(ex_fuzzy_score("\xC3\xA9", "\xC3\x83\xC2\xA9") < 0);                                                  /* half of a character is not a match: C3 A9 is not C3 83 C2 A9 */
+    CHECK(ex_fuzzy_score("\xCE\xA3", "\xCF\x83") >= 0 && ex_fuzzy_score("\xD0\x96", "\xD0\xB6") >= 0);         /* Greek and Cyrillic fold too */
+    CHECK(ex_fuzzy_score("a\xFFz", "a\xFFz") >= 0 && ex_fuzzy_score("\xFF", "a") < 0);                              /* a byte that is not UTF-8 is a character of its own */
+    { char big[1200]; memset(big, 'a', sizeof big - 1); big[sizeof big - 1] = 0; CHECK(ex_fuzzy_score("aa", big) >= 0 && ex_fuzzy_score("b", big) < 0); }   /* a long text takes the allocating path */
     CHECK(ex_fuzzy_score("file", "Save current file") > ex_fuzzy_score("fle", "Save current file"));   /* a whole word beats scattered letters */
     CHECK(top_is(m, "toggle bold", "editor.toggle-bold"));
     CHECK(top_is(m, "tbold", "editor.toggle-bold"));

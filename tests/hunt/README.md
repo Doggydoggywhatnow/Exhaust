@@ -2,9 +2,9 @@
 
 These tests are different from the ones in `tests/`. The tests in `tests/` say "the code does what its slice promised" and stay green in CI. The tests here try to **break** the code: random and hostile input, models that are slower and simpler than the code, the promises of `docs/formats.md` and the README held up one by one, and the hard rules of `AGENTS.md` (never write outside the vault, never replace a note, typing is never lost, no network) tried from the outside.
 
-**They were written without being run.** Another agent runs them. Some will fail the first time: that is what they are for. A failure is either a bug in Exhaust, a mistake in a test (a wrong expectation), or a place where the documentation and the code disagree; all three are worth a line in `docs/ISSUES.md`.
+**They were written without being run, and then run.** Some will fail the first time: that is what they are for. A failure is either a bug in Exhaust, a mistake in a test (a wrong expectation), or a place where the documentation and the code disagree; all three are worth a line in `docs/ISSUES.md`.
 
-Nothing here is part of CI or of a normal `ctest`. They are off unless `-DEXHAUST_HUNT_TESTS=ON`.
+They are off unless `-DEXHAUST_HUNT_TESTS=ON`. **Since T3 (2026-12-05) CI builds and runs them on Linux** with a tenth of their random work (`HUNT_QUICK=1`, set by `tests/hunt/CMakeLists.txt`; `-DEXHAUST_HUNT_QUICK=OFF` for a full run under ctest), so what they found stays fixed: 17 of the 18 pass and `hunt_index` is disabled until the owner decides `docs/ISSUES.md` 96. A new hunt test starts failing on purpose; fix what it finds, or, if the test is wrong, the test, before it joins the run. **"They were written without being run" is out of date:** all 18 have been run (ISSUES 95, 97); what each found is in `docs/ISSUES.md`.
 
 ## Build and run
 

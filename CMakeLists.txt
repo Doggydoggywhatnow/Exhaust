@@ -233,7 +233,7 @@ add_custom_command(
   COMMENT "Generating the settings and command tables from docs/formats.md")
 add_library(exhaust_settings STATIC src/settings/slash.c src/settings/settings.c src/settings/hotkeys.c src/settings/shell.c src/settings/registry.c src/settings/apply.c ${SETTINGS_SCHEMA_C} ${COMMAND_TABLE_C})
 target_include_directories(exhaust_settings PUBLIC include)
-target_link_libraries(exhaust_settings PUBLIC exhaust_workspace exhaust_buffer exhaust_platform SDL3::SDL3-static)
+target_link_libraries(exhaust_settings PUBLIC exhaust_workspace exhaust_buffer exhaust_platform exhaust_unicode SDL3::SDL3-static)
 
 add_library(exhaust_vault STATIC src/vault/vault.c src/vault/registry.c src/vault/manager.c)
 target_include_directories(exhaust_vault PUBLIC include)
@@ -1259,7 +1259,7 @@ add_library(exhaust_plugins STATIC src/plugins/manifest.c src/plugins/plugins.c)
 target_include_directories(exhaust_plugins PUBLIC include)
 target_link_libraries(exhaust_plugins PUBLIC lua_static exhaust_settings exhaust_ini exhaust_buffer exhaust_platform exhaust_core)
 
-# Bug-hunting tests (tests/hunt): written to find bugs, not to stay green, so they are not built, run or required by CI unless asked for.
+# Bug-hunting tests (tests/hunt): written to find bugs. Off by default; CI builds and runs them on Linux with a tenth of their random work (T3).
 option(EXHAUST_HUNT_TESTS "Build the bug-hunting tests in tests/hunt (see tests/hunt/README.md)" OFF)
 if(EXHAUST_HUNT_TESTS)
   add_subdirectory(tests/hunt)

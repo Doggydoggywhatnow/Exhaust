@@ -26,7 +26,7 @@ static void test_urls(void) {
         { "vbscript:msgbox(1)", 0, 0 }, { "data:text/html,<script>alert(1)</script>", 0, 0 }, { "DATA:image/png;base64,AAAA", 0, 0 }, { "file:///etc/passwd", 0, 0 }, { "FILE:///C:/Windows", 0, 0 }, { "ftp://x/y", 0, 0 }, { "tel:123", 0, 0 },
         { "ssh://x", 0, 0 }, { "smb://host/share", 0, 0 }, { "ms-msdt:/id", 0, 0 }, { "x-man-page://ls", 0, 0 }, { "about:blank", 0, 0 }, { "blob:http://x/1", 0, 0 }, { "view-source:http://x", 0, 0 }, { "chrome://settings", 0, 0 },
         { "exhaust://open?vault=x", 0, 1 }, { "http\x01://x", 0, 1 }, { "http ://x", 0, 1 }, { "//evil.example/x", 1, 1 }, { "\\\\host\\share", 1, 1 }, { "\xE2\x80\xAEjavascript:x", 0, 1 }, { "javascript\xE2\x80\x8B:x", 0, 1 },
-        { "https:\\\\evil.example", 1, 1 }, { "mailto:", 1, 0 }, { "http:", 1, 1 }, { "javascript", 1, 0 }, { "javascript.md", 1, 0 }, { "javascript/x", 1, 0 }, { "a:b", 0, 1 }, { ":x", 1, 1 },
+        { "https:\\\\evil.example", 1, 1 }, { "mailto:", 1, 0 }, { "http:", 1, 1 }, { "javascript", 1, 0 }, { "javascript.md", 1, 0 }, { "javascript/x", 1, 0 }, { "a:b", 0, 1 }, { ":x", 0, 0 },
     };
     size_t i;
     hunt_step("urls: the allow list");
@@ -87,13 +87,14 @@ static void test_entities(void) {
     struct { const char *in, *want; } known[] = {
         { "&amp;", "&" }, { "&lt;", "<" }, { "&gt;", ">" }, { "&quot;", "\"" }, { "&apos;", "'" }, { "&#65;", "A" }, { "&#x41;", "A" }, { "&#X41;", "A" }, { "&#x1F600;", "\xF0\x9F\x98\x80" }, { "&#128512;", "\xF0\x9F\x98\x80" },
         { "&nbsp;", "\xC2\xA0" }, { "&copy;", "\xC2\xA9" }, { "&hellip;", "\xE2\x80\xA6" }, { "&mdash;", "\xE2\x80\x94" }, { "&amp;lt;", "&lt;" }, { "&amp;amp;", "&amp;" }, { "a&amp;b", "a&b" }, { "&", "&" }, { "&;", "&;" },
-        { "&#;", "&#;" }, { "&#x;", "&#x;" }, { "&unknownentity;", "&unknownentity;" }, { "&amp", "&amp" }, { "x &lt y", "x &lt y" }, { "&#65", "&#65" }, { "&&amp;", "&&" }, { "&#38;lt;", "&lt;" }, { "&AMP;", "&AMP;" }, { "plain", "plain" }, { "", "" },
+        { "&#;", "&#;" }, { "&#x;", "&#x;" }, { "&unknownentity;", "&unknownentity;" }, { "&amp", "&amp" }, { "x &lt y", "x &lt y" }, { "&#65", "A" }, { "&&amp;", "&&" }, { "&#38;lt;", "&lt;" }, { "&AMP;", "&AMP;" }, { "plain", "plain" }, { "", "" },
     };
     size_t i;
     hunt_step("entities: known cases");
     for (i = 0; i < sizeof known / sizeof *known; i++) {
         char *d = ex_html_decode(known[i].in, strlen(known[i].in));
-        if (strcmp(known[i].in, "&amp") == 0 || strcmp(known[i].in, "&AMP;") == 0 || strcmp(known[i].in, "&#65") == 0 || strcmp(known[i].in, "x &lt y") == 0) {
+        /* "&#65" without its semicolon is decoded, as browsers do (HTML5 parses it, with a parse error); the named ones without a semicolon and in capitals are left as written */
+        if (strcmp(known[i].in, "&amp") == 0 || strcmp(known[i].in, "&AMP;") == 0 || strcmp(known[i].in, "x &lt y") == 0) {
             HUNT_SUSPECT(d && !strcmp(d, known[i].want), "a reference without a semicolon or in capitals: browsers decode some of these; either answer is defensible but it must be the same everywhere (reading view, export, index)");
             if (d && strcmp(d, known[i].want)) hunt_note_("\"%s\" decoded to \"%s\"", known[i].in, d);
         } else HUNT_CHECKF(d && !strcmp(d, known[i].want), "\"%s\" decoded to \"%s\", want \"%s\"", known[i].in, d ? d : "(null)", known[i].want);

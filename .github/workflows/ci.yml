@@ -35,7 +35,9 @@ jobs:
       # Release on every system, like the program that ships. Without a build type a Linux or macOS build has no optimization (`--config` only means
       # something to Visual Studio), and the frame budgets of graph_frame and frame_budget are set for an optimized build: measured at -O0 the graph frame took
       # 46 ms of its 60 ms and the canvas 29 of 60, against 11 and 14 in Release (ISSUES 94). The sanitizers job below is the unoptimized build.
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      # The bug-hunting tests of tests/hunt (T3) are built and run on Linux, with a tenth of their random work (HUNT_QUICK, set by tests/hunt/CMakeLists.txt), so what they have
+      # found stays fixed. `hunt_index` is disabled there until the owner decides ISSUES 96. Windows and macOS do not build them yet (the harness uses POSIX calls).
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.os == 'ubuntu-latest' && '-DEXHAUST_HUNT_TESTS=ON' || '' }}
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build -C Release --output-on-failure
       # R2 and R3 need a program a person can run on Windows and macOS before the installers exist: the install folder of the plain build, zipped (not an installer, not signed).

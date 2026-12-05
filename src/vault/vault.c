@@ -1,6 +1,7 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -61,11 +62,28 @@ ExFileKind ex_file_kind(const char *name) {
 
 /* ---- names and globs ---- */
 
+/* Strict UTF-8 (no overlong forms, no surrogates, nothing above U+10FFFF): Exhaust is UTF-8 only, and macOS refuses a name that is not. */
+static int name_utf8_ok(const unsigned char *s, size_t n) {
+    size_t i = 0;
+    while (i < n) {
+        unsigned c = s[i];
+        size_t l = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0, j;
+        uint32_t cp;
+        if (!l || i + l > n) return 0;
+        cp = l == 1 ? c : l == 2 ? c & 0x1Fu : l == 3 ? c & 0x0Fu : c & 0x07u;
+        for (j = 1; j < l; j++) { if ((s[i + j] & 0xC0) != 0x80) return 0; cp = (cp << 6) | (s[i + j] & 0x3Fu); }
+        if ((l == 3 && cp < 0x800) || (l == 4 && (cp < 0x10000 || cp > 0x10FFFF)) || (cp >= 0xD800 && cp <= 0xDFFF)) return 0;
+        i += l;
+    }
+    return 1;
+}
+
 int ex_name_valid(const char *name) {
     static const char *const RESERVED[] = {"CON", "PRN", "AUX", "NUL"};
     size_t n = strlen(name), i, base;
     if (n == 0 || n > 255 || !strcmp(name, ".") || !strcmp(name, "..")) return 0;
     if (name[n - 1] == '.' || name[n - 1] == ' ' || name[0] == ' ') return 0;
+    if (!name_utf8_ok((const unsigned char *)name, n)) return 0;
     for (i = 0; i < n; i++) {
         unsigned char c = (unsigned char)name[i];
         if (c < 0x20 || c == 0x7F || strchr("/\\#^[]|:*?\"<>", c)) return 0;
@@ -108,7 +126,10 @@ static int glob_at(Glob *g, size_t pi, size_t ti) {
         size_t q = pi, k;
         while (q < g->pl && g->p[q] == '*') q++;
         if (q == g->pl) r = 1;
-        else for (k = ti; k <= g->tl && !r; k++) r = glob_at(g, q, k);
+        else {
+            for (k = ti; k <= g->tl && !r; k++) r = glob_at(g, q, k);
+            if (!r && g->p[q] == '/' && (pi == 0 || g->p[pi - 1] == '/')) r = glob_at(g, q + 1, ti);      /* two stars and a slash may also stand for no folder at all, as in .gitignore (a, two stars, b matches "a/b"; two stars, a slash and a star with .md match "a.md") */
+        }
     } else if (g->p[pi] == '*') {
         size_t k;
         if (pi + 1 == g->pl) { r = 1; for (k = ti; k < g->tl; k++) if (g->t[k] == '/') { r = 0; break; } }

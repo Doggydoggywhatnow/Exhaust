@@ -1,44 +1,79 @@
-#include <ctype.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "exhaust_fuzzy.h"
+#include "exhaust_nfc.h"
 #include "exhaust_slash.h"
 
 /* ---- fuzzy matching ---- */
 
-static int word_start(const char *t, size_t i) {
+/* The characters of a string, case folded, so that É and é are one character: ASCII is lower-cased, anything else goes through the name key (NFC and full
+ * case folding: the rule links use). A byte that is not valid UTF-8 is a character of its own. Matching whole characters and not bytes also keeps a query
+ * from matching half of one. */
+static size_t fold_chars(const char *s, uint32_t *buf, size_t cap, uint32_t **out) {
+    size_t n = strlen(s), i, k = 0;
+    int ascii = 1;
+    char *key = NULL;
+    const unsigned char *p;
+    uint32_t *v;
+    for (i = 0; i < n; i++) if ((unsigned char)s[i] >= 0x80) { ascii = 0; break; }
+    if (!ascii) { key = ex_name_key(s, n); if (key) { s = key; n = strlen(key); } }
+    v = n + 1 <= cap ? buf : malloc((n + 1) * sizeof *v);           /* names are short: no allocation for them (the quick switcher scores every note on each key) */
+    *out = v;
+    if (!v) { free(key); return 0; }
+    p = (const unsigned char *)s;
+    for (i = 0; i < n;) {
+        unsigned c = p[i];
+        size_t l = 1, j;
+        uint32_t cp;
+        if (c < 0x80) cp = c >= 'A' && c <= 'Z' ? c + 32u : c;
+        else {
+            l = c >= 0xF0 && c < 0xF8 ? 4 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xC2 && c < 0xE0 ? 2 : 0;
+            cp = 0;
+            if (l && i + l <= n) {
+                cp = c & (0xFFu >> (l + 1));
+                for (j = 1; j < l && (p[i + j] & 0xC0) == 0x80; j++) cp = (cp << 6) | (p[i + j] & 0x3Fu);
+                if (j < l) l = 0;
+            } else l = 0;
+            if (!l) { cp = 0x110000u + c; l = 1; }
+        }
+        v[k++] = cp;
+        i += l;
+    }
+    free(key);
+    return k;
+}
+
+static int word_start(const uint32_t *t, size_t i) {
     if (i == 0) return 1;
     return t[i - 1] == ' ' || t[i - 1] == '-' || t[i - 1] == '_' || t[i - 1] == ':' || t[i - 1] == '/' || t[i - 1] == '.';
 }
 
-/* Whether query[qi..] is a subsequence of text[ti..], without regard to case. */
-static int tail_fits(const char *query, size_t qn, size_t qi, const char *text, size_t tn, size_t ti) {
+/* Whether q[qi..] is a subsequence of t[ti..]. */
+static int tail_fits(const uint32_t *q, size_t qn, size_t qi, const uint32_t *t, size_t tn, size_t ti) {
     for (; qi < qn; qi++) {
-        char qc = (char)tolower((unsigned char)query[qi]);
-        while (ti < tn && (char)tolower((unsigned char)text[ti]) != qc) ti++;
+        while (ti < tn && t[ti] != q[qi]) ti++;
         if (ti >= tn) return 0;
         ti++;
     }
     return 1;
 }
 
-int ex_fuzzy_score(const char *query, const char *text) {
-    size_t qn = strlen(query), tn = strlen(text), qi, ti = 0, prev = (size_t)-1, first = 0;
+static int fuzzy_chars(const uint32_t *q, size_t qn, const uint32_t *t, size_t tn) {
+    size_t qi, ti = 0, prev = (size_t)-1, first = 0;
     int score = 0;
-    if (qn == 0) return 0;
-    if (!tail_fits(query, qn, 0, text, tn, 0)) return -1;
+    if (!tail_fits(q, qn, 0, t, tn, 0)) return -1;
     for (qi = 0; qi < qn; qi++) {
         size_t found = (size_t)-1, k;
-        char qc = (char)tolower((unsigned char)query[qi]);
         for (k = ti; k < tn; k++)                                   /* prefer the start of a word, or the character right after the last, if the rest of the query still fits after it */
-            if ((char)tolower((unsigned char)text[k]) == qc && (word_start(text, k) || (prev != (size_t)-1 && k == prev + 1)) && tail_fits(query, qn, qi + 1, text, tn, k + 1)) { found = k; break; }
+            if (t[k] == q[qi] && (word_start(t, k) || (prev != (size_t)-1 && k == prev + 1)) && tail_fits(q, qn, qi + 1, t, tn, k + 1)) { found = k; break; }
         if (found == (size_t)-1)
-            for (k = ti; k < tn; k++) if ((char)tolower((unsigned char)text[k]) == qc) { found = k; break; }
+            for (k = ti; k < tn; k++) if (t[k] == q[qi]) { found = k; break; }
         if (found == (size_t)-1) return -1;
         if (qi == 0) first = found;
         score += 10;
-        if (word_start(text, found)) score += 20;
+        if (word_start(t, found)) score += 20;
         if (prev != (size_t)-1 && found == prev + 1) score += 15;
         prev = found;
         ti = found + 1;
@@ -48,11 +83,24 @@ int ex_fuzzy_score(const char *query, const char *text) {
         size_t k;
         for (k = 0; k + qn <= tn; k++) {
             size_t j;
-            for (j = 0; j < qn; j++) if (tolower((unsigned char)text[k + j]) != tolower((unsigned char)query[j])) break;
+            for (j = 0; j < qn; j++) if (t[k + j] != q[j]) break;
             if (j == qn) { score += 30; if (k == 0) score += 20; break; }
         }
     }
     return score < 0 ? 0 : score;
+}
+
+int ex_fuzzy_score(const char *query, const char *text) {
+    uint32_t qbuf[64], tbuf[320], *q = NULL, *t = NULL;
+    size_t qn, tn;
+    int score;
+    if (!query[0]) return 0;
+    qn = fold_chars(query, qbuf, sizeof qbuf / sizeof *qbuf, &q);
+    tn = fold_chars(text, tbuf, sizeof tbuf / sizeof *tbuf, &t);
+    score = q && t ? fuzzy_chars(q, qn, t, tn) : -1;
+    if (q != qbuf) free(q);
+    if (t != tbuf) free(t);
+    return score;
 }
 
 /* ---- the menu ---- */

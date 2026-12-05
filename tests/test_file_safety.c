@@ -117,10 +117,11 @@ static void test_codec(void) {
     /* every forbidden note name is rejected */
     {
         static const char *bad[] = {"", ".", "..", "a/b", "a\\b", "a#b", "a^b", "a[b", "a]b", "a|b", "a:b", "a%%b", "CON", "con.md", "PRN", "AUX", "NUL",
-                                    "COM1", "COM9.md", "LPT1", "lpt9.txt", "name.", "name ", " name", "tab\tname", "nl\nname", "q?", "s*", "q\"", "lt<", "gt>"};
+                                    "COM1", "COM9.md", "LPT1", "lpt9.txt", "name.", "name ", " name", "tab\tname", "nl\nname", "q?", "s*", "q\"", "lt<", "gt>",
+                                    "\xFF\xFE", "a\xC3", "\xC0\xAF", "\xED\xA0\x80", "\xF4\x90\x80\x80"};         /* not UTF-8: a stray byte, a cut character, an overlong form, a surrogate, past U+10FFFF (hunt_vault) */
         size_t i;
         for (i = 0; i < sizeof bad / sizeof bad[0]; i++) if (ex_name_valid(bad[i])) { fprintf(stderr, "accepted [%s]\n", bad[i]); failures++; }
-        CHECK(ex_name_valid("Normal note.md") && ex_name_valid("Ünïcode ノート.md") && ex_name_valid("100% done"));
+        CHECK(ex_name_valid("Normal note.md") && ex_name_valid("Ünïcode ノート.md") && ex_name_valid("100% done") && ex_name_valid("\xF0\x9F\x98\x80"));
     }
 
     /* the diff */

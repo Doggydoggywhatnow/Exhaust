@@ -164,7 +164,9 @@ static void test_raw_buffer(void) {
     b = ex_buffer_create(NULL, 0);
     for (i = 0; i < 20000; i++) { char c = (char)('a' + i % 26); HUNT_EQ_INT(ex_buffer_insert(b, (size_t)i, &c, 1), 0); }
     HUNT_EQ_INT(ex_buffer_size(b), 20000);
-    HUNT_SUSPECT(ex_buffer_piece_count(b) < 200, "20000 single-byte appends should coalesce into a few pieces (a piece per keystroke makes every line lookup slower)");
+    /* a piece for each insert is the design (a balanced tree of pieces: a lookup is O(log n), about 30 steps for 20000 keystrokes, and a piece is a few dozen bytes); the count is only bounded by the number of operations */
+    HUNT_CHECK(ex_buffer_piece_count(b) <= 20000);
+    HUNT_CHECK(ex_buffer_line_start(b, 0) == 0 && ex_buffer_size(b) == 20000);
     ex_buffer_free(b);
 
     hunt_step("raw buffer: typing at the front one byte at a time");

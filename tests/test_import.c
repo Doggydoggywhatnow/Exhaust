@@ -106,6 +106,9 @@ int main(void) {
     html_case("<html><head><title>My &amp; page</title><style>p{}</style><script>var x = '<p>no</p>';</script></head><body><h1>Heading</h1><p>Hello <b>bold</b> and <i>it</i> &amp; <a href=\"http://x.org/a b\">a link</a>.</p></body></html>",
               "# Heading\n\nHello **bold** and *it* & [a link](http://x.org/a%20b).\n", "My & page");
     html_case("<h2>Two</h2><p>one</p><p>two<br>three</p>", "## Two\n\none\n\ntwo  \nthree\n", NULL);
+    html_case("<p>~~~</p><p>text</p>", "\\~~~\n\ntext\n", NULL);                  /* three tildes open a code fence: the rest of the note would be code (hunt_import) */
+    html_case("<p>| a | b |<br>|---|---|<br>| 1 | 2 |</p>", "\\| a | b |  \n\\|---|---|  \n\\| 1 | 2 |\n", NULL);   /* a table the page did not mean: only the first pipe of each line is escaped, which is enough (hunt_import) */
+    html_case("<p>~~~~ x</p><p>a ~~b~~ c ~ d</p>", "\\~~~~ x\n\na ~~b~~ c ~ d\n", NULL);   /* only at the start of a line, and only three or more */
     html_case("<ul><li>a</li><li>b<ul><li>c</li></ul></li></ul><ol><li>x</li><li>y</li></ol>", "- a\n- b\n  - c\n\n1. x\n2. y\n", NULL);
     html_case("<pre><code class=\"language-c\">int a;\n  return 1;</code></pre><p>after</p>", "```c\nint a;\n  return 1;\n```\n\nafter\n", NULL);
     html_case("<blockquote><p>quoted</p><p>more</p></blockquote>", "> quoted\n>\n> more\n", NULL);

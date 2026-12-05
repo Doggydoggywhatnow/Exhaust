@@ -90,6 +90,8 @@ static void test_names_and_globs(void) {
     CHECK(!ex_name_valid("ctrl\x01x") && !ex_name_valid("quo\"te") && !ex_name_valid("star*") && !ex_name_valid("q?"));
 
     CHECK(ex_glob_match("*.md", "note.md") && !ex_glob_match("*.md", "dir/note.md") && ex_glob_match("**/*.md", "dir/sub/note.md"));
+    CHECK(ex_glob_match("a/**/b", "a/b") && ex_glob_match("a/**/b", "a/x/y/b") && !ex_glob_match("a/**/b", "ab") && !ex_glob_match("a/**/b", "a/xb"));     /* two stars and a slash may stand for no folder (hunt_vault) */
+    CHECK(ex_glob_match("**/*.md", "note.md") && ex_glob_match("**/*.md", "d/note.md") && !ex_glob_match("**/*.md", "note.txt") && !ex_glob_match("**/b", "ab"));
     CHECK(ex_glob_match("N?te.MD", "note.md") && !ex_glob_match("a*b", "a/b") && ex_glob_match("a**b", "a/x/b") && ex_glob_match("*", "abc"));
 
     ExFileKind k = ex_file_kind("x.MD");
