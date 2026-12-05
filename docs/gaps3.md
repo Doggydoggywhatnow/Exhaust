@@ -42,9 +42,9 @@ Kinds as in `GAPS.md`: **Parity** (Obsidian has it, Exhaust does not), **Depth**
 | N3 | Highlight colours: six commands exist, none is bound | Parity | S | not planned | code (corrects G13) |
 | N4 | `[[##` and `[[^^` (vault-wide heading and block search) are missing | Parity | S | not planned | code |
 | N5 | No *Show debug info*, no startup-time report, no "notify when startup is slow" | Parity | S | not planned | code |
-| N6 | Bases: the point-and-click toolbar is shallower than Obsidian's | Depth | M | D-slices (check) | docs |
+| N6 | Bases: Sort, Group, Filter and Properties menus, search, drag to reorder and cell editing are missing (Results limit, copy and CSV export are built) | Depth | M | D-slices (check) | docs |
 | N7 | PDF viewer: page layouts, search options, copy as quote, link to selection | Depth | M | R1 follow-up | docs |
-| N8 | Importers: 4 of 16 built | Parity | L | X-slices | code |
+| N8 | Importers: 5 formats built (Markdown, plain text, HTML, CSV, Textbundle); 12 are disabled *(later)* entries | Parity | L | D9 / X-slices | code |
 | N9 | Importer *templates* (Knap `{{var|filter}}` and `{% if %}`) | Parity | M | not planned | docs |
 | N10 | CLI and URI are stubs (extends **G19**) | Parity | M to L | X1 | code |
 | N11 | Web clipper is a stub (extends **G20**) | Parity | L | extras/clipper | code |
@@ -100,7 +100,7 @@ The linking pages describe typing `[[##` to search headings in the whole vault a
 
 ## N6. Bases: toolbar and views
 
-The expression engine matches Obsidian's function list (72 functions and the fuzz target). The *interface* pages describe more than the files do: point-and-click filters with *all / any / none* and nested groups, an advanced code editor, a multi-property sort, "Results limit", *Copy to clipboard* and *Export CSV*, manual group order, drag to reorder views, a column's *Summarize* menu with custom summaries, and four layouts (Table, List, Cards, Kanban with drag to change a property). I did not run the Bases view for this pass; the claim is that `NEXT.md` has no D-slice that mentions CSV export or group order. **Re-check against the code before planning.** [docs]
+The expression engine matches Obsidian's function list (72 functions and the fuzz target). **Built (README, 6b-iii):** the view menu (add, rename, delete, switch), *Results* with a limit, copy as a Markdown table and CSV export, per-layout settings (row height, list markers and separator, card size and image property, kanban column width), *Edit source*, and a base block or embed in reading mode. **Missing, and the README says so ("Not built yet"):** the Sort, Group, Filter and Properties menus (Obsidian: *all / any / none* with nested groups and an advanced editor, multi-property sort, one group, a column's *Summarize* menu), a search box, drag to reorder views and columns, editing cells, manual group order, and YAML comments are lost on rewrite. This is `NEXT.md` D2. I did not run the Bases view for this pass. (An earlier version of this section listed *Results limit, copy and CSV export* as missing; they are built.) [code: README] 
 
 ## N7. PDF viewer depth
 
@@ -108,11 +108,11 @@ Obsidian's PDF page lists: sidebar thumbnails and table of contents, *Copy link 
 
 ## N8. Importers: four of sixteen
 
-`src/import/import.c:15` has a `LATER[]` list of importers that are declared and not built. Obsidian's Importer plugin covers CSV, HTML, Markdown, Textbundle, Airtable, Apple Journal, Apple Notes, Bear, Craft, Evernote, Google Keep, Logseq, OneNote, Notion, Roam and Tomboy. Exhaust builds four. Note the calibration above: in Obsidian this is a community plugin. For a new user *the import is the first thing they do*, so Evernote, Notion, Logseq and Roam are the ones to build. Evernote has two traps from the page: `Stack@@@Notebook` folders and tag hierarchy. [code]
+`src/import/import.c:15` has a `LATER[]` list of twelve importers that are declared and not built (shown muted, as *(later)*). Obsidian's Importer plugin covers CSV, HTML, Markdown, Textbundle, Airtable, Apple Journal, Apple Notes, Bear, Craft, Evernote, Google Keep, Logseq, OneNote, Notion, Roam and Tomboy. Exhaust builds five (Markdown, plain text, HTML, CSV, Textbundle). Note the calibration above: in Obsidian this is a community plugin. For a new user *the import is the first thing they do*, so Evernote, Notion, Logseq and Roam are the ones to build. Evernote has two traps from the page: `Stack@@@Notebook` folders and tag hierarchy. [code]
 
 ## N9. Importer templates
 
-Importer templates (Knap: `{{var|filter}}`, `{% if %}`, variables `body content ctime date importer folder mtime noteName path properties source sourceId time title`, preview of up to ten samples, load from a note, output folder, existing-notes policy). Exhaust's templates are the simpler `{{title}} {{date}} {{time}}` set. This matters mostly with N11, because the web clipper uses the same language (about 70 filters). [docs]
+Exhaust has importer templates already (the *Importer* settings page, `docs/formats.md` *Import*). Obsidian's use Knap ( `{{var|filter}}`, `{% if %}`, variables `body content ctime date importer folder mtime noteName path properties source sourceId time title`, preview of up to ten samples, load from a note, output folder, existing-notes policy). I did not compare Exhaust's template language with Knap's variable and filter list. This matters mostly with N11, because the web clipper uses the same language (about 70 filters). [docs]
 
 ## N10 and N11. CLI, URI, clipper (extends G19 and G20)
 
