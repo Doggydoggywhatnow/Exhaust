@@ -3185,6 +3185,8 @@ void ex_editor_set_composition(ExEditor *e, const char *utf8) {
     if (n) e->ime_active = 1;                                       /* an empty one does not clear it: some systems send it before the commit */
 }
 
+const char *ex_editor_composition(const ExEditor *e) { return e->pe.on && pe_alive(e) ? ex_editor_composition(e->pe.fe) : e->composition; }
+
 char *ex_editor_selected_text(ExEditor *e, size_t *len) {
     size_t n = ex_doc_sel_count(e->doc), i, total = 0, used = 0;
     char *out;

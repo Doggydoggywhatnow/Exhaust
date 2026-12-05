@@ -12,11 +12,15 @@ typedef struct Node {
     float x, y, w, h;
     uint64_t *kids;
     size_t nkids, capkids;
+    size_t idx;                  /* its place in the tree's array of nodes (so a removal is one swap) */
+    struct Node *hnext;          /* the next node in its bucket of the id table */
 } Node;
 
 struct ExA11yTree {
-    Node *nodes;           /* in creation order */
+    Node **nodes;          /* every node, in no particular order (a removal moves the last one into the hole) */
     size_t n, cap;
+    Node **buckets;        /* id -> node: chains, grown with the tree, so a lookup is not a walk over every node (R2: the search was quadratic in the number of nodes) */
+    size_t nbuckets;
     uint64_t root, focus;
 };
 
@@ -37,16 +41,40 @@ ExA11yTree *ex_a11y_create(void) { return calloc(1, sizeof(ExA11yTree)); }
 void ex_a11y_free(ExA11yTree *t) {
     size_t i;
     if (!t) return;
-    for (i = 0; i < t->n; i++) { free(t->nodes[i].name); free(t->nodes[i].value); free(t->nodes[i].kids); }
+    for (i = 0; i < t->n; i++) { Node *n = t->nodes[i]; free(n->name); free(n->value); free(n->kids); free(n); }
     free(t->nodes);
+    free(t->buckets);
     free(t);
 }
 
+static size_t bucket_of(uint64_t id, size_t nb) { return (size_t)((id * 11400714819323198485ull) >> 29) & (nb - 1); }   /* nb is a power of two */
+
 static Node *find(const ExA11yTree *t, uint64_t id) {
-    size_t i;
-    if (id == 0) return NULL;
-    for (i = 0; i < t->n; i++) if (t->nodes[i].id == id) return &t->nodes[i];
+    Node *n;
+    if (id == 0 || !t->nbuckets) return NULL;
+    for (n = t->buckets[bucket_of(id, t->nbuckets)]; n; n = n->hnext) if (n->id == id) return n;
     return NULL;
+}
+
+/* Puts the node in the id table, which doubles when there are as many nodes as buckets. 0 on success. */
+static int hash_insert(ExA11yTree *t, Node *n) {
+    if (t->n + 1 > t->nbuckets) {
+        size_t nb = t->nbuckets ? t->nbuckets * 2 : 64, i;
+        Node **b = calloc(nb, sizeof *b);
+        if (!b) return -1;
+        for (i = 0; i < t->n; i++) { Node *m = t->nodes[i]; size_t k = bucket_of(m->id, nb); m->hnext = b[k]; b[k] = m; }
+        free(t->buckets);
+        t->buckets = b;
+        t->nbuckets = nb;
+    }
+    { size_t k = bucket_of(n->id, t->nbuckets); n->hnext = t->buckets[k]; t->buckets[k] = n; }
+    return 0;
+}
+
+static void hash_remove(ExA11yTree *t, Node *n) {
+    Node **pp = &t->buckets[bucket_of(n->id, t->nbuckets)];
+    while (*pp && *pp != n) pp = &(*pp)->hnext;
+    if (*pp) *pp = n->hnext;
 }
 
 static int is_ancestor(const ExA11yTree *t, uint64_t anc, uint64_t id) {
@@ -93,18 +121,19 @@ int ex_a11y_set_node(ExA11yTree *t, uint64_t id, uint64_t parent, ExA11yRole rol
     if (!n) {
         if (t->n == t->cap) {
             size_t nc = t->cap ? t->cap * 2 : 16;
-            Node *nn = realloc(t->nodes, nc * sizeof *nn);
+            Node **nn = realloc(t->nodes, nc * sizeof *nn);
             if (!nn) { free(nm); return -1; }
             t->nodes = nn;
             t->cap = nc;
-            p = parent ? find(t, parent) : NULL; /* the array moved */
         }
-        n = &t->nodes[t->n++];
-        memset(n, 0, sizeof *n);
+        n = calloc(1, sizeof *n);                                        /* a node never moves: the pointers the table and the tree hold stay good */
+        if (!n) { free(nm); return -1; }
         n->id = id;
         n->value = dup_str("");
-        if (!n->value) { t->n--; free(nm); return -1; }
-        if (p) { if (link_child(p, id)) { free(n->value); t->n--; free(nm); return -1; } n->parent = parent; }
+        if (!n->value || hash_insert(t, n) != 0) { free(n->value); free(n); free(nm); return -1; }
+        n->idx = t->n;
+        t->nodes[t->n++] = n;
+        if (p) { if (link_child(p, id)) { hash_remove(t, n); t->n--; free(n->value); free(n); free(nm); return -1; } n->parent = parent; }
         else n->parent = 0;
     } else if (n->parent != parent) { /* moved */
         if (n->parent) unlink_child(t, find(t, n->parent), id);
@@ -156,10 +185,12 @@ static void remove_rec(ExA11yTree *t, uint64_t id) {
     if (n->parent) { Node *p = find(t, n->parent); if (p) unlink_child(t, p, id); n = find(t, id); }
     if (t->focus == id) t->focus = 0;
     if (t->root == id) t->root = 0;
-    free(n->name); free(n->value); free(n->kids);
-    i = (size_t)(n - t->nodes);
-    memmove(t->nodes + i, t->nodes + i + 1, (t->n - i - 1) * sizeof *n);
+    hash_remove(t, n);
+    i = n->idx;
+    t->nodes[i] = t->nodes[t->n - 1];                                    /* the last node takes the hole */
+    t->nodes[i]->idx = i;
     t->n--;
+    free(n->name); free(n->value); free(n->kids); free(n);
 }
 
 int ex_a11y_remove(ExA11yTree *t, uint64_t id) {

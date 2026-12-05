@@ -38,6 +38,58 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build -C Release --output-on-failure
+      # R2 and R3 need a program a person can run on Windows and macOS before the installers exist: the install folder of the plain build, zipped (not an installer, not signed).
+      - name: Install folder of the build
+        run: cmake --install build --config Release --prefix "${{ github.workspace }}/exhaust-install"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exhaust-plain-build-${{ runner.os }}
+          path: exhaust-install
+          retention-days: 14
+
+  # R1: the player and the PDF viewer against the REAL libraries (the stand-ins of mpv_loader and pdf_loader cannot say whether libmpv and PDFium behave as the code
+  # assumes). PDFium comes from the pinned release of tools/fetch_addons.sh (checked against tools/addons.sha256); libmpv from the system's package here and in
+  # Homebrew on a Mac (libmpv is LGPL and never linked: how it is shipped is a decision of the owner, docs/NEXT.md R1). Windows has no job yet.
+  addon-real:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            plat: linux-x64
+          - os: macos-latest
+            plat: mac-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Linux build dependencies and libmpv
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_DEPS libmpv2
+      - name: libmpv (Homebrew)
+        if: runner.os == 'macOS'
+        run: brew install mpv
+      - name: Rust toolchain (for AccessKit)
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: PDFium from the pinned release
+        run: tools/fetch_addons.sh ${{ matrix.plat }} "$PWD/addons"
+      - name: Where the libraries are
+        id: libs
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            echo "mpv=$(ls /usr/lib/x86_64-linux-gnu/libmpv.so.2 /usr/lib/*/libmpv.so.2 2>/dev/null | head -1)" >> "$GITHUB_OUTPUT"
+            echo "pdfium=$PWD/addons/libpdfium.so" >> "$GITHUB_OUTPUT"
+          else
+            echo "mpv=$(brew --prefix mpv)/lib/libmpv.dylib" >> "$GITHUB_OUTPUT"
+            echo "pdfium=$PWD/addons/libpdfium.dylib" >> "$GITHUB_OUTPUT"
+          fi
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEXHAUST_MPV_REAL_LIB=${{ steps.libs.outputs.mpv }} -DEXHAUST_PDFIUM_REAL_LIB=${{ steps.libs.outputs.pdfium }}
+      - run: cmake --build build --target test_mpv_real test_pdf_real --parallel
+      - run: ctest --test-dir build -R "mpv_real|pdf_real" --output-on-failure --no-tests=error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: addon-pdfium-${{ matrix.plat }}
+          path: addons
+          retention-days: 14
 
   sanitizers:
     runs-on: ubuntu-latest

@@ -145,13 +145,20 @@ static void pump_props(ExMpv *m) {
     if (g_api.get_property(m->h, "width", MPV_FORMAT_INT64, &i) >= 0) SDL_SetAtomicInt(&m->vw, (int)i);
     if (g_api.get_property(m->h, "height", MPV_FORMAT_INT64, &i) >= 0) SDL_SetAtomicInt(&m->vh, (int)i);
     if (SDL_GetAtomicInt(&m->state) == EX_MPV_PAUSED || SDL_GetAtomicInt(&m->state) == EX_MPV_PLAYING) {
-        if (g_api.get_property(m->h, "pause", MPV_FORMAT_FLAG, &flag) >= 0) SDL_SetAtomicInt(&m->state, flag ? EX_MPV_PAUSED : EX_MPV_PLAYING);
+        if (g_api.get_property(m->h, "pause", MPV_FORMAT_FLAG, &flag) >= 0) {
+            int eof = 0;
+            SDL_SetAtomicInt(&m->state, flag ? EX_MPV_PAUSED : EX_MPV_PLAYING);
+            /* With keep-open a real libmpv sends no end-of-file event: it pauses on the last frame and sets `eof-reached` (found with the real library in R1: the stand-in
+             * sent the event, so the end was never noticed). Paused and at the end is ENDED; playing again seeks to the start. */
+            if (flag && g_api.get_property(m->h, "eof-reached", MPV_FORMAT_FLAG, &eof) >= 0 && eof) SDL_SetAtomicInt(&m->state, EX_MPV_ENDED);
+        }
     }
 }
 
 static void pump_commands(ExMpv *m) {
     int w = SDL_SetAtomicInt(&m->want_pause, -1), sk = SDL_SetAtomicInt(&m->seek_ms, -1), vol = SDL_SetAtomicInt(&m->volume, -1);
-    if (w >= 0) { int flag = w; g_api.set_property(m->h, "pause", MPV_FORMAT_FLAG, &flag); SDL_SetAtomicInt(&m->state, w ? EX_MPV_PAUSED : EX_MPV_PLAYING); }
+    /* The seek comes before the play: playing again from the end asks for both, and unpausing at the end of a file kept open makes libmpv pause on its last frame
+     * again at once (found in R1 under a slow build: the player then stood at the start, paused, after Play). */
     if (sk >= 0) {
         char t[40];
         const char *cmd[] = { "seek", t, "absolute", NULL };
@@ -160,6 +167,7 @@ static void pump_commands(ExMpv *m) {
         if (SDL_GetAtomicInt(&m->state) == EX_MPV_ENDED) SDL_SetAtomicInt(&m->state, EX_MPV_PAUSED);
         SDL_SetAtomicInt(&m->pos_ms, sk);
     }
+    if (w >= 0) { int flag = w; g_api.set_property(m->h, "pause", MPV_FORMAT_FLAG, &flag); SDL_SetAtomicInt(&m->state, w ? EX_MPV_PAUSED : EX_MPV_PLAYING); }
     if (vol >= 0) { double d = (double)vol; g_api.set_property(m->h, "volume", MPV_FORMAT_DOUBLE, &d); }
 }
 
@@ -259,6 +267,7 @@ ExMpv *ex_mpv_open(const char *abs_path, int video, char *err, size_t errcap) {
     g_api.set_option_string(m->h, "vo", video ? "libmpv" : "null");
     if (!video) g_api.set_option_string(m->h, "vid", "no");
     g_api.set_option_string(m->h, "audio-display", "no");
+    g_api.set_option_string(m->h, "audio-fallback-to-null", "yes");   /* a machine with no sound device still plays, silently, instead of failing the file (found with the real library in R1) */
     r = g_api.initialize(m->h);
     if (r < 0) { if (err && errcap) snprintf(err, errcap, "libmpv: %s", g_api.error_string(r)); g_api.terminate_destroy(m->h); SDL_DestroyMutex(m->lock); free(m); return NULL; }
     if (video) {
