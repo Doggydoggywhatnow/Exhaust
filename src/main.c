@@ -4844,6 +4844,8 @@ int main(int argc, char **argv) {
     sync_windows(&app);                                                                        /* the pop-out windows of the last session (7g) */
     relayout_and_draw(&app);
     draw_pops(&app);
+    {
+    ExPopWin *ime_pop = NULL;                                                                   /* the pop-out window of the last event (NULL: the main window), for the input method (R3) */
     while (running) {
         ExTextEvent te;
         ExKey key;
@@ -4858,6 +4860,7 @@ int main(int argc, char **argv) {
          * for each of the hundreds of mouse-motion and resize events a second made the interface fall seconds behind. */
         for (;;) {
         ExPopWin *tw = timed_out ? NULL : pop_for_event(&app, &e);         /* the pop-out window this event is for (7g) */
+        if (!timed_out) ime_pop = tw;                                       /* where the input method's window goes after it (R3) */
         if (tw && e.type != SDL_EVENT_KEY_DOWN) enter_pop(&app, tw);         /* a shortcut works on the program, the rest of a key press goes to the window's own focus */
         if (e.type == g_wake_event && !timed_out) woke = 1;
         if (timed_out && animating) {
@@ -4891,7 +4894,7 @@ int main(int argc, char **argv) {
         } else if (ex_text_event_decode(&e, &te)) {
             app.blink_on = 1; idle_ticks = 0;                      /* the caret stays solid while keys are pressed and blinks again after half a second */
             if (te.kind == EX_TEXT_COMMIT) ex_ui_text_input(app.ui, te.text, strlen(te.text));
-            else if (app.editor && app.editor->editor) ex_editor_set_composition(app.editor->editor, te.text);
+            else ex_ui_set_composition(app.ui, te.text);                                     /* to the field that has the focus: the title, the find bar and a dialog's box too (R3) */
         } else if (ex_key_from_sdl(&e, &key, &mods)) {
             app.blink_on = 1; idle_ticks = 0;                      /* the caret stays solid while keys are pressed and blinks again after half a second */
             if (tw) enter_pop(&app, tw);
@@ -5003,14 +5006,23 @@ int main(int argc, char **argv) {
             relayout_and_draw(&app);
             draw_pops(&app);                                                                   /* one frame of each pop-out window (7g) */
         }
-        if (!timed_out && app.editor && app.editor->editor) {                                   /* where the input method's window goes: only after something happened, not at every idle wake-up */
-            float cx, cy, cw, ch;
-            ExPopWin *home = pop_of_widget(&app, app.editor);
-            ExRenderer *er = home ? ex_popwin_renderer(home) : app.main_r;
-            ex_editor_caret_rect(app.editor->editor, er, &cx, &cy, &cw, &ch);
-            ex_text_input_set_area(ex_renderer_window(er), (int)cx, (int)cy, 1, (int)ch);
+        if (!timed_out) {                                                                       /* where the input method's window goes: only after something happened, not at every idle wake-up */
+            ExPopWin *home = ime_pop;                                                           /* the window the last event was for (NULL: the main window), if it is still there */
+            ExUi *fui;
+            ExWidget *fw;
+            size_t pi;
+            if (home) { for (pi = 0; pi < app.npops && app.pops[pi] != home; pi++) {} if (pi == app.npops) home = NULL; }
+            fui = home ? ex_popwin_ui(home) : app.ui;
+            fw = ex_ui_focus(fui);                                                              /* at the caret of the field that has the focus, not always the note's (R3) */
+            if (fw && fw->type == EX_WIDGET_EDITOR && fw->editor && !fw->hidden) {
+                float cx, cy, cw, ch;
+                ExRenderer *er = home ? ex_popwin_renderer(home) : app.main_r;
+                ex_editor_caret_rect(fw->editor, er, &cx, &cy, &cw, &ch);
+                ex_text_input_set_area(ex_renderer_window(er), (int)cx, (int)cy, 1, (int)ch);
+            }
         }
     }
+    }                                                                                           /* (the block of ime_pop) */
     /* leaving (the window was closed, or SIGTERM, SIGHUP or the end of the session): everything is saved first */
     if (app.notes) {
         int unsaved = ex_notes_flush(app.notes);

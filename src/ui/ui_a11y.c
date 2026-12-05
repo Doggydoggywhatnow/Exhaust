@@ -6,6 +6,13 @@
 #include "exhaust_graphview.h"
 #include "reading_view.h"
 
+/* The ids of the rows of a list or of the file tree (they are nodes with no widget of their own): a marker bit, whether it is a list's row, the widget's id and the row.
+ * (They used to be 0x100000000 + widget * 65536 + row, which ran into the list rows' range once a widget's id passed 65535: a long session.) */
+#define ROW_BIT (1ull << 62)
+#define LIST_BIT (1ull << 61)
+static uint64_t row_id(const ExWidget *w, int list, size_t row) { return ROW_BIT | (list ? LIST_BIT : 0) | ((uint64_t)w->id << 16) | (uint64_t)(row & 0xffff); }
+static int is_row_id(uint64_t id) { return (id & ROW_BIT) != 0; }
+
 static ExA11yRole role_of(const ExWidget *w) {
     switch (w->role) {
     case EX_ROLE_WINDOW: return EX_A11Y_WINDOW;
@@ -51,7 +58,7 @@ static int sync_widget(const ExUi *ui, const ExWidget *w, uint64_t parent, ExA11
         size_t i, rows = ex_vault_row_count(w->vault);
         for (i = 0; i < rows && i < 2000; i++) {                  /* the first 2000 rows: the tree is built only while a screen reader is attached, a few times a second */
             const ExNode *n = ex_vault_row(w->vault, i, NULL);
-            uint64_t id = 0x100000000ull + (uint64_t)w->id * 65536u + i;
+            uint64_t id = row_id(w, 0, i);
             if (n && ex_a11y_set_node(t, id, w->id, EX_A11Y_TREE_ITEM, n->name) == 0)
                 ex_a11y_set_actions(t, id, EX_A11Y_ACTION_CLICK);
         }
@@ -60,7 +67,7 @@ static int sync_widget(const ExUi *ui, const ExWidget *w, uint64_t parent, ExA11
         size_t i, rows = ex_list_count(w);
         for (i = 0; i < rows && i < 2000; i++) {
             const ExListRow *row = ex_list_row(w, i);
-            uint64_t id = 0x200000000ull + (uint64_t)w->id * 65536u + i;
+            uint64_t id = row_id(w, 1, i);
             if (row && ex_a11y_set_node(t, id, w->id, EX_A11Y_LIST_ITEM, row->text ? row->text : "") == 0) ex_a11y_set_actions(t, id, EX_A11Y_ACTION_CLICK);
         }
     }
@@ -80,10 +87,13 @@ static size_t collect(const ExWidget *w, uint64_t *ids, size_t n, size_t cap) {
     return n;
 }
 
+static int cmp_id(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return x < y ? -1 : x > y; }
+
+/* ids must be sorted (the search was a walk over all of them for each node of the tree: quadratic in the number of widgets, R2). */
 static int exists(const uint64_t *ids, size_t n, uint64_t id) {
-    size_t i;
-    for (i = 0; i < n; i++) if (ids[i] == id) return 1;
-    return 0;
+    size_t lo = 0, hi = n;
+    while (lo < hi) { size_t mid = (lo + hi) / 2; if (ids[mid] < id) lo = mid + 1; else hi = mid; }
+    return lo < n && ids[lo] == id;
 }
 
 int ex_ui_a11y_sync(ExUi *ui, ExWidget *root, ExA11yTree *t) {
@@ -92,6 +102,7 @@ int ex_ui_a11y_sync(ExUi *ui, ExWidget *root, ExA11yTree *t) {
     ExA11yInfo info;
     if (!ids) return -1;
     got = collect(root, ids, 0, n);   /* hidden widgets are not collected, so got can be less than n */
+    qsort(ids, got, sizeof *ids, cmp_id);
     /* remove nodes whose widgets are gone: walk the tree from the root and collect the stale ids first */
     stale = malloc((have ? have : 1) * sizeof *stale);
     if (stale) {
@@ -103,8 +114,8 @@ int ex_ui_a11y_sync(ExUi *ui, ExWidget *root, ExA11yTree *t) {
             while (head < qn) {
                 uint64_t id = queue[head++];
                 size_t c;
-                if (id < 0x100000000ull && !exists(ids, got, id)) { stale[ns++] = id; continue; } /* its subtree goes with it */
-                if (id >= 0x100000000ull) { stale[ns++] = id; continue; }                       /* tree rows are rebuilt below */
+                if (!is_row_id(id) && !exists(ids, got, id)) { stale[ns++] = id; continue; } /* its subtree goes with it */
+                if (is_row_id(id)) { stale[ns++] = id; continue; }                              /* the rows are rebuilt below */
                 if (ex_a11y_get(t, id, &info) == 0)
                     for (c = 0; c < info.child_count && qn < queue_cap; c++) queue[qn++] = ex_a11y_child(t, id, c);
             }
@@ -131,11 +142,18 @@ static ExWidget *widget_by_id(ExWidget *w, uint64_t id) {
     return NULL;
 }
 
-/* An action the screen reader asked for (the adapter's queue, on the interface thread): press a button, or move the focus. 0 when it was done, -1
- * when the node is gone, hidden or cannot do that. List and tree rows are not pressed from here yet. */
+/* An action the screen reader asked for (the adapter's queue, on the interface thread): press a button, press a row of a list or of the file tree (as Enter on it
+ * does), or move the focus. 0 when it was done, -1 when the node is gone, hidden or cannot do that. */
 int ex_ui_a11y_action(ExUi *ui, ExWidget *root, uint64_t id, unsigned action) {
     ExWidget *w;
-    if (id >= 0x100000000ull) return -1;
+    if (is_row_id(id)) {
+        size_t row = (size_t)(id & 0xffff);
+        w = widget_by_id(root, (id >> 16) & 0xffffffffffull);
+        if (action != EX_A11Y_ACTION_CLICK || !w || w->hidden || w->disabled) return -1;
+        if ((id & LIST_BIT) && w->type == EX_WIDGET_LIST && row < ex_list_count(w)) { ex_list_press_row(ui, w, row); return 0; }
+        if (!(id & LIST_BIT) && w->type == EX_WIDGET_TREE && w->vault && row < ex_vault_row_count(w->vault)) { ex_tree_press_row(w, row); return 0; }
+        return -1;
+    }
     w = widget_by_id(root, id);
     if (!w || w->hidden || w->disabled) return -1;
     if (action == EX_A11Y_ACTION_CLICK && w->type == EX_WIDGET_BUTTON && w->on_click) { w->on_click(w, w->on_click_user); return 0; }

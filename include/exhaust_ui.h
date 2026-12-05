@@ -182,6 +182,7 @@ void ex_reading_set_page_scale(ExWidget *w, float f);
 ExWidget *ex_widget_tree(ExUi *ui, ExVault *vault, const char *name,
                          void (*on_open)(ExWidget *w, const char *rel, void *user), void *user);
 void ex_tree_select_path(ExWidget *tree, const char *rel);          /* reveals and selects */
+void ex_tree_press_row(ExWidget *tree, size_t row);                  /* selects the row and opens it as Enter does (a folder opens or closes, a file opens); for a screen reader's press (R2) */
 const ExNode *ex_tree_selected(ExWidget *tree);
 /* Scrolls the tree by dy pixels (mouse wheel, and automatically while a row is dragged near its top or bottom edge). */
 void ex_tree_scroll(ExUi *ui, ExWidget *tree, float dy);
@@ -224,6 +225,7 @@ size_t ex_list_add(ExWidget *w, const ExListRow *row);          /* returns its i
 size_t ex_list_count(const ExWidget *w);
 const ExListRow *ex_list_row(const ExWidget *w, size_t i);
 size_t ex_list_selected(const ExWidget *w);
+void ex_list_press_row(ExUi *ui, ExWidget *w, size_t row);        /* selects the row and activates it as Enter does; for a screen reader's press (R2) */
 void ex_list_select(ExWidget *w, size_t i);
 void ex_list_set_handlers(ExWidget *w, const ExListHandlers *h);
 void ex_list_set_empty_text(ExWidget *w, const char *text);     /* shown when there are no rows */
@@ -306,6 +308,9 @@ void ex_ui_key(ExUi *ui, ExKey key, int mods);
 /* Moves the focus to the next (dir > 0) or previous (dir < 0) focusable widget of
  * the tree last laid out; returns the newly focused widget or NULL. */
 ExWidget *ex_ui_focus_move(ExUi *ui, int dir);
+/* The text an input method is composing (not yet committed) goes to the editor that has the focus, as the committed text does (R3: it went to the note's editor whatever had the focus, so
+ * typing Chinese or Japanese in the title, the find bar or a dialog's text box showed the composition in the note). "" clears it. */
+void ex_ui_set_composition(ExUi *ui, const char *utf8);
 void ex_ui_text_input(ExUi *ui, const char *utf8, size_t len);
 /* The pointer moved without a button: a graph view under it tracks the node it is over (and the one it left is told it is gone). */
 void ex_ui_pointer_moved(ExUi *ui, ExWidget *root, float x, float y);

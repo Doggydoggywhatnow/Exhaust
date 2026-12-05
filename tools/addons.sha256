@@ -1,0 +1,3 @@
+# SHA-256 of the upstream files the add-on job downloads (R1), as `sha256sum` writes them: "<hash>  <file name>".
+# A file that is listed here must match or the job fails. A file that is NOT listed is reported with a CI warning that carries its hash (recorded from the first
+# run, which is as far as a cloud session without network access to the releases can pin it); put that line here in the next commit, and the file is pinned.

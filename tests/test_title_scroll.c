@@ -60,6 +60,20 @@ int main(void) {
     ex_ui_layout(ui, root, 600, 400);
     CHECK(title->y == ed->y && caret_y(ed, r) == y0);
 
+    /* R3: the text an input method is composing goes to the field that has the focus (it went to the note's editor whatever had the focus) */
+    ex_ui_set_composition(ui, "ignored: nothing has the focus yet");
+    CHECK(strcmp(ex_editor_composition(ed->editor), "") == 0 && strcmp(ex_editor_composition(title->editor), "") == 0);
+    ex_ui_set_focus(ui, title);
+    ex_ui_set_composition(ui, "ni hao");
+    CHECK(strcmp(ex_editor_composition(title->editor), "ni hao") == 0);
+    CHECK(strcmp(ex_editor_composition(ed->editor), "") == 0);    /* not in the note */
+    ex_ui_text_input(ui, "\xE4\xBD\xA0\xE5\xA5\xBD", 6);        /* the commit goes to the same field */
+    ex_ui_set_composition(ui, "");
+    ex_ui_set_focus(ui, ed);
+    ex_ui_set_composition(ui, "wo");
+    CHECK(strcmp(ex_editor_composition(ed->editor), "wo") == 0 && strcmp(ex_editor_composition(title->editor), "") == 0);
+    ex_ui_set_composition(ui, "");
+
     title->hidden = 1;                                            /* no title (not a Markdown note): the text starts at the top */
     ex_ui_layout(ui, root, 600, 400);
     CHECK(caret_y(ed, r) < y0);

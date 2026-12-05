@@ -69,6 +69,25 @@ static void dump(AtspiAccessible *a, int depth) {
     }
 }
 
+/* What the client can see under a window when it gives up looking for a button (ISSUES 75: "no button named Settings" repeated in CI with the window and the focused widget
+ * found; whether the tree had not arrived or the name differed could not be told): how many nodes, and every push button's name, to stderr. */
+static void survey(AtspiAccessible *a, int depth, int *nodes, int *buttons) {
+    gint n, i;
+    if (depth > 12 || *nodes > 5000) return;
+    (*nodes)++;
+    if (atspi_accessible_get_role(a, NULL) == ATSPI_ROLE_PUSH_BUTTON && *buttons < 60) {
+        gchar *nm = atspi_accessible_get_name(a, NULL);
+        fprintf(stderr, "  button \"%s\"\n", nm ? nm : "");
+        g_free(nm);
+        (*buttons)++;
+    }
+    n = atspi_accessible_get_child_count(a, NULL);
+    for (i = 0; i < n; i++) {
+        AtspiAccessible *c = atspi_accessible_get_child_at_index(a, i, NULL);
+        if (c) { survey(c, depth + 1, nodes, buttons); g_object_unref(c); }
+    }
+}
+
 static AtspiAccessible *find_app(void) {
     AtspiAccessible *desktop = atspi_get_desktop(0);
     gint n = atspi_accessible_get_child_count(desktop, NULL), i;
@@ -124,7 +143,13 @@ int main(int argc, char **argv) {
         g_object_unref(focused);
     }
     /* a press reaches a button */
-    if (!button) { fprintf(stderr, "no button named \"%s\"\n", press); failed = 1; }
+    if (!button) {
+        int nodes = 0, buttons = 0;
+        fprintf(stderr, "no button named \"%s\"; what the client sees under the window:\n", press);
+        survey(win, 0, &nodes, &buttons);
+        fprintf(stderr, "  (%d nodes, %d push buttons listed)\n", nodes, buttons);
+        failed = 1;
+    }
     else {
         AtspiAction *act = atspi_accessible_get_action_iface(button);
         if (!act || atspi_action_get_n_actions(act, NULL) < 1) { fprintf(stderr, "the button has no action\n"); failed = 1; }

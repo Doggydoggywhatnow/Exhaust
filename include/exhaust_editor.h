@@ -95,6 +95,7 @@ void ex_editor_set_viewport(ExEditor *e, float x, float y, float w, float h);
 /* Input. */
 void ex_editor_text_input(ExEditor *e, const char *utf8, size_t len);
 void ex_editor_set_composition(ExEditor *e, const char *utf8); /* IME text not yet committed; "" clears */
+const char *ex_editor_composition(const ExEditor *e);          /* what the input method is composing now ("" for nothing; the tests) */
 void ex_editor_key(ExEditor *e, ExRenderer *r, ExKey key, int mods);
 /* clicks counts rapid presses at the same place: 1, 2 (word), 3 (line). */
 void ex_editor_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y, int mods, int clicks);

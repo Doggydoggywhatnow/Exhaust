@@ -375,6 +375,13 @@ static void tree_activate(ExWidget *w) {
     else if (w->on_tree_open) w->on_tree_open(w, n->rel, w->on_tree_open_user);
 }
 
+void ex_tree_press_row(ExWidget *w, size_t row) {
+    if (!w || w->type != EX_WIDGET_TREE || !w->vault || row >= ex_vault_row_count(w->vault)) return;
+    w->tree_selected = row;
+    w->tree_unselected = 0;
+    tree_activate(w);
+}
+
 static void tree_key(ExUi *ui, ExWidget *w, ExKey key) {
     size_t rows;
     const ExNode *n;
@@ -1134,6 +1141,11 @@ void ex_ui_key(ExUi *ui, ExKey key, int mods) {
     } else if (f && f->type == EX_WIDGET_BUTTON && (key == EX_KEY_ENTER || key == EX_KEY_SPACE) && f->on_click) {
         f->on_click(f, f->on_click_user);
     }
+}
+
+void ex_ui_set_composition(ExUi *ui, const char *utf8) {
+    ExWidget *f = ui->focus;
+    if (f && f->type == EX_WIDGET_EDITOR && f->editor && utf8) ex_editor_set_composition(f->editor, utf8);
 }
 
 void ex_ui_text_input(ExUi *ui, const char *utf8, size_t len) {

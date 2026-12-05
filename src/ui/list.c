@@ -103,6 +103,12 @@ static void ensure_visible(ExWidget *w) {
     if (d->scroll < 0) d->scroll = 0;
 }
 
+void ex_list_press_row(ExUi *ui, ExWidget *w, size_t row) {
+    if (!w || w->type != EX_WIDGET_LIST || row >= ex_list_count(w)) return;
+    ex_list_select(w, row);
+    ex_list_key(ui, w, EX_KEY_ENTER);
+}
+
 void ex_list_select(ExWidget *w, size_t i) {
     struct ExListData *d = w->list;
     d->selected = d->n ? (i < d->n ? i : d->n - 1) : 0;
