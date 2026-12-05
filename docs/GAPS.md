@@ -15,7 +15,7 @@ Written 2026-12-05 by an agent session (the one that built W7 to W9 and R1 to R3
 
 **What is left out on purpose.** Exhaust's own *Non-goals* are not counted as gaps: a web viewer and embedded web pages; mobile apps other than the later Android port; accounts, licences, payments, credits and Teams; a hosted Sync or Publish server; PDF annotation (Obsidian has none either); compatibility with Obsidian's JavaScript plugins. About 60 of the 179 pages (Sync 15, Publish 16, Teams 6, Licenses 6, Obsidian 8, Contributing 4, the web viewer, embedded web pages and the mobile pages) are out of scope for that reason. Where a non-goal has a consequence that *is* a gap (for example "no Sync server" makes the claim that any file-sync tool works depend on conflict handling that is not built), the consequence is listed.
 
-**Sizes** are the plan's: **S** a sitting, **M** two or three, **L** many. **Planned in** names the slice of `NEXT.md` (D1 to D12 and X1 to X10 are 0.2.0 and 0.3.0 depth and reach; R, B, T and I are the passes, the debugging round, the measurements and the installers before 0.1.0) or says *not planned*.
+**Sizes** are the plan's: **S** a sitting, **M** two or three, **L** many. **Planned in** names the slice of `NEXT.md` (D1 to D12 are the depth slices, inside 0.1.0 as M4 since 2026-12-05, and X1 to X10 are the reach slices, 0.2.0 (M6); R, B, T and I are the passes, the debugging round, the measurements and the installers, also in 0.1.0) or says *not planned*.
 
 **Obsidian things that are not part of Obsidian itself.** Calibrate "parity" against this: in the help export, the **Importer** and the **Maps** layout of Bases are *community plugins* made by the Obsidian team; the **Web Clipper** is a separate browser extension; **Sync** and **Publish** are paid services; the **Obsidian CLI** needs the 1.12 installer and the running app. Exhaust listing them as features is generous; building them is still what a user who is leaving Obsidian will look for.
 
@@ -79,11 +79,11 @@ Gaps G4 and G19 are written out in full below (the owner asked for them to be ex
 
 **What Obsidian has.** iOS and iPadOS and Android apps, with a mobile toolbar you configure, widgets, shortcuts and Siri on iOS, and the same vault.
 
-**What Exhaust has.** Nothing, by decision: *Future goals* names an Android port (X10, large, after 0.2.0) and the *Non-goals* exclude every other mobile app, so **iOS is never**. The code keeps platform work in `src/platform/` so the Android port stays possible.
+**What Exhaust has.** Nothing, by decision: *Future goals* names an Android port (X10, large, after 0.1.0) and the *Non-goals* exclude every other mobile app, so **iOS is never**. The code keeps platform work in `src/platform/` so the Android port stays possible.
 
 **Why it matters.** Capture happens on a phone. Without one, Exhaust is a desktop companion to whatever the user captures with elsewhere (which is why G19 and G20 matter: they are how things get *to* a desktop-only vault).
 
-**Options.** Say plainly in the README that mobile is a non-goal for the foreseeable future; make the vault easy to open from any Markdown mobile editor (it already is: plain files); do the Android port when 0.2.0 is out.
+**Options.** Say plainly in the README that mobile is a non-goal for the foreseeable future; make the vault easy to open from any Markdown mobile editor (it already is: plain files); do the Android port when 0.1.0 is out.
 
 ### G3. The "any file-sync tool" promise is not yet kept
 
@@ -241,11 +241,11 @@ An own PDF writer (HarfBuzz subsetting, zlib) with page size, margin, landscape 
 - **Obsidian URI** (`obsidian://`): `open` (a vault or a file in it, with a heading or block), `new` (create or append; content, clipboard, overwrite and silent options), `daily`, `unique`, `search`, `choose-vault`; encoding rules; x-callback-url return values; a shorthand format; a *Hook* integration; registration of the scheme on each system. An *Allow URI callbacks* setting.
 - **Obsidian Headless** (open beta; Node.js): a standalone client for Sync and Publish only, to automate backups and publishing without the desktop app. Not relevant to Exhaust (non-goals).
 
-**What Exhaust has.** *Stubs and one argument.* The settings rows *Command line* (General) and *Allow links from other programs* (`allow_uri_callbacks`, Files and links) are **disabled and labelled** (8c); the program takes **only a vault folder** on its command line and the developer's `EXHAUST_OPEN` and `EXHAUST_SCRIPT` environment variables; it handles no `exhaust://` link and registers no scheme. The plan: **X1** (0.3.0): "Command line and `exhaust://`: open a note, search, create; a link that would write a note asks first". The installers' file association (I1 to I3) is separate and, as written, has no way to open a file in a window that is already running.
+**What Exhaust has.** *Stubs and one argument.* The settings rows *Command line* (General) and *Allow links from other programs* (`allow_uri_callbacks`, Files and links) are **disabled and labelled** (8c); the program takes **only a vault folder** on its command line and the developer's `EXHAUST_OPEN` and `EXHAUST_SCRIPT` environment variables; it handles no `exhaust://` link and registers no scheme. The plan: **X1** (M6, 0.2.0): "Command line and `exhaust://`: open a note, search, create; a link that would write a note asks first". The installers' file association (I1 to I3) is separate and, as written, has no way to open a file in a window that is already running.
 
 **What is missing, and why each part matters.**
 
-1. **An inter-process channel.** Exhaust runs **one process per vault** (a design choice recorded in the README's vault section), so anything that wants to reach a *running* vault window (a double-click on a note in the file manager, a URI, a CLI command) needs a small local channel: a Unix-domain socket on Linux and macOS, a named pipe on Windows, found through a per-vault file in the OS local-data folder, in `src/platform/` (no display-server code). Without it, "Open with Exhaust" starts a second process for the same vault, which is the situation the journal and conflict banner exist to survive, not to cause. **This one piece of plumbing serves three features** (file association, the URI scheme, the CLI), so it should be built once and **earlier than 0.3.0**: before the installers (I1 to I3), whose own acceptance asks for file types.
+1. **An inter-process channel.** Exhaust runs **one process per vault** (a design choice recorded in the README's vault section), so anything that wants to reach a *running* vault window (a double-click on a note in the file manager, a URI, a CLI command) needs a small local channel: a Unix-domain socket on Linux and macOS, a named pipe on Windows, found through a per-vault file in the OS local-data folder, in `src/platform/` (no display-server code). Without it, "Open with Exhaust" starts a second process for the same vault, which is the situation the journal and conflict banner exist to survive, not to cause. **This one piece of plumbing serves three features** (file association, the URI scheme, the CLI), so it should be built once and **earlier than M6 (0.2.0)**: before the installers (I1 to I3), whose own acceptance asks for file types.
 2. **A command surface over the command registry.** Exhaust has **221 registered commands** with ids and availability checks, all runnable by `ex_commands_run`. `exhaust cmd <id>` over the channel gives "everything the palette can do" with no new feature logic. S.
 3. **Read-only queries that need no window.** `search`, `backlinks`, `links`, `unresolved`, `orphans`, `tags`, `properties`, `tasks`, `outline` and `base:query` all come from the index (`src/index/`, SQLite in the OS cache folder, a cache that is always rebuildable from the notes). The index and the notes layer are separate libraries from the interface, so a `--headless` mode that opens the index *read-only*, with no window and no SDL video, is **possible and would go beyond Obsidian**, whose CLI needs the app. Useful on a server, in CI, in a git hook, in a shell script. With `--json` output and stable exit codes it is also the integration surface for scripts and agent tools (the help's own pitch for its CLI). M.
 4. **Writes through the app.** `create`, `append`, `prepend`, `daily:append`, `property:set`, `rename` and `move` must go through the **same code as the editor**, so the journal, the atomic write, the conflict banner and link-safe rename apply (AGENTS: never lose typed text; never write a note except by a user action). When a window is open for the vault, the write is a request to that window; when none is open, a headless write takes a lock on the vault, writes atomically, and updates the index. M. Link-safe rename already exists as a library (`include/exhaust_rename.h`: `ex_rename_plan` and `ex_rename_links` over an `ExNoteIO`, in `src/index/rename.c`), so a headless write needs a file-backed `ExNoteIO` and a lock; only the *confirmation* belongs to the interface.
@@ -338,7 +338,7 @@ The owner has hand-tested slices up to 4d and a few things after; per `PROGRESS.
 
 ### G29. Speed and memory: promised, unmeasured, with known costs
 
-- **The two promises** (warm start under 1 second; memory under 200 MB on the performance vault) have **no test** (`release_checks` does not exist). By the owner's order of 2026-12-05 they are measured **last**, in T5, after the debugging round B1, on all three systems and before any installer is built.
+- **The two promises** (warm start under 1 second; memory under 200 MB on the performance vault) have **no test** (`release_checks` does not exist). By the owner's order of 2026-12-05 they are measured **last**, in T5, after the debugging round B1 and the depth slices (M4), on all three systems and before any installer is built.
 - **Known work on the interface thread** that grows with the data: the vault tree is **rescanned on the interface thread** after outside changes and several actions (ISSUES 105; "a stall in a very big one"); **equations** (24 a pass) and **Mermaid diagrams** (3 a pass) are laid out on the interface thread; the **status bar's word count** copies the note's text every 300 ms after a change (ISSUES 51); the *Settings* and some pages rebuild whole.
 - **Scale:** nothing has been run on a 50,000-note vault (D12); the graph, the search and the status bar are the likely places.
 - **The suite's own budgets** (`frame_budget`, `editor_cost`, `graph_frame`) are measured in CPU time and are guarded in CI, which is the right substitute until T5.
@@ -379,15 +379,15 @@ The help export describes none of these for Obsidian: **a recovery journal** tha
 
 This is a recommendation for the owner to accept or change; `NEXT.md` stays the plan. Items marked **pull forward** are not yet where this file would put them.
 
-**Before the 0.1.0 tag** (the plan: R1 to R3, then B1, then T5, then the installers):
+**Before the 0.1.0 tag** (the plan: R1 to R3, then B1, then the depth slices D1 to D12, then T5, then the installers):
 - **Pull forward the IPC channel of G19** (file association needs it; the installers I1 to I3 want it). Keep the rest of X1 where it is.
 - **B1 should include**, beyond the open ISSUES: the stale *Stubs* paragraph, the README drift of G32, the title-rename loss (ISSUES 29), the alias click (ISSUES 119), the *Settings* stubs that are cheap to finish (window frame, native menus, startup notice, G26), and the keyed-strings decision of G23.
 - **Write the first help vault** (G24) as part of R-series hand-testing: the owner will be writing test notes anyway.
 - **Decide the three undecided non-goals** of G32.
 
-**0.2.0 (depth):** D2 first (G4, in the slice order above), then D9 (the five importers people ask for first), D1 (non-Latin PDF export), D3 and D8 (embeds, canvas), D10 (pop-outs), D7 (daily notes), D5 (Mermaid styling, inline math), D6 and D4. **Add** highlight colours (G13, S), two-page and adapt-to-theme PDF (G6, S to M), and a theme-colour import (G1, S to M).
+**Depth, now inside 0.1.0 (M4, between B1 and T5):** D2 first (G4, in the slice order above), then D9 (the five importers people ask for first), D1 (non-Latin PDF export), D3 and D8 (embeds, canvas), D10 (pop-outs), D7 (daily notes), D5 (Mermaid styling, inline math), D6 and D4. **Add** highlight colours (G13, S), two-page and adapt-to-theme PDF (G6, S to M), and a theme-colour import (G1, S to M).
 
-**0.3.0 (reach):** the rest of X1 (headless queries, confirmed writes, headless writes), the web clipper (G20), translations and right-to-left (G23), and X10 (Android) when 0.2.0 is out.
+**0.2.0 (reach, M6):** the rest of X1 (headless queries, confirmed writes, headless writes), the web clipper (G20), translations and right-to-left (G23), and X10 (Android) when 0.1.0 is out.
 
 ## What this review did not do
 
