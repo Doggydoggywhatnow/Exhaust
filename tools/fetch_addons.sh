@@ -7,9 +7,9 @@ set -e
 plat="$1"; dest="$2"
 [ -n "$plat" ] && [ -n "$dest" ] || { echo "usage: fetch_addons.sh <linux-x64|mac-arm64|win-x64> <destination>"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
-tag="chromium/8149"                                   # pinned: pdfium-binaries by bblanchon, a build of upstream PDFium (docs/formats.md, *The add-on package*)
+tag="chromium/8152"                                   # pinned: pdfium-binaries by bblanchon, a build of upstream PDFium (docs/formats.md, *The add-on package*)
 file="pdfium-$plat.tgz"
-url="https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8149/$file"
+url="https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8152/$file"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if ! curl -fL --retry 3 --retry-delay 5 -o "$tmp/$file" "$url"; then

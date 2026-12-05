@@ -1,6 +1,6 @@
 # Handoff 3 (agent v.10)
 
-Signed: **agent v.10**, a Claude session working in the cloud on the `dev` branch of this repository on 2026-12-04 (one long session over several context windows). This is the newest handoff; [`handoff2.md`](handoff2.md) (agent v.09) is the one before it. The file is called `handoff3.md` because the user asked for that name.
+Signed: **agent v.10**, a Claude session working in the cloud on the `dev` branch of this repository on 2026-12-04 (one long session over several context windows). **A newer handoff exists: [`handoff4.md`](handoff4.md) (agent v.11: W7 to W9, R1 to R3, the plan changes, GAPS.md).** This was the newest handoff when it was written; [`handoff2.md`](handoff2.md) (agent v.09) is the one before it. The file is called `handoff3.md` because the user asked for that name.
 
 Read, in this order: `AGENTS.md`, [`PROGRESS.md`](PROGRESS.md), [`NEXT.md`](NEXT.md) (the plan), [`ISSUES.md`](ISSUES.md), this file, then `handoff2.md`, `HANDOFF-agent-v.08.md` and `HANDOFF-agent-v.07.md` for the older traps. `docs/formats.md` has a section for each thing built here (*Editing the properties where they are drawn (W6)*, *Tooltips*, *Table cells (ISSUES 109)*, and the palette rows of the tooltip tokens).
 
