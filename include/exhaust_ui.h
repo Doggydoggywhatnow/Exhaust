@@ -311,6 +311,7 @@ ExWidget *ex_ui_focus_move(ExUi *ui, int dir);
 /* The text an input method is composing (not yet committed) goes to the editor that has the focus, as the committed text does (R3: it went to the note's editor whatever had the focus, so
  * typing Chinese or Japanese in the title, the find bar or a dialog's text box showed the composition in the note). "" clears it. */
 void ex_ui_set_composition(ExUi *ui, const char *utf8);
+ExWidget *ex_ui_focused_editor(ExUi *ui);           /* the editor widget that has the focus and is shown, or NULL; the focus pointer is checked against the tree first (it may dangle: ISSUES 117) */
 void ex_ui_text_input(ExUi *ui, const char *utf8, size_t len);
 /* The pointer moved without a button: a graph view under it tracks the node it is over (and the one it left is told it is gone). */
 void ex_ui_pointer_moved(ExUi *ui, ExWidget *root, float x, float y);

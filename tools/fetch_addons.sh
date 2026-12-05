@@ -12,7 +12,17 @@ file="pdfium-$plat.tgz"
 url="https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8149/$file"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-curl -fL --retry 3 --retry-delay 5 -o "$tmp/$file" "$url"
+if ! curl -fL --retry 3 --retry-delay 5 -o "$tmp/$file" "$url"; then
+    # The first run of this script (R1) was a 404: the tag and the file name were written without being able to look at the releases. Say what is there.
+    echo "::error::could not download $url"
+    echo "The newest releases of bblanchon/pdfium-binaries and their files (pick the tag and the name from this list):"
+    curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} "https://api.github.com/repos/bblanchon/pdfium-binaries/releases?per_page=6" | python3 -c "
+import json,sys
+for r in json.load(sys.stdin):
+    print(' ', r['tag_name'], '->', ', '.join(a['name'] for a in r['assets'] if 'v8' not in a['name'])[:600])
+" || true
+    exit 1
+fi
 if command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum "$tmp/$file" | cut -d' ' -f1); else sum=$(shasum -a 256 "$tmp/$file" | cut -d' ' -f1); fi
 want=$(grep -v '^#' "$here/addons.sha256" | awk -v f="$file" '$2 == f { print $1 }')
 if [ -z "$want" ]; then

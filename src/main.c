@@ -5013,8 +5013,8 @@ int main(int argc, char **argv) {
             size_t pi;
             if (home) { for (pi = 0; pi < app.npops && app.pops[pi] != home; pi++) {} if (pi == app.npops) home = NULL; }
             fui = home ? ex_popwin_ui(home) : app.ui;
-            fw = ex_ui_focus(fui);                                                              /* at the caret of the field that has the focus, not always the note's (R3) */
-            if (fw && fw->type == EX_WIDGET_EDITOR && fw->editor && !fw->hidden) {
+            fw = ex_ui_focused_editor(fui);                                                     /* at the caret of the field that has the focus, not always the note's (R3); the pointer is checked first (ISSUES 117) */
+            if (fw) {
                 float cx, cy, cw, ch;
                 ExRenderer *er = home ? ex_popwin_renderer(home) : app.main_r;
                 ex_editor_caret_rect(fw->editor, er, &cx, &cy, &cw, &ch);

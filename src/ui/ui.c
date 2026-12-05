@@ -1143,9 +1143,25 @@ void ex_ui_key(ExUi *ui, ExKey key, int mods) {
     }
 }
 
-void ex_ui_set_composition(ExUi *ui, const char *utf8) {
+/* The pointer is only compared with the widgets of the tree last laid out, never read, until it is found there: a widget freed without ex_ui_release leaves ui->focus dangling
+ * (ISSUES 117), and the input method asks after every event. */
+static int in_tree(const ExWidget *root, const ExWidget *target) {
+    for (; root; root = root->next) {
+        if (root == target) return 1;
+        if (in_tree(root->first_child, target)) return 1;
+    }
+    return 0;
+}
+
+ExWidget *ex_ui_focused_editor(ExUi *ui) {
     ExWidget *f = ui->focus;
-    if (f && f->type == EX_WIDGET_EDITOR && f->editor && utf8) ex_editor_set_composition(f->editor, utf8);
+    if (!f || !ui->last_root || !in_tree(ui->last_root, f)) return NULL;
+    return f->type == EX_WIDGET_EDITOR && f->editor && !f->hidden ? f : NULL;
+}
+
+void ex_ui_set_composition(ExUi *ui, const char *utf8) {
+    ExWidget *f = ex_ui_focused_editor(ui);
+    if (f && utf8) ex_editor_set_composition(f->editor, utf8);
 }
 
 void ex_ui_text_input(ExUi *ui, const char *utf8, size_t len) {

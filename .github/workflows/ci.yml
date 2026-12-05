@@ -71,6 +71,8 @@ jobs:
       - name: Rust toolchain (for AccessKit)
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: PDFium from the pinned release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: tools/fetch_addons.sh ${{ matrix.plat }} "$PWD/addons"
       - name: Where the libraries are
         id: libs
