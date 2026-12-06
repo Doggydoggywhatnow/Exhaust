@@ -4,7 +4,7 @@ Written 2026-12-06 by **agent v.12**, a Claude session working in the cloud on t
 
 Read first, in this order: `docs/PROGRESS.md` (the top bullets), this file, `docs/NEXT.md` (the order of work), `docs/ISSUES.md` (rows 62, 63, 92, 94, 96, 124 and 125 changed in this session), `docs/HANDTEST-R1-R3.md` (the owner's list), [`GAPS.md`](GAPS.md), then `handoff4.md`, `handoff3.md` and `handoff2.md` as before. Another session added `docs/gaps3.md` and `docs/PARITYPLAN1.md` while I worked; they are the owner's parity plan against Obsidian and not mine. **The owner's own reports are GitHub issues**; `ISSUES.md` keeps the problems the agents find.
 
-**Standing rule from the owner (saved in the project memory as `dev-branch-only`): stay on `dev`, never create a branch, never push to `main`, open no pull request unless asked.** Everything below is on `dev`. (A draft pull request, #9 from `dev` to `main`, is open and was not made by me; see section 5.)
+**Standing rule from the owner (saved in the project memory as `dev-branch-only`): stay on `dev`, never create a branch, never push to `main`, open no pull request unless asked.** Everything below is on `dev`. (A draft pull request, #9 from `dev` to `main`, was open and not made by me; **the owner asked me to close it on 2026-12-06 and I did**, so CI should now run once for a push.)
 
 ## 1. What the owner asked, in order, and what came of each
 
@@ -30,13 +30,13 @@ Read first, in this order: `docs/PROGRESS.md` (the top bullets), this file, `doc
 ## 4. T4, CI you can trust (`14a19fa`, `29ab733`)
 
 - **ISSUES 92 (`plugins_page` after *Turn off*) is closed on evidence:** 300 local runs of the test under ASan with leak checking (`plugins_loop.sh`, in the scratchpad: 3 at a time, each in its own directory) all passed, and the commits of the last days are green in the `sanitizers` job. The cause was never found in code; the test prints the plugins' state when it gives up, so a recurrence will say where it stood. **ISSUES 94 is closed:** 36 consecutive commits of CI were counted job by job (`ci_history.py`, which reads `gh api …/check-runs`); the macOS test step is over 15 minutes and the reason is written down (the `panels` and `long_names` tests are several times slower there; the cause is **not** known).
-- **CI runs twice for a push** because the draft pull request #9 (`dev` to `main`) is open: one run for the `push` event and one for `pull_request`. It doubles the load and the waiting. Closing the PR (or limiting the event) is the owner's decision.
+- **CI ran twice for a push** while the draft pull request #9 (`dev` to `main`) was open: one run for the `push` event and one for `pull_request`. **The owner had it closed on 2026-12-06** (`gh api -X PATCH repos/Doggydoggywhatnow/exhaust/pulls/9 -f state=closed`; the branch `dev` is untouched). Check that the next push starts one run, not two.
 
 ## 5. State when I stopped
 
 - **HEAD:** `8f43a86` (a merge with the other session's parity-plan docs), `origin/dev` the same at the last fetch. Run `git fetch origin dev` first. Local Release ctest was **206 of 206** (with the hunt tests).
 - **CI of `8f43a86`** (two runs: 47605862638 `push`, 47605867533 `pull_request`): **every job green except `sanitizers`, which was still running at the last read** (job ids 145944179935 and 145944195258). It must pass `base_expr`, `datefmt`, `html` and `canvas_unknown`. **Read it first** and record a failure in `PROGRESS.md`. A `send_later` check (`trig_01AUekXUSFdT5rGNPEUop8PK`) was set for 04:42 UTC.
-- **Open owner questions, one at a time:** (a) UBSan reports do not fail CI (the job builds with recoverable UBSan and shows output only for failing tests, so reports in passing tests are invisible; closing it means a full ASan build of the whole suite, about 19 GB and 25 minutes, then `halt_on_error=1` or `-fno-sanitize-recover=undefined` in the job): T4 or B1? (b) close draft PR #9 to stop the doubled CI? (c) ISSUES 96 and the suspects of ISSUES 124. (d) libmpv for Windows and how libmpv ships. (e) the hand check of `docs/HANDTEST-R1-R3.md`.
+- **Open owner questions, one at a time:** (a) UBSan reports do not fail CI (the job builds with recoverable UBSan and shows output only for failing tests, so reports in passing tests are invisible; closing it means a full ASan build of the whole suite, about 19 GB and 25 minutes, then `halt_on_error=1` or `-fno-sanitize-recover=undefined` in the job): T4 or B1? (b) *(done 2026-12-06: draft PR #9 is closed)*. (c) ISSUES 96 and the suspects of ISSUES 124. (d) libmpv for Windows and how libmpv ships. (e) the hand check of `docs/HANDTEST-R1-R3.md`.
 - **Nothing in W5 to W9 or R1 to R3 has been hand-tested by the owner**, and no AppImage was built in this session (T2 is still the most useful thing to do for the owner).
 - **Stray files:** `SHOT1` and `SHOT2` are still tracked (ISSUES 123, B1); `git status` was clean when I stopped.
 
