@@ -264,6 +264,30 @@ static void header(void) {
         CHECK(cg && cg->y - cg->parent->parent->y > top_with - 1.5f && !ex_panes_header(panes, gb)->hidden);
     }
 
+    {   /* ISSUES 40: the title is cut to the room of the layout drawn now, not of the layout before: after a resize that gives the header less room, one layout and one draw (no update
+         * of the panes in between) already show the shorter text, with an ellipsis */
+        char longname[260];
+        size_t before, after;
+        const char *shown;
+        memset(longname, 'w', sizeof longname); longname[200] = 0;
+        ex_ws_new_tab(ws, ga, longname, "note");
+        ex_panes_update(panes);
+        ex_ui_layout(ui, win, 1000, 600);
+        ex_renderer_clear(r, ex_theme_color(&theme, EX_COLOR_BACKGROUND)); ex_ui_draw(ui, win, 1);
+        shown = ex_panes_header_title(panes, ga);
+        CHECK(shown && strstr(shown, "\xE2\x80\xA6") && strlen(shown) < 200);
+        before = shown ? strlen(shown) : 0;
+        ex_ui_layout(ui, win, 600, 600);
+        ex_renderer_clear(r, ex_theme_color(&theme, EX_COLOR_BACKGROUND)); ex_ui_draw(ui, win, 1);
+        shown = ex_panes_header_title(panes, ga);
+        after = shown ? strlen(shown) : 0;
+        CHECK(after > 0 && after < before && shown && strstr(shown, "\xE2\x80\xA6"));
+        ex_ui_layout(ui, win, 1000, 600);
+        ex_renderer_clear(r, ex_theme_color(&theme, EX_COLOR_BACKGROUND)); ex_ui_draw(ui, win, 1);
+        shown = ex_panes_header_title(panes, ga);
+        CHECK(shown && strlen(shown) == before);                                   /* and wider again: the same text as at first */
+    }
+
     ex_ui_release(ui, win);
     ex_widget_remove(win, ex_panes_root(panes));                                   /* the panes free their own root */
     ex_widget_free(win);

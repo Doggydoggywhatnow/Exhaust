@@ -10,6 +10,7 @@ typedef struct GroupWidgets {
     ExWidget *tabs, *plus, *chev;        /* the box the tab buttons scroll in (W2), the + button and the list chevron at the right end of the strip */
     unsigned long long fit_sig;          /* what the tab widths were last worked out from (0: never); the widgets are made again with every change of the layout, so it starts at 0 */
     int pending;                         /* some tab's text was left for a later frame (the work of one frame is limited) */
+    char full[300];                      /* the whole title of the header: what is drawn of it is cut to the room (fit_title) */
 } GroupWidgets;
 /* What shaping a tab's title cost, kept for as long as the tab lives and its title and the text size stay the same: the width the title likes and the title cut to the two widths it was cut to last. Fitting a long title shapes it about seven times, so without this a tab switch (every widget is made again) cost 40 ms with 300 tabs. */
 typedef struct TabFit {
@@ -245,6 +246,26 @@ static ExWidget *header_button(ExPanes *p, ExId g, const char *name, int icon, E
     return b;
 }
 
+/* What is drawn of the title is cut to the room the header has *now* (an ellipsis), from the whole title kept as the accessible name. Called by sync_headers, and once a frame by the
+ * title's own tick, which runs after the layout and before the draw: the title is right on the first frame and in the frame of a resize (ISSUES 40). */
+static void fit_title(ExPanes *p, GroupWidgets *gw) {
+    const char *title = gw->full;
+    char shown[320] = "";
+    float sp = (float)ex_theme_size(ex_ui_theme(p->ui), EX_SIZE_SPACING) * ex_renderer_scale(ex_ui_renderer(p->ui));
+    float room = gw->hdr->w - (gw->back->w + gw->fwd->w + (gw->read->hidden ? 0.0f : gw->read->w) + gw->more->w) - 6.0f * 0.25f * sp - 2.0f * 0.5f * sp;   /* the strip less its buttons, gaps and padding */
+    if (room > 8.0f && title[0]) {                                                  /* until a layout has given the room, the title waits */
+        size_t fl = ex_text_fit(ex_ui_renderer(p->ui), ex_ui_font(p->ui, gw->title->font_token, 0), ex_ui_base_size(p->ui), title, strlen(title), room, shown, sizeof shown);
+        shown[fl < sizeof shown ? fl : sizeof shown - 1] = 0;
+    }
+    if (!gw->title->text || strcmp(gw->title->text, shown)) ex_widget_set_text(gw->title, shown);
+}
+
+static void title_tick(ExWidget *w, void *user) {
+    ExPanes *p = user;
+    size_t i;
+    for (i = 0; i < p->ngroups; i++) if (p->groups[i].title == w && p->groups[i].hdr && !p->groups[i].hdr->hidden) { fit_title(p, &p->groups[i]); return; }
+}
+
 /* Brings the headers up to date with the workspace: the title, whether back and forward have somewhere to go, the reading switch. */
 static void sync_headers(ExPanes *p) {
     size_t i;
@@ -258,16 +279,8 @@ static void sync_headers(ExPanes *p) {
         gw->hdr->hidden = full || !p->header_visible;
         if (t) ex_panes_tab_title(t, title, sizeof title);
         if (!gw->title->name || strcmp(gw->title->name, title[0] ? title : "No tab")) set_name(gw->title, title[0] ? title : "No tab");   /* the screen reader gets the whole title */
-        {                                                                                  /* what is drawn is cut to the room it had at the last layout, with an ellipsis */
-            char shown[320] = "";
-            float sp = (float)ex_theme_size(ex_ui_theme(p->ui), EX_SIZE_SPACING) * ex_renderer_scale(ex_ui_renderer(p->ui));
-            float room = gw->hdr->w - (gw->back->w + gw->fwd->w + (gw->read->hidden ? 0.0f : gw->read->w) + gw->more->w) - 6.0f * 0.25f * sp - 2.0f * 0.5f * sp;   /* the strip less its buttons, gaps and padding */
-            if (room > 8.0f && title[0]) {                                                  /* the room is known from the last layout; until then the title waits */
-                size_t fl = ex_text_fit(ex_ui_renderer(p->ui), ex_ui_font(p->ui, gw->title->font_token, 0), ex_ui_base_size(p->ui), title, strlen(title), room, shown, sizeof shown);
-                shown[fl < sizeof shown ? fl : sizeof shown - 1] = 0;
-            }
-            if (!gw->title->text || strcmp(gw->title->text, shown)) ex_widget_set_text(gw->title, shown);
-        }
+        snprintf(gw->full, sizeof gw->full, "%s", title);
+        fit_title(p, gw);
         gw->back->disabled = !ex_ws_history_can(p->ws, gw->group, -1);
         gw->fwd->disabled = !ex_ws_history_can(p->ws, gw->group, 1);
         gw->read->hidden = !(t && t->view && !strcmp(t->view, "note"));
@@ -765,6 +778,7 @@ static ExWidget *build_group(ExPanes *p, ExId g) {
             hdr->tag = g; hdr->width = ex_size_grow(); hdr->height = ex_size_token(EX_SIZE_SPACING, 3.5f);
             hdr->bg_token = EX_COLOR_BACKGROUND; hdr->pad_x = 0.5f; hdr->gap = 0.25f; hdr->align_y = 1; hdr->clip = 1;
             gw.title->text_token = EX_COLOR_TEXT_MUTED; gw.title->width = ex_size_grow();
+            gw.title->on_tick = title_tick; gw.title->on_tick_user = p;
             ex_widget_add(hdr, gw.back); ex_widget_add(hdr, gw.fwd); ex_widget_add(hdr, gw.title); ex_widget_add(hdr, gw.read); ex_widget_add(hdr, gw.more);
             gw.hdr = hdr;
         } else { ex_widget_free(gw.back); ex_widget_free(gw.fwd); ex_widget_free(gw.title); ex_widget_free(gw.read); ex_widget_free(gw.more); ex_widget_free(hdr); memset(&gw, 0, sizeof gw); }
