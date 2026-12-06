@@ -9,12 +9,15 @@
 
 /* ---- small growable arrays ---- */
 
+#define EX_TAB_SPACES 4   /* the width of a tab in spaces (the setting indent_width does not change it yet: ISSUES 129) */
+
 typedef struct Piece { size_t a, b; ExFont *font; hb_script_t script; int color; } Piece;
 
 typedef struct Out {
     ExGlyph *g; size_t ng, capg;
     ExRun *r; size_t nr, capr;
     float width;
+    const unsigned char *tabs;   /* by code point: 1 for a tab, which is drawn as a space four times as wide (ISSUES 129) */
 } Out;
 
 static int grow_glyphs(Out *o, size_t extra) {
@@ -131,6 +134,7 @@ static int shape_piece(Out *o, hb_buffer_t *buf, const uint32_t *cps, size_t ncp
         g->glyph = info[i].codepoint;
         g->cluster = (uint32_t)off[info[i].cluster];
         g->advance = (float)pos[i].x_advance * scale;
+        if (o->tabs && info[i].cluster < ncps && o->tabs[info[i].cluster]) g->advance *= (float)EX_TAB_SPACES;
         g->x_offset = (float)pos[i].x_offset * scale;
         g->y_offset = (float)pos[i].y_offset * scale;
         g->run = (uint32_t)(o->nr - 1);
@@ -161,7 +165,7 @@ void ex_shaped_free(ExShaped *s) {
 int ex_shape(ExFontLib *lib, ExFont *primary, int px, const char *s, size_t len, ExShaped *out) {
     uint32_t *cps = NULL;
     size_t *off = NULL, n = 0, i;
-    unsigned char *cluster_start = NULL;
+    unsigned char *cluster_start = NULL, *tabs = NULL;
     hb_script_t *script = NULL;
     hb_buffer_t *buf = NULL;
     hb_unicode_funcs_t *uf = hb_unicode_funcs_get_default();
@@ -179,11 +183,14 @@ int ex_shape(ExFontLib *lib, ExFont *primary, int px, const char *s, size_t len,
 
     cps = malloc((len + 1) * sizeof *cps);
     off = malloc((len + 2) * sizeof *off);
-    if (!cps || !off) goto done;
+    tabs = calloc(len + 1, 1);
+    if (!cps || !off || !tabs) goto done;
+    o.tabs = tabs;
     for (i = 0; i < len;) {
         off[n] = i;
         cps[n] = ex_utf8_decode(s, len, &i);
-        if (cps[n] < 0x20 || (cps[n] >= 0x7F && cps[n] < 0xA0)) cps[n] = 0x200B; /* controls draw nothing */
+        if (cps[n] == '\t') { cps[n] = 0x20; tabs[n] = 1; }                      /* a tab is a space four times as wide: a zero-width one left tab-indented text and lists where they were */
+        else if (cps[n] < 0x20 || (cps[n] >= 0x7F && cps[n] < 0xA0)) cps[n] = 0x200B; /* the other controls draw nothing */
         n++;
     }
     off[n] = len;
@@ -288,6 +295,7 @@ done:
     if (buf) hb_buffer_destroy(buf);
     free(script);
     free(cluster_start);
+    free(tabs);
     free(cps);
     free(off);
     return rc;

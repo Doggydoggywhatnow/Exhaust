@@ -145,24 +145,22 @@ quit' ""
 check "New folder with nothing selected makes a top-level folder" "$work/top_level/Untitled folder" "$work/top_level/Box/Untitled folder"
 
 # the sidebars are resized by dragging the strip at their edge, as far as the window allows
-run sidebars 'wait 800
+run sidebars "wait 800
 move 307 300
 down 307 300
 move 400 300
 move 500 300
 up 500 300
 wait 300
-shot SHOT1
+shot $work/sb1.ppm
 move 797 300
 down 797 300
 move 600 300
 move 20 300
 up 20 300
 wait 400
-shot SHOT2
-quit' ""
-sed "s|SHOT1|$work/sb1.ppm|; s|SHOT2|$work/sb2.ppm|" "$work/sidebars.script" > "$work/sidebars.script.tmp" && mv "$work/sidebars.script.tmp" "$work/sidebars.script"      # no sed -i: the macOS sed wants a suffix after it
-run sidebars "$(cat "$work/sidebars.script")" ""
+shot $work/sb2.ppm
+quit" ""
 widths=$(python3 - "$work/sb1.ppm" "$work/sb2.ppm" <<'PY'
 import sys
 def edge_x(path, y=300):

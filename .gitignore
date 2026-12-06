@@ -7,3 +7,6 @@ go_vault/
 
 # scratch folders of the bug-hunting tests (tests/hunt)
 hunt_work/
+
+# screenshots a script run may leave in the working folder (ISSUES 123)
+SHOT*

@@ -139,6 +139,48 @@ sel_a=$(python3 -I "$work/sel_count.py" "$work/title_sel_a.ppm" 2>/dev/null); se
 if [ -n "$sel_a" ] && [ "$sel_a" -gt 200 ] && [ "$sel_b" = 0 ]; then echo "ok: the title is highlighted while it has the focus and not once the text has it ($sel_a pixels, then $sel_b)"; else echo "FAILED: the title's selection (pixels of the selection color before and after a click in the text: '$sel_a' and '$sel_b', expected more than 200 and 0)"; fail=1; fi
 reset_state
 
+# a name typed in the title is made when the mode changes (ISSUES 29): Ctrl+E swapped the tab's content, freed the title before it ever lost the focus, and the typed name was dropped
+vault="$work/title_mode"; rm -rf "$vault"; mkdir -p "$vault"
+printf 'body\n' > "$vault/N.md"
+reset_state
+printf 'wait 1200\nmove 358 89\ndown 358 89\nup 358 89\nwait 200\ntext  Two\nwait 300\nkey mod+e\nwait 1500\nquit\n' > "$work/title_mode.script"
+EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/title_mode.script" $lim "$exe" "$vault" >"$work/title_mode.log" 2>&1
+if [ -f "$vault/N Two.md" ] && [ ! -e "$vault/N.md" ] && [ "$(cat "$vault/N Two.md")" = "body" ]; then echo "ok: a name typed in the title is made when Ctrl+E changes the mode, and the note's text is untouched"; else echo "FAILED: the name typed in the title was lost on Ctrl+E (files: $(ls "$vault"))"; fail=1; fi
+reset_state
+
+# two quick clicks in different places are two single clicks (ISSUES 127): the second used to count as a double click, select the word under it, and the next typed letter replaced the word
+vault="$work/click_series"; rm -rf "$vault"; mkdir -p "$vault"
+printf 'aaa bbb ccc ddd eee fff ggg hhh\n' > "$vault/N.md"
+reset_state
+printf 'wait 1500\nmove 350 141\ndown 350 141\nup 350 141\nmove 450 141\ndown 450 141\nup 450 141\ntext Q\nwait 2500\nquit\n' > "$work/click_series.script"
+EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/click_series.script" $lim "$exe" "$vault" >"$work/click_series.log" 2>&1
+if [ "$(tr -d Q < "$vault/N.md")" = "aaa bbb ccc ddd eee fff ggg hhh" ] && grep -q 'Q' "$vault/N.md"; then echo "ok: two quick clicks in different places do not select a word, and the next letter is inserted"; else echo "FAILED: a quick second click elsewhere replaced text: $(cat "$vault/N.md")"; fail=1; fi
+reset_state
+
+# Tab at the start of a line moves the text (ISSUES 129): a tab was drawn with no width, so the line changed in the file and nothing moved on the screen, in a plain line and in a list
+vault="$work/tab_indent"; rm -rf "$vault"; mkdir -p "$vault"
+printf 'nnn\n' > "$vault/N.md"
+reset_state
+printf 'wait 1500\nmove 345 141\ndown 345 141\nup 345 141\nkey left\nkey left\nkey left\nwait 200\nshot %s/tab_a.ppm\nkey tab\nwait 400\nshot %s/tab_b.ppm\nquit\n' "$work" "$work" > "$work/tab_indent.script"
+EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/tab_indent.script" $lim "$exe" "$vault" >"$work/tab_indent.log" 2>&1
+cat > "$work/left_edge.py" <<'PY'
+import sys
+d=open(sys.argv[1],'rb').read()
+parts=d.split(b'\n',3)
+w,h=map(int,parts[1].split()); px=parts[3]
+best=None
+for y in range(125,160):
+    for x in range(330,700):
+        r,g,b=px[(y*w+x)*3:(y*w+x)*3+3]
+        if r>140 and g>140 and b>150:
+            if best is None or x<best: best=x
+            break
+print(-1 if best is None else best)
+PY
+edge_a=$(python3 -I "$work/left_edge.py" "$work/tab_a.ppm" 2>/dev/null); edge_b=$(python3 -I "$work/left_edge.py" "$work/tab_b.ppm" 2>/dev/null)
+if [ "$(cat "$vault/N.md" | head -c 1 | od -An -c | tr -d ' ')" = '\t' ] && [ -n "$edge_a" ] && [ "$edge_a" -gt 0 ] && [ "$edge_b" -ge $((edge_a + 12)) ]; then echo "ok: Tab at the start of a line moves the text to the right ($edge_a to $edge_b px)"; else echo "FAILED: Tab at the start of a line did not move the text ($edge_a to $edge_b px; first byte of the file: $(head -c 1 "$vault/N.md" | od -An -c))"; fail=1; fi
+reset_state
+
 # A report of a sanitizer in the program's own output fails the script (ISSUES 126). The program's output goes to a log file and only what ends up on disk is checked above, so
 # a heap-use-after-free in the real program (found by ASan in a rename's frame) passed this test in every CI run. A build without a sanitizer prints none of these lines.
 if grep -E 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$work"/*.log 2>/dev/null | head -5 | grep -q .; then

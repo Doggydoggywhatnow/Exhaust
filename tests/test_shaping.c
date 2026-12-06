@@ -1,6 +1,7 @@
 /* shaping: grapheme clusters (against Unicode's own GraphemeBreakTest.txt),
  * bidi order, font fallback and glyph runs for Latin, Arabic, Hebrew, CJK,
  * emoji and combining marks, and the font scan. Usage: test_shaping <unicode-dir> <test-fonts-dir> */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,6 +115,17 @@ int main(int argc, char **argv) {
     for (i = 0; i < sh.nglyphs; i++) CHECK(sh.glyphs[i].cluster == i && sh.glyphs[i].glyph != 0 && sh.glyphs[i].advance > 0);
     CHECK(sh.width > 40 && sh.width < 100 && !sh.base_rtl);
     ex_shaped_free(&sh);
+
+    /* a tab is as wide as four spaces (ISSUES 129): it was a zero-width control, so text and lists indented with tabs did not move */
+    {
+        ExShaped tab = shape(lib, ui, 20, "\tx"), sp = shape(lib, ui, 20, "    x"), x = shape(lib, ui, 20, "x"), two = shape(lib, ui, 20, "\t\tx");
+        fprintf(stderr, "tab+x %.2f, 4 spaces+x %.2f, x %.2f, 2 tabs+x %.2f\n", tab.width, sp.width, x.width, two.width);
+        CHECK(tab.nglyphs == 2 && tab.glyphs[0].cluster == 0 && tab.glyphs[1].cluster == 1);
+        CHECK(tab.width - x.width > 10.0f);                                          /* the tab has a width */
+        CHECK(fabsf(tab.width - sp.width) < 0.01f);                                  /* the same as four spaces */
+        CHECK(fabsf((two.width - x.width) - 2.0f * (tab.width - x.width)) < 0.01f);  /* and each tab adds the same */
+        ex_shaped_free(&tab); ex_shaped_free(&sp); ex_shaped_free(&x); ex_shaped_free(&two);
+    }
 
     /* kerning from the font's GPOS table: AV is tighter than A + V */
     {
