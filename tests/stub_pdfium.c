@@ -35,7 +35,7 @@ static void page_text(int index, Text *t) {
 }
 
 FPDF_EXPORT void FPDF_CALLCONV FPDF_InitLibraryWithConfig(const FPDF_LIBRARY_CONFIG *c) { (void)c; }
-FPDF_EXPORT void FPDF_CALLCONV FPDF_DestroyLibrary() {}
+FPDF_EXPORT void FPDF_CALLCONV FPDF_DestroyLibrary(void) {}
 FPDF_EXPORT FPDF_DOCUMENT FPDF_CALLCONV FPDF_LoadMemDocument(const void *d, int size, FPDF_BYTESTRING pw) {
     Doc *doc;
     (void)pw;
