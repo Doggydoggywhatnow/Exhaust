@@ -281,6 +281,7 @@ static void relayout_and_draw(App *a) {
  * The commands become SDL events, so they take the same path as a person's input. */
 typedef struct Script { char *text; char *next; Uint64 until; int button_down; int active; int window; } Script;     /* window: 0 the main window, n the n-th pop-out (7g) */
 static Script g_script;
+static char *g_script_drop;                                                   /* the path of the last scripted `drop`: still reachable at exit, so it is no leak */
 
 static void script_start(void) {
     const char *f = getenv("EXHAUST_SCRIPT");
@@ -397,7 +398,8 @@ static void script_step(App *a) {
         if (sp && sp2 && sscanf(sp2, "%f %f", &x, &y) == 2) {
             size_t n = (size_t)(sp2 - (line + 5));
             snprintf(drop_path, sizeof drop_path, "%.*s", (int)n, line + 5);
-            e.type = SDL_EVENT_DROP_FILE; e.drop.data = SDL_strdup(drop_path);                 /* SDL frees the data of a drop event once it has been handled */ e.drop.x = x; e.drop.y = y; e.drop.windowID = script_window_id(a);
+            SDL_free(g_script_drop); g_script_drop = SDL_strdup(drop_path);                  /* the data of a drop event is the receiver's to copy; SDL frees only the ones it makes itself, so a pushed one is ours (the last one is freed at the next, ISSUES 126) */
+            e.type = SDL_EVENT_DROP_FILE; e.drop.data = g_script_drop; e.drop.x = x; e.drop.y = y; e.drop.windowID = script_window_id(a);
             SDL_PushEvent(&e);
         }
     } else if (!strncmp(line, "window ", 7)) {                                   /* window N: the next events and shots are for the main window (0) or the N-th pop-out (7g) */

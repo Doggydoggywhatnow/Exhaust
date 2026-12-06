@@ -80,7 +80,7 @@ ExWordCount ex_wordcount(const char *text, size_t len, const struct ExMd *md) {
     if (md) {
         ex_md_visit(md, 0, len, collect, &sk);
         if (sk.oom) { free(sk.v); sk.v = NULL; sk.n = 0; }
-        else qsort(sk.v, sk.n, sizeof *sk.v, cmp_skip);
+        else if (sk.n > 1) qsort(sk.v, sk.n, sizeof *sk.v, cmp_skip);     /* a note with nothing to skip has no array, and qsort(NULL, 0) is undefined (UBSan) */
     }
     /* merge: `reach` is how far the skipped ranges so far extend */
     while (ex_words_next(text, len, &pos, &s, &e)) {

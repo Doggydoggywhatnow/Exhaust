@@ -1182,7 +1182,7 @@ static ExValue list_method(Ev *ev, ExValue r, const char *name, const ExValue *a
         if (!cnt) return ex_v_null();
         if (name[0] == 'm' && name[2] == 'a') return ex_v_num(total / (double)cnt);
         if (name[0] == 'm') {
-            qsort(nums, cnt, sizeof *nums, dcmp);
+            if (cnt > 1) qsort(nums, cnt, sizeof *nums, dcmp);
             return ex_v_num(cnt % 2 ? nums[cnt / 2] : (nums[cnt / 2 - 1] + nums[cnt / 2]) / 2.0);
         }
         { double mean = total / (double)cnt, ss = 0; for (i = 0; i < cnt; i++) ss += (nums[i] - mean) * (nums[i] - mean); return ex_v_num(sqrt(ss / (double)cnt)); }

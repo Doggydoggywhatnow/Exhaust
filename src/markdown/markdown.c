@@ -901,7 +901,7 @@ static int finish_block(Ctx *c, size_t start, size_t end, TopBlock *out) {
     int32_t *stack = NULL;
     size_t sp = 0;
     Span *sp_out;
-    qsort(c->sp, c->nsp, sizeof *c->sp, cmp_raw);
+    if (c->nsp > 1) qsort(c->sp, c->nsp, sizeof *c->sp, cmp_raw);
     sp_out = malloc((c->nsp ? c->nsp : 1) * sizeof *sp_out);
     stack = malloc((c->nsp ? c->nsp : 1) * sizeof *stack);
     if (!sp_out || !stack) { free(sp_out); free(stack); return -1; }

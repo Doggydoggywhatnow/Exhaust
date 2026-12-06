@@ -24,6 +24,7 @@ typedef struct Fake {
     ExVault *vault;
     char opened[260]; size_t offset; int opens;
     char active[260];
+    char *active_heap;                                    /* what active_path hands out: freed when the open note is closed or changes, like the application's own (ISSUES 126) */
     char msg[300];
     int moved; char moved_from[260], moved_to[260];
     char *replaced; size_t selected_from;
@@ -42,7 +43,16 @@ static void put(const char *rel, const char *text) {
 }
 
 static void h_open(void *u, const char *path, size_t offset, int nt) { (void)u; (void)nt; snprintf(F.opened, sizeof F.opened, "%s", path); F.offset = offset; F.opens++; }
-static const char *h_active(void *u) { (void)u; return F.active[0] ? F.active : NULL; }
+static void drop_active_heap(void) { if (F.active_heap) { memset(F.active_heap, '#', strlen(F.active_heap)); free(F.active_heap); F.active_heap = NULL; } }
+/* The path of the open note lives in the note and dies with it (`ex_notes_close` frees it): the string is a heap copy that is freed when the note closes or another one opens. A
+   frame that keeps the pointer across a call into the host reads freed memory, which ASan reports (the real program did in a rename of the open note). */
+static const char *h_active(void *u) {
+    (void)u;
+    if (F.active_heap && strcmp(F.active_heap, F.active)) drop_active_heap();
+    if (!F.active[0]) return NULL;
+    if (!F.active_heap) { F.active_heap = malloc(strlen(F.active) + 1); strcpy(F.active_heap, F.active); }
+    return F.active_heap;
+}
 static char *h_text(void *u, size_t *len) { char p[400]; (void)u; snprintf(p, sizeof p, V "/%s", F.active); return F.active[0] ? ex_platform_read_file(p, len) : NULL; }
 static char *h_read(void *u, const char *path, size_t *len) { char p[400]; (void)u; snprintf(p, sizeof p, V "/%s", path); return ex_platform_read_file(p, len); }
 static int h_replace(void *u, const char *path, const char *text, size_t len) { char p[400]; (void)u; free(F.replaced); F.replaced = malloc(len + 1); memcpy(F.replaced, text, len); F.replaced[len] = 0; snprintf(p, sizeof p, V "/%s", path); return ex_platform_write_file_atomic(p, text, len); }
@@ -53,6 +63,7 @@ static int h_move(void *u, const char *from, const char *to) {
     (void)u;
     snprintf(a, sizeof a, V "/%s", from); snprintf(b, sizeof b, V "/%s", to);
     d = malloc(strlen(b) + 1); strcpy(d, b); s = strrchr(d, '/'); if (s) { *s = 0; ex_platform_make_dirs(d); } free(d);
+    if (!strcmp(from, F.active)) { drop_active_heap(); snprintf(F.active, sizeof F.active, "%s", to); }   /* the application closes the moved note and opens it under its new name */
     F.moved++; snprintf(F.moved_from, sizeof F.moved_from, "%s", from); snprintf(F.moved_to, sizeof F.moved_to, "%s", to);
     return ex_platform_rename_noreplace(a, b);
 }
@@ -509,6 +520,25 @@ int main(void) {
     t = ex_platform_read_file(V "/Gamma.md", NULL);
     CHECK(t && strstr(t, "Plain note about Beta, not linked."));        /* a mention without a link is not a link */
     free(t);
+
+    /* renaming the OPEN note: the host closes it and frees its path inside the frame that handles the plan; the frame must ask for the path afterwards (ISSUES 126: it kept the pointer
+       from before and read freed memory, a heap-use-after-free that only ASan sees; the case fails under ASan with the old order) */
+    {
+        const char *solo = "Nothing links here.\n";
+        int before = F.moved;
+        CHECK(ex_platform_write_file_atomic(V "/Solo.md", solo, strlen(solo)) == 0);
+        snprintf(F.active, sizeof F.active, "Solo.md");
+        ex_panels_update(F.p);                                           /* the panels see Solo.md as the open note */
+        ex_panels_rename_file(F.p, "Solo.md");
+        CHECK(ex_panels_modal(F.p));
+        key(EX_KEY_END, 0);
+        type("Solo moved");
+        key(EX_KEY_ENTER, 0);
+        pump(800);
+        CHECK(F.moved == before + 1 && !strcmp(F.moved_to, "Solo moved.md") && !strcmp(F.active, "Solo moved.md"));
+        snprintf(F.active, sizeof F.active, "Alpha.md");
+        ex_panels_update(F.p);
+    }
 
     /* sub-slice 4d: the explorer menu and its actions, delete, drag and drop, previews, "](" suggestions, the properties of the note */
     put("Doomed.md", "Delete me.\n");
@@ -1088,6 +1118,7 @@ int main(void) {
     ex_commands_free(commands); ex_features_free(features); ex_settings_close(settings); ex_ws_free(ws); ex_vault_close(F.vault);
     ex_ui_free(g_ui); ex_theme_free(&theme); ex_renderer_destroy(r);
     free(F.replaced);
+    drop_active_heap();
     if (failures) { fprintf(stderr, "%d check(s) failed\n", failures); return 1; }
     printf("ok\n");
     return 0;

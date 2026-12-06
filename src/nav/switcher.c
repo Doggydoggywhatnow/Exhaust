@@ -76,7 +76,7 @@ size_t ex_switcher_query(const ExSwitcher *s, const char *query, const char *con
         n++;
     }
     /* a note found by its name and by its path is listed once, with the better score */
-    qsort(all, n, sizeof *all, cmp_item);
+    if (n > 1) qsort(all, n, sizeof *all, cmp_item);
     {
         size_t o = 0;
         for (i = 0; i < n && o < max; i++) {

@@ -32,11 +32,15 @@ Read first, in this order: `docs/PROGRESS.md` (the top bullets), this file, `doc
 - **ISSUES 92 (`plugins_page` after *Turn off*) is closed on evidence:** 300 local runs of the test under ASan with leak checking (`plugins_loop.sh`, in the scratchpad: 3 at a time, each in its own directory) all passed, and the commits of the last days are green in the `sanitizers` job. The cause was never found in code; the test prints the plugins' state when it gives up, so a recurrence will say where it stood. **ISSUES 94 is closed:** 36 consecutive commits of CI were counted job by job (`ci_history.py`, which reads `gh api …/check-runs`); the macOS test step is over 15 minutes and the reason is written down (the `panels` and `long_names` tests are several times slower there; the cause is **not** known).
 - **CI ran twice for a push** while the draft pull request #9 (`dev` to `main`) was open: one run for the `push` event and one for `pull_request`. **The owner had it closed on 2026-12-06** (`gh api -X PATCH repos/Doggydoggywhatnow/exhaust/pulls/9 -f state=closed`; the branch `dev` is untouched). Check that the next push starts one run, not two.
 
+## 4b. Added later the same day: UBSan reports fail CI (T4, ISSUES 126)
+
+The owner answered "T4" to the question below, so the work was done in the same session (commit after `f95e23a`). **Read ISSUES 126 first**; in short: a full local ASan and UBSan build of the suite (gcc, about 25 minutes to build and 14 to run) found a **heap-use-after-free in the real program** (`ex_panels_update` kept the open note's path across a rename that closes the note), `qsort(NULL, 0)` in `ex_wordcount` and `ex_graph_load` (plus 22 more sites guarded), a leak in the script's `drop` command and a leak in `test_text_fit`. **The real-program tests had thrown their output away since 4d**; they now search their logs for sanitizer reports. The CI `sanitizers` job now runs `ctest -V` and fails on any `runtime error: ` or ASan error in the output. **Not yet seen in CI: read the `sanitizers` job of that push first (clang's UBSan checks more than gcc's; fix what it reports, do not suppress it).** A trap: gcc's UBSan ignores `log_path`, so an inventory by log files finds nothing; use `ctest -V`. The draft PR #9 was closed on the owner's request earlier the same day.
+
 ## 5. State when I stopped
 
 - **HEAD:** `8f43a86` (a merge with the other session's parity-plan docs), `origin/dev` the same at the last fetch. Run `git fetch origin dev` first. Local Release ctest was **206 of 206** (with the hunt tests).
 - **CI of `8f43a86`** (two runs: 47605862638 `push`, 47605867533 `pull_request`): **every job green except `sanitizers`, which was still running at the last read** (job ids 145944179935 and 145944195258). It must pass `base_expr`, `datefmt`, `html` and `canvas_unknown`. **Read it first** and record a failure in `PROGRESS.md`. A `send_later` check (`trig_01AUekXUSFdT5rGNPEUop8PK`) was set for 04:42 UTC.
-- **Open owner questions, one at a time:** (a) UBSan reports do not fail CI (the job builds with recoverable UBSan and shows output only for failing tests, so reports in passing tests are invisible; closing it means a full ASan build of the whole suite, about 19 GB and 25 minutes, then `halt_on_error=1` or `-fno-sanitize-recover=undefined` in the job): T4 or B1? (b) *(done 2026-12-06: draft PR #9 is closed)*. (c) ISSUES 96 and the suspects of ISSUES 124. (d) libmpv for Windows and how libmpv ships. (e) the hand check of `docs/HANDTEST-R1-R3.md`.
+- **Open owner questions, one at a time:** (a) *(decided: T4, and built, section 4b)*. (b) *(done 2026-12-06: draft PR #9 is closed)*. (c) ISSUES 96 and the suspects of ISSUES 124. (d) libmpv for Windows and how libmpv ships. (e) the hand check of `docs/HANDTEST-R1-R3.md`.
 - **Nothing in W5 to W9 or R1 to R3 has been hand-tested by the owner**, and no AppImage was built in this session (T2 is still the most useful thing to do for the owner).
 - **Stray files:** `SHOT1` and `SHOT2` are still tracked (ISSUES 123, B1); `git status` was clean when I stopped.
 
@@ -57,7 +61,7 @@ Read first, in this order: `docs/PROGRESS.md` (the top bullets), this file, `doc
 
 ## 7. What to do next, in order
 
-1. `git fetch origin dev`; **read the `sanitizers` job of `8f43a86`** (and the newest commits); fix or record what it shows.
-2. Put the open questions of section 5 to the owner **one at a time**, starting with UBSan in CI (it decides whether a full ASan pass is T4's or B1's work).
+1. `git fetch origin dev`; **read the `sanitizers` job of the push that carries ISSUES 126** (the new step; `8f43a86`'s own job was green, 190 of 190) and fix what clang reports, without suppressing it.
+2. Put the open questions of section 5 to the owner **one at a time** (the UBSan one and the draft PR are done).
 3. **T2** (a build for the owner to try) is still waiting for the owner's go; the CI `build` job already uploads each system's install folder as `exhaust-plain-build-<OS>`, so the Windows and macOS builds can be tried without an AppImage.
 4. **B1** (the debugging round over `ISSUES.md`), then **D1 to D12** (M4), then **T5** and the installers, in the order of `NEXT.md`. The owner says "go" for a slice, and only that slice is built.

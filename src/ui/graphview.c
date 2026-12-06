@@ -438,7 +438,7 @@ static void ensure_rank(ExGraphModel *m) {
         if (g->nodes[a].kind == EX_GRAPH_NOTE && g->nodes[b].kind != EX_GRAPH_NOTE && g->nodes[a].ctime < k[b].key) k[b].key = g->nodes[a].ctime;
     }
     for (i = 0; i < g->n; i++) if (k[i].key == INT64_MAX) k[i].key = 0;
-    qsort(k, g->n, sizeof *k, cmp_keyidx);
+    if (g->n > 1) qsort(k, g->n, sizeof *k, cmp_keyidx);
     for (i = 0; i < g->n; i++) m->rank[k[i].idx] = (uint32_t)i;
     free(k);
 }
@@ -630,7 +630,7 @@ void ex_graphview_draw(ExUi *ui, ExWidget *w) {
                         sx = v->sxy[2 * i2]; sy = v->sxy[2 * i2 + 1];
                         if (node_shown(v, i2) && sx >= w->x && sx < w->x + w->w && sy >= w->y && sy < w->y + w->h) { cand[nc].degree = g->nodes[i2].degree; cand[nc].idx = i2; nc++; }
                     }
-                    qsort(cand, nc, sizeof *cand, cmp_cand);
+                    if (nc > 1) qsort(cand, nc, sizeof *cand, cmp_cand);
                 }
             }
             nlab = nc + 2;

@@ -345,7 +345,7 @@ static int l_vault_list(lua_State *L) {
     if (!inside_vault(p->P, abs) || ex_platform_path_info(abs, &info) != 0 || !info.is_dir) { lua_pushnil(L); lua_pushstring(L, "not a folder"); return 2; }
     memset(&c, 0, sizeof c); c.root = rel[0] == 0;
     SDL_EnumerateDirectory(abs, list_cb, &c);
-    qsort(c.v, c.n, sizeof *c.v, cmp_s);
+    if (c.n > 1) qsort(c.v, c.n, sizeof *c.v, cmp_s);
     lua_createtable(L, (int)c.n, 0);
     for (i = 0; i < c.n; i++) { lua_pushstring(L, c.v[i]); lua_rawseti(L, -2, (lua_Integer)i + 1); free(c.v[i]); }
     free(c.v);
@@ -825,7 +825,7 @@ static void do_scan(ExPlugins *P) {
     if (!list) return;
     memset(&dc, 0, sizeof dc);
     SDL_EnumerateDirectory(P->dir, dir_cb, &dc);
-    qsort(dc.names, dc.n, sizeof dc.names[0], cmp_names);
+    if (dc.n > 1) qsort(dc.names, dc.n, sizeof dc.names[0], cmp_names);
     t = ex_platform_read_file(P->ini_path, &len);
     ini = ex_ini_parse(t ? t : "", t ? len : 0);
     free(t);

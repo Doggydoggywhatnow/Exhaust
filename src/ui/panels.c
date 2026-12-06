@@ -479,8 +479,8 @@ static void finish_merge(ExPanels *p, QRes *r) {
 void ex_panels_update(ExPanels *p) {
     ExMessage m;
     unsigned long now = now_ms();
-    const char *path = p->in.host.active_path ? p->in.host.active_path(p->in.host.user) : NULL;
-    unsigned long ver = p->in.host.active_version ? p->in.host.active_version(p->in.host.user) : 0;
+    const char *path;
+    unsigned long ver;
     while (ex_queue_pop(p->results, &m)) {
         if (m.type == EX_MSG_SERVICE && m.payload) {
             QRes *r = m.payload;
@@ -523,6 +523,10 @@ void ex_panels_update(ExPanels *p) {
         }
         if (m.payload && m.free_payload) m.free_payload(m.payload);
     }
+    /* asked after the results are handled, not before: a result can move or rename the open note (a rename's plan runs `host_move_file`), which closes it and frees the path
+       the host handed out (ISSUES 126: a heap-use-after-free in the strcmp below, found by the real program under ASan) */
+    path = p->in.host.active_path ? p->in.host.active_path(p->in.host.user) : NULL;
+    ver = p->in.host.active_version ? p->in.host.active_version(p->in.host.user) : 0;
     if ((path == NULL) != (p->cur_path == NULL) || (path && p->cur_path && strcmp(path, p->cur_path))) {
         free(p->cur_path);
         p->cur_path = path ? dup_s(path) : NULL;

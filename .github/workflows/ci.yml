@@ -131,7 +131,21 @@ jobs:
       # job was stopped by the runner while it built on several pushes ("The operation was canceled", "gmake: wait: No child processes": ISSUES 84, 92, 94).
       - run: cmake --build /mnt/build-san --parallel 4
       - run: df -h / /mnt && free -m
-      - run: ctest --test-dir /mnt/build-san --output-on-failure
+      # A UBSan report fails the job (T4, ISSUES 125). The build keeps the default, so a report is printed and the test goes on: that lists every report of the suite in one run
+      # instead of the first of each test. But ctest shows the output of a failing test only, and a report in a passing test was invisible (qsort(NULL, 0) in `canvas_unknown`
+      # was reported on every push for months), so the whole output is read (-V) and searched. The real program's own output is searched by the app_scripts tests themselves.
+      - name: Tests (a sanitizer report anywhere in a test's output fails the job)
+        run: |
+          export UBSAN_OPTIONS=print_stacktrace=1
+          set -o pipefail
+          rc=0
+          ctest --test-dir /mnt/build-san --output-on-failure -V 2>&1 | tee /mnt/ctest-san.log || rc=$?
+          if grep -qE 'runtime error: |ERROR: (Address|Leak)Sanitizer' /mnt/ctest-san.log; then
+            echo "::error::a sanitizer reported in a test's output; each report once, with its place:"
+            grep -E 'runtime error: |ERROR: (Address|Leak)Sanitizer' /mnt/ctest-san.log | sed -E 's/^[0-9]+: //' | sort | uniq -c | sort -rn | head -60
+            rc=1
+          fi
+          exit $rc
 
   size:
     runs-on: ubuntu-latest

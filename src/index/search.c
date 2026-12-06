@@ -926,7 +926,7 @@ int ex_search_run(ExIndex *r, const char *root, ExSearch *q, const ExSearchOptio
             const char *b;
             for (oi = 0; oi < norder; oi++) { i = order[oi]; b = strrchr(notes.path[i], '/'); b = b ? b + 1 : notes.path[i]; keys[i] = ex_name_key(b, strlen(b)); if (!keys[i]) keys[i] = ex_strdup(""); }
             g_sort = o.sort; g_notes = &notes; g_keys = keys;
-            qsort(order, norder, sizeof *order, cmp_order);
+            if (norder > 1) qsort(order, norder, sizeof *order, cmp_order);
             for (oi = 0; oi < norder; oi++) free(keys[order[oi]]);
             free(keys);
         }

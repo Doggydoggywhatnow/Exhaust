@@ -206,7 +206,7 @@ static int cmp_edit(const void *a, const void *b) { size_t x = ((const Edit *)a)
 static char *apply_edits(const char *text, size_t len, Edits *ed, size_t *out_len) {
     size_t i, o = 0, at = 0;
     char *out;
-    qsort(ed->v, ed->n, sizeof *ed->v, cmp_edit);
+    if (ed->n > 1) qsort(ed->v, ed->n, sizeof *ed->v, cmp_edit);
     out = malloc(len + 1);
     for (i = 0; i < ed->n && out; i++) {
         size_t add = strlen(ed->v[i].text), keep = ed->v[i].from - at;

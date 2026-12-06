@@ -75,6 +75,7 @@ int main(void) {
         n = ex_text_fit(r, f, size, cjk, strlen(cjk), 30.0f, out, sizeof out);
         CHECK(valid_utf8(out) && strlen(out) == n);
     }
+    free(longname);
     ex_renderer_destroy(r);
     if (failures) { fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     puts("text_fit: ok");

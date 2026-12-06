@@ -491,7 +491,7 @@ static void rebuild_hidden(ExEditor *e) {
         n++;
     }
     n = blocks_hidden(e, tmp, n);                                           /* the lines of the blocks that are drawn */
-    qsort(tmp, n, sizeof *tmp, cmp_hid);
+    if (n > 1) qsort(tmp, n, sizeof *tmp, cmp_hid);
     e->hid = malloc((n ? n : 1) * sizeof *e->hid);
     if (e->hid) {
         for (i = 0; i < n; i++) {

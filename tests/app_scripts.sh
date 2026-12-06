@@ -1011,4 +1011,13 @@ if [ -n "$tsession" ]; then
 else echo "FAILED: the first run left no session to start from"; fail=1; fi
 reset_state
 
+# A report of a sanitizer in the program's own output fails the script (ISSUES 126). The program's output goes to a log file and only what ends up on disk is checked above, so
+# a heap-use-after-free in the real program (found by ASan in a rename's frame) passed this test in every CI run. A build without a sanitizer prints none of these lines.
+if grep -E 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$work"/*.log 2>/dev/null | head -5 | grep -q .; then
+    echo "FAILED: a sanitizer reported in the program's output (each report once, with its first lines):"
+    for log in $(grep -lE 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$work"/*.log); do
+        echo "--- $(basename "$log")"; grep -m2 -A12 -E 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$log"
+    done | head -400
+    fail=1
+fi
 exit $fail

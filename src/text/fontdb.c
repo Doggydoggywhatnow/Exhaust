@@ -329,7 +329,7 @@ int ex_fontdb_find_codepoint(const ExFontDb *db, uint32_t cp, unsigned want, int
                      (e->flags & EX_FONT_FLAG_COLOR ? (need_color ? 1 : -1) : 0);
         n++;
     }
-    qsort(c, (size_t)n, sizeof *c, cmp_cand);
+    if ((size_t)n > 1) qsort(c, (size_t)n, sizeof *c, cmp_cand);
     if (nth < n) result = c[nth].index;
     free(c);
     return result;

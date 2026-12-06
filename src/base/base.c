@@ -528,8 +528,8 @@ int ex_base_run(const ExBase *b, size_t view, const ExBaseData *data, const char
         c.by_path[i].key = data->files[i].path; c.by_path[i].file = i;
         c.by_name[i].key = key; c.by_name[i].file = i;
     }
-    qsort(c.by_path, data->n, sizeof *c.by_path, cmp_pathidx);
-    qsort(c.by_name, data->n, sizeof *c.by_name, cmp_pathidx);
+    if (data->n > 1) qsort(c.by_path, data->n, sizeof *c.by_path, cmp_pathidx);
+    if (data->n > 1) qsort(c.by_name, data->n, sizeof *c.by_name, cmp_pathidx);
     /* formulas */
     fm = ex_y_get(b->root, "formulas");
     c.nformulas = ex_y_count(fm);
@@ -578,7 +578,7 @@ int ex_base_run(const ExBase *b, size_t view, const ExBaseData *data, const char
             for (j = 0; j < ns; j++) keys[i].v[j] = eval_id(&c, c.tmp, specs[j].id);
         }
         g_sort = specs; g_nsort = ns;
-        qsort(keys, nrows, sizeof *keys, sort_cmp);
+        if (nrows > 1) qsort(keys, nrows, sizeof *keys, sort_cmp);
         for (i = 0; i < nrows; i++) rows[i] = keys[i].row;
         g_sort = NULL; g_nsort = 0;
         free(specs); free(keys);
@@ -620,7 +620,7 @@ int ex_base_run(const ExBase *b, size_t view, const ExBaseData *data, const char
         if (!gk) goto fail;
         for (i = 0; i < nrows; i++) { set_row(&c, &data->files[rows[i]]); gk[i].row = i; gk[i].key = eval_id(&c, c.arena, gid); if (gk[i].key.t == EXV_ERROR) gk[i].key = ex_v_null(); }
         gk_desc = is_desc(group);
-        qsort(gk, nrows, sizeof *gk, group_cmp);
+        if (nrows > 1) qsort(gk, nrows, sizeof *gk, group_cmp);
         groups = ex_arena_alloc(c.arena, (nrows + (forder ? ex_y_count(forder) : 0) + 1) * sizeof *groups);
         order_rows = malloc(nrows * sizeof *order_rows);
         if (!groups || !order_rows) { free(gk); free(order_rows); goto fail; }

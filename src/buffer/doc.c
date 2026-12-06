@@ -64,7 +64,7 @@ static size_t normalize(ExSel *s, size_t n, size_t size, size_t primary_off, siz
         if (s[i].anchor > size) s[i].anchor = size;
         if (s[i].head > size) s[i].head = size;
     }
-    qsort(s, n, sizeof *s, cmp_sel);
+    if (n > 1) qsort(s, n, sizeof *s, cmp_sel);
     for (i = 0; i < n; i++) {
         if (out > 0) {
             ExSel *p = &s[out - 1];

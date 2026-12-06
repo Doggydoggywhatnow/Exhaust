@@ -71,4 +71,13 @@ case "$c1" in o????????????????) c1ok=1 ;; *) c1ok=0 ;; esac
 if [ "$c1ok" = 1 ] && [ -z "$c2" ]; then echo "ok: a callout the reader opened is saved in the session and is still open after a restart"; else echo "FAILED: a callout the reader opened is saved in the session and is still open after a restart (first run '$c1', second '$c2')"; fail=1; fi
 reset_state
 
+# A report of a sanitizer in the program's own output fails the script (ISSUES 126). The program's output goes to a log file and only what ends up on disk is checked above, so
+# a heap-use-after-free in the real program (found by ASan in a rename's frame) passed this test in every CI run. A build without a sanitizer prints none of these lines.
+if grep -E 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$work"/*.log 2>/dev/null | head -5 | grep -q .; then
+    echo "FAILED: a sanitizer reported in the program's output (each report once, with its first lines):"
+    for log in $(grep -lE 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$work"/*.log); do
+        echo "--- $(basename "$log")"; grep -m2 -A12 -E 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$log"
+    done | head -400
+    fail=1
+fi
 exit $fail

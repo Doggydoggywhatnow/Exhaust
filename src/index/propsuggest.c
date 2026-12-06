@@ -97,7 +97,7 @@ ExPropSuggest *ex_propsuggest_load(ExIndex *r, const char *vault_root) {
     }
     s->n = np;
     ex_props_all_free(pi, np);
-    qsort(keys, np, sizeof *keys, key_cmp);
+    if (np > 1) qsort(keys, np, sizeof *keys, key_cmp);
     {   /* the spelling of a name that most notes use (ex_props_all gives the first in byte order, and a capital letter comes first) */
         long *best = calloc(np ? np : 1, sizeof *best);
         sqlite3_stmt *sp = best ? ex_db_prepare(r, "SELECT name_key, name, count(*) FROM props GROUP BY name_key, name") : NULL;
@@ -158,7 +158,7 @@ ExPropSuggest *ex_propsuggest_load(ExIndex *r, const char *vault_root) {
             nv++;
             h = z;
         }
-        qsort(vals, nv, sizeof *vals, value_cmp);
+        if (nv > 1) qsort(vals, nv, sizeof *vals, value_cmp);
         keep = 0;
         for (k = 0; k < nv; k++) {
             if (keep < MAX_VALUES && (vals[k].count >= 2 || nv <= SMALL_VOCABULARY)) vals[keep++] = vals[k];
@@ -194,7 +194,7 @@ static size_t collect(Match *m, size_t cap, const char *text, long count, int ty
 
 static size_t emit(Match *m, size_t n, ExPropHit *out, size_t max) {
     size_t i;
-    qsort(m, n, sizeof *m, match_cmp);
+    if (n > 1) qsort(m, n, sizeof *m, match_cmp);
     for (i = 0; i < n && i < max; i++) { snprintf(out[i].label, sizeof out[i].label, "%s", m[i].text); out[i].type = m[i].type; out[i].count = m[i].count; }
     return i < n ? i : n;
 }

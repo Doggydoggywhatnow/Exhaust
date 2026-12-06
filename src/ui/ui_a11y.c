@@ -102,7 +102,7 @@ int ex_ui_a11y_sync(ExUi *ui, ExWidget *root, ExA11yTree *t) {
     ExA11yInfo info;
     if (!ids) return -1;
     got = collect(root, ids, 0, n);   /* hidden widgets are not collected, so got can be less than n */
-    qsort(ids, got, sizeof *ids, cmp_id);
+    if (got > 1) qsort(ids, got, sizeof *ids, cmp_id);
     /* remove nodes whose widgets are gone: walk the tree from the root and collect the stale ids first */
     stale = malloc((have ? have : 1) * sizeof *stale);
     if (stale) {

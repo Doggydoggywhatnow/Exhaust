@@ -230,7 +230,7 @@ int ex_graph_load(ExIndex *r, ExGraph *out) {
         goto done;
     }
 edges:
-    qsort(b.pairs, b.np, sizeof *b.pairs, cmp_u64);
+    if (b.np > 1) qsort(b.pairs, b.np, sizeof *b.pairs, cmp_u64);       /* a vault with no links has no array (qsort(NULL, 0) is undefined: UBSan) */
     for (i = 0, w = 0; i < b.np; i++) if (i == 0 || b.pairs[i] != b.pairs[i - 1]) b.pairs[w++] = b.pairs[i];
     out->edges = malloc((w ? w : 1) * sizeof *out->edges);
     if (!out->edges) goto done;

@@ -316,7 +316,7 @@ ExLayout *ex_layout_create(const ExGraph *g, const ExGraph *prev_g, const float 
         if (a == b || a >= (uint32_t)n || b >= (uint32_t)n) continue;
         pairs[ne++] = a < b ? ((uint64_t)a << 32) | b : ((uint64_t)b << 32) | a;
     }
-    qsort(pairs, ne, sizeof *pairs, cmp_u64);
+    if (ne > 1) qsort(pairs, ne, sizeof *pairs, cmp_u64);
     {
         size_t w = 0;
         for (k = 0; k < ne; k++) if (k == 0 || pairs[k] != pairs[k - 1]) pairs[w++] = pairs[k];
@@ -339,7 +339,7 @@ ExLayout *ex_layout_create(const ExGraph *g, const ExGraph *prev_g, const float 
         if (pk) {
             size_t m;
             for (m = 0; m < prev_g->n; m++) { pk[m].n = &prev_g->nodes[m]; pk[m].idx = (int)m; }
-            qsort(pk, prev_g->n, sizeof *pk, cmp_key);
+            if (prev_g->n > 1) qsort(pk, prev_g->n, sizeof *pk, cmp_key);
             for (i = 0; i < n; i++) {
                 Key want, *hit;
                 want.n = &g->nodes[i]; want.idx = 0;
