@@ -236,6 +236,15 @@ px_on=$(python3 -I "$work/arrow_px.py" "$work/titlebar_true.ppm" 2>/dev/null); p
 if [ -n "$px_on" ] && [ -n "$px_off" ] && [ "$px_on" -gt 8 ] && [ "$px_off" -eq 0 ]; then echo "ok: show_tab_title_bar = false hides the header under the tabs ($px_on pixels of the arrows with it, $px_off without)"; else echo "FAILED: show_tab_title_bar (arrow pixels with the bar $px_on, without $px_off)"; fail=1; fi
 reset_state
 
+# Ctrl+G (ISSUES 33, item 1: it was never pressed, the script's key could not send a modifier): the key opens the graph view in a tab
+vault="$work/ctrl_g"; rm -rf "$vault"; mkdir -p "$vault"
+printf '# Notes\n\nSome words here, see [[Other]].\n' > "$vault/N.md"; printf 'text\n' > "$vault/Other.md"
+reset_state
+printf 'wait 1500\nkey mod+g\nwait 1000\nquit\n' > "$work/ctrl_g.script"
+EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/ctrl_g.script" $lim "$exe" "$vault" >"$work/ctrl_g.log" 2>&1
+if grep -q '^view = graph' "$(find "$work" -name session.ini | head -1)" 2>/dev/null; then echo "ok: Ctrl+G opens the graph view in a tab"; else echo "FAILED: Ctrl+G did not open the graph view"; fail=1; fi
+reset_state
+
 # The settings fill the pane and hide its tabs (ISSUES 133): with the settings open the pane has no tab strip (the note's tab, "N", is not drawn above the settings), and the
 # Close settings button at the top of the list of pages closes the tab, so the session has no settings tab and the strip is drawn again
 vault="$work/settings_pane"; rm -rf "$vault"; mkdir -p "$vault"
@@ -255,6 +264,30 @@ print(1 if at(700,4)==at(700,40) else 0)
 PY
 flat_a=$(python3 -I "$work/strip_rows.py" "$work/sp_a.ppm" 2>/dev/null); flat_b=$(python3 -I "$work/strip_rows.py" "$work/sp_b.ppm" 2>/dev/null); flat_c=$(python3 -I "$work/strip_rows.py" "$work/sp_c.ppm" 2>/dev/null)
 if [ "$flat_a" = 0 ] && [ "$flat_b" = 1 ] && [ "$flat_c" = 0 ] && ! grep -q '^path = $' "$(find "$work" -name session.ini | head -1)"; then echo "ok: the settings fill the pane without its tab strip, and Close settings closes the tab and brings the strip back"; else echo "FAILED: the settings pane (strip before $flat_a, with the settings $flat_b, after closing $flat_c)"; fail=1; fi
+reset_state
+
+# The pointer over a ribbon button lights it, with no press (ISSUES 115 c), and a tooltip appears after the delay unless [interface] show_tooltips = false (115 b). The pixel at
+# x 10, y 60 is inside the first ribbon button; the tooltip's grey box (colors.tooltip_background, #4b4c54 in the dark theme) is counted in the room below the pointer.
+cat > "$work/hover_px.py" <<'PY'
+import sys
+def load(f):
+    d=open(f,'rb').read(); parts=d.split(b'\n',3); w,h=map(int,parts[1].split()); return w,parts[3]
+w,px=load(sys.argv[1])
+def at(x,y): return tuple(px[(y*w+x)*3:(y*w+x)*3+3])
+tip=sum(1 for y in range(70,130) for x in range(0,220) if at(x,y)==(75,76,84))
+print(1 if at(10,60)!=at(2,60) else 0, tip)
+PY
+for tt in true false; do
+    vault="$work/hover_$tt"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"
+    printf '# Notes\n\nSome words here.\n' > "$vault/N.md"
+    printf '[interface]\nshow_tooltips = %s\ntooltip_delay_ms = 200\n' "$tt" > "$vault/.exhaust/settings.ini"
+    reset_state
+    printf 'wait 1500\nmove 300 300\nwait 200\nshot %s/hover_away_%s.ppm\nmove 20 60\nwait 900\nshot %s/hover_on_%s.ppm\nquit\n' "$work" "$tt" "$work" "$tt" > "$work/hover_$tt.script"
+    EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/hover_$tt.script" $lim "$exe" "$vault" >"$work/hover_$tt.log" 2>&1
+done
+lit_away=$(python3 -I "$work/hover_px.py" "$work/hover_away_true.ppm" 2>/dev/null); lit_on=$(python3 -I "$work/hover_px.py" "$work/hover_on_true.ppm" 2>/dev/null); lit_off=$(python3 -I "$work/hover_px.py" "$work/hover_on_false.ppm" 2>/dev/null)
+tip_on=${lit_on#* }; tip_off=${lit_off#* }
+if [ "${lit_away%% *}" = 0 ] && [ "${lit_on%% *}" = 1 ] && [ "${lit_off%% *}" = 1 ] && [ -n "$tip_on" ] && [ "$tip_on" -gt 200 ] && [ "$tip_off" = 0 ]; then echo "ok: a ribbon button under the pointer is lit, and its tooltip appears unless show_tooltips is false ($tip_on pixels of the box on, $tip_off off)"; else echo "FAILED: hover or tooltip setting (lit away/on/off: $lit_away / $lit_on / $lit_off)"; fail=1; fi
 reset_state
 
 # A report of a sanitizer in the program's own output fails the script (ISSUES 126). The program's output goes to a log file and only what ends up on disk is checked above, so

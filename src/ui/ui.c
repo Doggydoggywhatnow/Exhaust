@@ -30,6 +30,8 @@ struct ExUi {
     unsigned long tip_t0;    /* SDL_GetTicks() when the pointer came onto the button */
     int tip_shown, tip_off;  /* showing now; put away by a click, a key or the wheel until the pointer is over another button */
     int tip_delay;           /* milliseconds the pointer rests on a button before its tooltip appears */
+    int tip_enabled;         /* [interface] show_tooltips: 0 and no tooltip ever appears */
+    ExWidget *hover_w;       /* the button highlighted because the pointer is over it: compared, never dereferenced (ISSUES 117) */
     int clip_on, clip_x, clip_y, clip_w, clip_h;   /* the clip rectangle in force while drawing: nested clipped widgets draw inside the intersection (7a) */
 };
 
@@ -59,6 +61,7 @@ ExUi *ex_ui_create(ExRenderer *r, const ExTheme *theme, float base_text_size) {
     ui->r = r;
     ui->theme = theme;
     ui->tip_delay = 500;
+    ui->tip_enabled = 1;
     ui->base_size = base_text_size > 0 ? base_text_size : 16.0f;
     ui->next_id = 1;
     Clay_SetCurrentContext(NULL); /* a context from an earlier, freed UI must not be read */
@@ -782,6 +785,8 @@ static void draw_widget(ExUi *ui, ExWidget *w, int blink_on) {
         if (w->type == EX_WIDGET_BUTTON) token = w->pressed ? EX_COLOR_ACCENT : (w->hover ? EX_COLOR_SURFACE_HOVER : w->bg_token);
         if (w->selected && !w->pressed) token = EX_COLOR_BACKGROUND;
         ex_fill_round_rect(r, w->x, w->y, w->w, w->h, rad, ex_theme_color(t, (ExColorToken)token));
+    } else if (w->type == EX_WIDGET_BUTTON && w->hover && !w->disabled) {         /* a flat button (the ribbon, the vault button) has no colour of its own: the pointer over it lights it */
+        ex_fill_round_rect(r, w->x, w->y, w->w, w->h, rad, ex_theme_color(t, EX_COLOR_SURFACE_HOVER));
     }
     if (w->border_token >= 0) {
         ExColor bc = ex_theme_color(t, (ExColorToken)w->border_token);
@@ -879,6 +884,7 @@ static ExWidget *tip_target(ExWidget *w) {
 
 void ex_ui_tooltip_hide(ExUi *ui) { if (ui) { ui->tip_off = 1; ui->tip_shown = 0; } }
 void ex_ui_set_tooltip_delay(ExUi *ui, int ms) { if (ui) ui->tip_delay = ms < 0 ? 0 : ms; }
+void ex_ui_set_tooltips_enabled(ExUi *ui, int on) { if (ui) { ui->tip_enabled = on != 0; if (!on) { ui->tip = NULL; ui->tip_shown = 0; } } }
 const char *ex_ui_tooltip_text(const ExUi *ui) { return ui && ui->tip && ui->tip_shown && !ui->tip_off ? ui->tip->name : NULL; }
 
 static int has_widget(const ExWidget *root, const ExWidget *w) {
@@ -1027,6 +1033,7 @@ void ex_ui_release(ExUi *ui, ExWidget *subtree) {
     if (ui->last_root && inside(subtree, ui->last_root)) ui->last_root = NULL;
     if (ui->hover_graph && inside(subtree, ui->hover_graph)) ui->hover_graph = NULL;
     if (ui->tip && inside(subtree, ui->tip)) { ui->tip = NULL; ui->tip_shown = 0; }
+    if (ui->hover_w && inside(subtree, ui->hover_w)) ui->hover_w = NULL;
 }
 
 void ex_ui_pointer_moved(ExUi *ui, ExWidget *root, float x, float y) {
@@ -1036,10 +1043,28 @@ void ex_ui_pointer_moved(ExUi *ui, ExWidget *root, float x, float y) {
     ui->hover_graph = w;
     if (w) ex_graphview_hover(w, x, y, 1);
     {   /* an icon button under the pointer: its name appears below the pointer when the pointer has rested on it */
-        ExWidget *b = tip_target(ex_ui_widget_at(root, x, y));
+        ExWidget *b = ui->tip_enabled ? tip_target(ex_ui_widget_at(root, x, y)) : NULL;
         if (b != ui->tip) { ui->tip = b; ui->tip_shown = 0; ui->tip_off = 0; ui->tip_t0 = (unsigned long)SDL_GetTicks(); }
         if (b && !ui->tip_shown) { ui->tip_x = x; ui->tip_y = y; ex_ui_request_frame(); }
     }
+    {   /* the button under the pointer is lit (ISSUES 115): the flags are walked only when it is another button */
+        ExWidget *h = ex_ui_widget_at(root, x, y);
+        while (h && !h->focusable && h->type != EX_WIDGET_BUTTON) h = h->parent;
+        if (!h || h->type != EX_WIDGET_BUTTON || h->disabled) h = NULL;
+        if (h != ui->hover_w) {
+            clear_hover(root);
+            if (ui->last_root && ui->last_root != root) clear_hover(ui->last_root);    /* the pointer came from the page into a dialog or the other way */
+            if (h) h->hover = 1;
+            ui->hover_w = h;
+            ex_ui_request_frame();
+        }
+    }
+}
+
+void ex_ui_pointer_left(ExUi *ui) {
+    if (!ui) return;
+    ex_ui_tooltip_hide(ui);
+    if (ui->hover_w && ui->last_root) { clear_hover(ui->last_root); ui->hover_w = NULL; ex_ui_request_frame(); }
 }
 
 int ex_ui_drop(ExUi *ui, ExWidget *root, int is_file, const char *data, float x, float y) {
@@ -1074,6 +1099,7 @@ void ex_ui_mouse(ExUi *ui, ExWidget *root, ExMouse kind, float x, float y, int m
     while (target && !target->focusable && target->type != EX_WIDGET_BUTTON) target = target->parent;
     clear_hover(root);
     if (target && target->type == EX_WIDGET_BUTTON) target->hover = 1;
+    ui->hover_w = target && target->type == EX_WIDGET_BUTTON && !target->disabled ? target : NULL;
     if (target && target->disabled) target = NULL;                       /* a button that does nothing yet ignores the pointer */
     if (kind == EX_MOUSE_DOWN) {
         ui->focus = target && target->focusable ? target : NULL;

@@ -43,7 +43,7 @@ int main(void) {
     ExTheme dark, light;
     ExRenderer *r;
     ExUi *ui;
-    ExWidget *root, *top, *sort, *plain, *menu, *low, *right;
+    ExWidget *root, *top, *sort, *plain, *menu, *low, *right, *flat;
     ExColor bg, fg;
     Box box, ink;
 
@@ -61,7 +61,9 @@ int main(void) {
     sort = ex_widget_button(ui, "Sort", NULL, NULL);        ex_widget_set_icon(sort, EX_ICON_SORT);
     plain = ex_widget_button(ui, "Plain", NULL, NULL);
     menu = ex_widget_button(ui, "Menu entry", NULL, NULL);  ex_widget_set_icon(menu, EX_ICON_COPY); menu->menu_item = 1;
+    flat = ex_widget_button(ui, "Flat", NULL, NULL);        ex_widget_set_icon(flat, EX_ICON_GEAR); flat->bg_token = -1; flat->border_token = -1;     /* like a ribbon button */
     ex_widget_add(top, sort); ex_widget_add(top, plain); ex_widget_add(top, menu);
+    ex_widget_add(top, flat);
     ex_widget_add(root, top);
     {   /* a button at the bottom edge and one at the right edge */
         ExWidget *spacer = ex_widget_box(ui, 1, "spacer"), *row = ex_widget_box(ui, 0, "row");
@@ -156,6 +158,56 @@ int main(void) {
     draw(ui, r, root, &dark);
     box = find(r, bg, 0);
     CHECK(ex_ui_tooltip_text(ui) && box.n > 200 && box.x1 <= W - 4 && box.x0 >= 4 && box.y1 <= H - 4);      /* the whole box, with a margin to the edge: not cut off by it */
+
+    /* ISSUES 115 (c): the button under the pointer is lit as the pointer moves over it, with no press; a flat button has a colour only then; the one the pointer left is not lit */
+    {
+        ExColor hov = ex_theme_color(&dark, EX_COLOR_SURFACE_HOVER);
+        CHECK(hov.r != ex_theme_color(&dark, EX_COLOR_SURFACE).r || hov.g != ex_theme_color(&dark, EX_COLOR_SURFACE).g || hov.b != ex_theme_color(&dark, EX_COLOR_SURFACE).b);
+        ex_ui_set_tooltips_enabled(ui, 0);                                    /* the tooltip's grey box is not in the way of the pixels below */
+        ex_ui_pointer_moved(ui, root, W / 2.0f, H / 2.0f);
+        draw(ui, r, root, &dark);
+        CHECK(!sort->hover && !flat->hover);
+        CHECK(find_in(r, hov, 0, (int)sort->x, (int)sort->y, (int)(sort->x + sort->w), (int)(sort->y + sort->h)).n == 0);
+        ex_ui_pointer_moved(ui, root, cx(sort), cy(sort));
+        draw(ui, r, root, &dark);
+        CHECK(sort->hover && !flat->hover && !plain->hover);
+        CHECK(find_in(r, hov, 0, (int)sort->x + 3, (int)cy(sort), (int)sort->x + 4, (int)cy(sort)).n > 0);     /* the lit button is drawn in the hover colour */
+        ex_ui_pointer_moved(ui, root, cx(flat), cy(flat));                    /* onto the next one: this one is lit and the other is not */
+        draw(ui, r, root, &dark);
+        CHECK(!sort->hover && flat->hover);
+        CHECK(find_in(r, hov, 0, (int)sort->x + 3, (int)cy(sort), (int)sort->x + 4, (int)cy(sort)).n == 0);
+        CHECK(find_in(r, hov, 0, (int)flat->x + 3, (int)cy(flat), (int)flat->x + 4, (int)cy(flat)).n > 0);       /* a flat button too */
+        ex_ui_pointer_moved(ui, root, W / 2.0f, H / 2.0f);                    /* off every button: none is lit */
+        draw(ui, r, root, &dark);
+        CHECK(!sort->hover && !flat->hover);
+        CHECK(find_in(r, hov, 0, (int)flat->x + 3, (int)cy(flat), (int)flat->x + 4, (int)cy(flat)).n == 0);
+        ex_ui_pointer_moved(ui, root, cx(flat), cy(flat));
+        CHECK(flat->hover);
+        ex_ui_pointer_left(ui);                                               /* the pointer left the window */
+        draw(ui, r, root, &dark);
+        CHECK(!flat->hover && find_in(r, hov, 0, (int)flat->x + 3, (int)cy(flat), (int)flat->x + 4, (int)cy(flat)).n == 0);
+        plain->disabled = 1;                                                  /* a button that does nothing is not lit */
+        ex_ui_pointer_moved(ui, root, cx(plain), cy(plain));
+        CHECK(!plain->hover);
+        plain->disabled = 0;
+        ex_ui_set_tooltips_enabled(ui, 1);
+    }
+
+    /* ISSUES 115 (b): with tooltips off none appears, however long the pointer rests; on again, it does */
+    ex_ui_pointer_moved(ui, root, 2.0f, 2.0f);
+    ex_ui_set_tooltips_enabled(ui, 0);
+    ex_ui_pointer_moved(ui, root, cx(sort), cy(sort));
+    draw(ui, r, root, &dark);
+    CHECK(ex_ui_tooltip_text(ui) == NULL && find(r, bg, 0).n == 0);
+    ex_ui_set_tooltips_enabled(ui, 1);
+    ex_ui_pointer_moved(ui, root, 2.0f, 2.0f);
+    ex_ui_pointer_moved(ui, root, cx(sort), cy(sort));
+    draw(ui, r, root, &dark);
+    CHECK(ex_ui_tooltip_text(ui) != NULL);
+    ex_ui_set_tooltips_enabled(ui, 0);                                       /* turned off while one shows: it goes away */
+    draw(ui, r, root, &dark);
+    CHECK(ex_ui_tooltip_text(ui) == NULL && find(r, bg, 0).n == 0);
+    ex_ui_set_tooltips_enabled(ui, 1);
 
     /* a button that is gone takes its tooltip with it */
     ex_ui_pointer_moved(ui, root, cx(sort), cy(sort));

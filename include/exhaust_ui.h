@@ -315,6 +315,10 @@ ExWidget *ex_ui_focused_editor(ExUi *ui);           /* the editor widget that ha
 void ex_ui_text_input(ExUi *ui, const char *utf8, size_t len);
 /* The pointer moved without a button: a graph view under it tracks the node it is over (and the one it left is told it is gone). */
 void ex_ui_pointer_moved(ExUi *ui, ExWidget *root, float x, float y);
+/* The pointer left the window: no button is lit and no tooltip is shown. A button under the pointer is lit as the pointer moves over it (ExWidget.hover; a disabled one is not). */
+void ex_ui_pointer_left(ExUi *ui);
+/* [interface] show_tooltips: off and no tooltip ever appears (one that shows goes away). */
+void ex_ui_set_tooltips_enabled(ExUi *ui, int on);
 /* Tooltips: the name of an icon button (a button with an icon, not an entry of a popup menu) appears below the pointer after it has rested on the button for the delay (500 ms by
  * default), in the theme's tooltip colours (colors.tooltip_text on colors.tooltip_background) with the text in the middle of its box. A click, a key, the wheel and the pointer
  * leaving the button put it away. The pointer moves reach it through ex_ui_pointer_moved; ex_ui_draw draws it last. */

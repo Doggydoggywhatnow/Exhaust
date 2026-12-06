@@ -50,6 +50,8 @@ static const ExSettingsRow rows[] = {
     /* ---- Interface ---- */
     T("interface", "Window", "interface", "show_tab_title_bar", "Show the title bar of tabs", "Under the tabs of each pane: back and forward, the note's name, the reading switch and a menu."),
     T("interface", "Window", "interface", "show_ribbon", "Show the ribbon", "The strip of buttons on the far left."),
+    T("interface", "Window", "interface", "show_tooltips", "Show tooltips", "The name of a button that shows only an icon, in a small box below the pointer when the pointer rests on it."),
+    N("interface", "Window", "interface", "tooltip_delay_ms", "Tooltip delay", "How long, in milliseconds, the pointer rests on a button before its tooltip appears.", 0, 3000, 100),
     X("interface", "Window", "interface", "ribbon_items", "Ribbon buttons", "The commands whose buttons the ribbon shows, separated by commas. Empty shows all of them and none shows none. Use the button below to choose from a list."),
     A("interface", "Window", "Choose ribbon buttons", "A list of the ribbon buttons: choose one to show or hide it.", "Choose...|ribbon_items"),
     N("interface", "Window", "interface", "zoom_percent", "Zoom", "How large the whole interface is, in percent of its normal size.", 50, 400, 5),

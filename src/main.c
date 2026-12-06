@@ -3789,6 +3789,8 @@ static void sync_ui(App *a) {
     sync_right_sidebar(a);
     refresh_reading_views(a);
     ex_panes_set_header_visible(a->panes, ex_settings_get_bool(a->settings, "interface", "show_tab_title_bar"));
+    ex_ui_set_tooltips_enabled(a->ui, ex_settings_get_bool(a->settings, "interface", "show_tooltips"));       /* ISSUES 115: read every frame, so the switch works while the program runs */
+    ex_ui_set_tooltip_delay(a->ui, ex_settings_get_int(a->settings, "interface", "tooltip_delay_ms"));
     {                                                                                /* the graph: read while a graph tab exists, updated once a frame */
         size_t i, graphs = 0;
         for (i = 0; i < ex_ws_tab_count(a->ws); i++) { const ExTab *gt = ex_ws_tab(a->ws, ex_ws_tab_at(a->ws, i)); if (gt && gt->view && !strcmp(gt->view, "graph")) graphs++; }
@@ -4047,6 +4049,8 @@ static void draw_pops(App *a) {
     for (i = 0; i < a->npops; i++) {
         enter_pop(a, a->pops[i]);
         ex_panes_set_header_visible(a->panes, ex_settings_get_bool(a->settings, "interface", "show_tab_title_bar"));
+        ex_ui_set_tooltips_enabled(a->ui, ex_settings_get_bool(a->settings, "interface", "show_tooltips"));
+        ex_ui_set_tooltip_delay(a->ui, ex_settings_get_int(a->settings, "interface", "tooltip_delay_ms"));
         ex_popwin_frame(a->pops[i], a->blink_on);
         leave_pop(a);
     }
@@ -4980,7 +4984,7 @@ int main(int argc, char **argv) {
                 else running = 0;                                                                              /* of the main window: the program ends */
                 break;
             case SDL_EVENT_WINDOW_MOUSE_LEAVE:
-                ex_ui_tooltip_hide(app.ui);                                  /* the pointer is not over any button now */
+                ex_ui_pointer_left(app.ui);                                  /* the pointer is not over any button now: no tooltip, no lit button */
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 if (app.notes) ex_notes_flush(app.notes); /* saving on focus loss */
