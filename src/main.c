@@ -2895,6 +2895,7 @@ static void update_wordcount(App *a) {
     unsigned now = (unsigned)SDL_GetTicks();
     char *text;
     size_t len = 0, key;
+    unsigned long ver;
     ExSel sel;
     ExDoc *d;
     WcJob *j;
@@ -2910,7 +2911,7 @@ static void update_wordcount(App *a) {
     if (!text) return;
     j = calloc(1, sizeof *j);
     if (!j) { free(text); return; }
-    j->text = text; j->len = len; j->doc = d; j->version = ex_doc_version(d); j->key = key;
+    j->text = text; j->len = len; j->doc = d; j->version = ver = ex_doc_version(d); j->key = key;      /* ver: the job is the worker's once it is posted and may be freed at once */
     if (sel.anchor != sel.head) {
         j->has_sel = 1;
         j->lo = sel.anchor < sel.head ? sel.anchor : sel.head;
@@ -2921,7 +2922,7 @@ static void update_wordcount(App *a) {
     m.type = MSG_WORDCOUNT_JOB; m.payload = j; m.size = sizeof *j; m.free_payload = wc_job_free;
     if (ex_worker_post(a->bg, &m) != 0) { wc_job_free(j); return; }
     a->wc_busy = 1; a->wc_tick = now;
-    a->wc_doc = d; a->wc_version = j->version; a->wc_sel = key;
+    a->wc_doc = d; a->wc_version = ver; a->wc_sel = key;
 }
 
 static void wordcount_result(App *a, const WcResult *r) {
