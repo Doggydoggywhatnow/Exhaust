@@ -22,7 +22,8 @@ typedef enum ExRSpanKind {
     EX_RSK_IMAGE,            /* a placeholder until images are drawn (6c); text is the alt text, target the source */
     EX_RSK_EMBED,            /* ![[target]]: a placeholder until embeds are drawn (6c) */
     EX_RSK_MATH,             /* text is the LaTeX source (drawn as source until 6d) */
-    EX_RSK_BREAK             /* a hard line break */
+    EX_RSK_BREAK,            /* a hard line break */
+    EX_RSK_TASK              /* a click on a task box: target is the number of the box in the page (0, 1, 2 ... in text order), a colon and the state it was drawn in (1 open, 2 done, 3 other): "3:1" (GitHub issue 7) */
 } ExRSpanKind;
 
 typedef struct ExRSpan {

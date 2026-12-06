@@ -190,6 +190,25 @@ static void undo_steps(void) {
     ex_doc_free(d);
 }
 
+/* ---- task boxes (GitHub issue 7): a click flips one box, one undo step ---- */
+
+static void task_boxes(void) {
+    ExDoc *d = doc_from("# T\n\n- [ ] one\n- [x] two\n\n```\n- [ ] not a task\n```\n\n1. [X] three\n- [?] four\n");
+    char *t;
+    CHECK(!ex_doc_toggle_task(d, 4, 0));                                   /* only four boxes: the code block's is none of them */
+    CHECK(!ex_doc_toggle_task(d, 0, 2));                                   /* the box is open, the caller drew it done: the page is stale, nothing changes */
+    CHECK(ex_doc_toggle_task(d, 0, 1));
+    t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strstr(t, "- [x] one\n- [x] two\n") != NULL); free(t);
+    CHECK(ex_doc_toggle_task(d, 1, 2));
+    t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strstr(t, "- [x] one\n- [ ] two\n") != NULL && strstr(t, "- [ ] not a task") != NULL); free(t);
+    CHECK(ex_doc_toggle_task(d, 2, 0));                                    /* [X] becomes [ ] */
+    CHECK(ex_doc_toggle_task(d, 3, 0));                                    /* [?] becomes [x] */
+    t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strstr(t, "1. [ ] three\n- [x] four\n") != NULL); free(t);
+    CHECK(ex_doc_undo(d));                                                 /* one step each */
+    t = ex_buffer_text(ex_doc_buffer(d), NULL); CHECK(strstr(t, "1. [ ] three\n- [?] four\n") != NULL); free(t);
+    ex_doc_free(d);
+}
+
 /* ---- through the editor ---- */
 
 static char *text_of(ExEditor *e) { return ex_buffer_text(ex_doc_buffer(ex_editor_doc(e)), NULL); }
@@ -731,6 +750,7 @@ int main(void) {
     multi_enter();
     apostrophes();
     undo_steps();
+    task_boxes();
     editor_cases(r);
     html_paste_cases(r);
     url_paste_cases(r);

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "exhaust_editor.h"
+#include "exhaust_markdown.h"
 
 #define LINE_CAP 8192
 
@@ -486,4 +487,61 @@ int ex_doc_smart_backspace(ExDoc *d, const ExSmartOptions *o, int in_literal) {
     c.offset = at - 1; c.remove_len = 2; c.text = ""; c.text_len = 0;
     after.anchor = after.head = at - 1;
     return ex_doc_apply(d, &c, 1, 0, &after, 1) == 0;
+}
+
+/* ---- task boxes (a click on a checkbox, GitHub issue 7) ---- */
+
+/* Flips the box `[ ]` or `[x]` whose first byte is at `box` (the byte is `[`, the state byte is the next one, then `]`): an open box becomes `[x]`, a done box (x or X)
+ * becomes `[ ]`, any other mark (`[?]`) becomes `[x]`. Only that one byte changes, as one undo step, and the selections stay where they were. Returns 1 if it changed. */
+int ex_doc_toggle_task_at(ExDoc *d, size_t box) {
+    const ExBuffer *b = ex_doc_buffer(d);
+    char t[3], mark;
+    ExChange c;
+    ExSel *sel;
+    size_t n = ex_doc_sel_count(d), i;
+    int ok;
+    if (ex_buffer_read(b, box, t, 3) != 3 || t[0] != '[' || t[2] != ']') return 0;
+    mark = t[1] == 'x' || t[1] == 'X' ? ' ' : 'x';
+    sel = malloc((n ? n : 1) * sizeof *sel);
+    if (!sel) return 0;
+    for (i = 0; i < n; i++) sel[i] = ex_doc_sel(d, i);
+    c.offset = box + 1; c.remove_len = 1; c.text = &mark; c.text_len = 1;
+    ok = ex_doc_apply(d, &c, 1, 0, sel, n) == 0;
+    free(sel);
+    return ok;
+}
+
+typedef struct TaskFind { size_t want, seen, box; int found; } TaskFind;
+static int task_find_cb(const ExMdSpan *sp, void *user) {
+    TaskFind *f = user;
+    if (sp->kind != EX_MD_TASK) return 0;
+    if (f->seen++ == f->want) { f->box = sp->start; f->found = 1; return 1; }
+    return 0;
+}
+
+/* Flips the `index`-th task box of the text (counted from 0 in the order of the text, as reading mode counts its boxes). `expect` is the state the caller drew: 1 an open box,
+ * 2 a done one, 0 not checked; a box whose text says otherwise is left alone (the note changed since the page was drawn). Returns 1 if a box was flipped. */
+int ex_doc_toggle_task(ExDoc *d, size_t index, int expect) {
+    const ExBuffer *b = ex_doc_buffer(d);
+    size_t len = ex_buffer_size(b), got;
+    char *text, st;
+    ExMd *md;
+    TaskFind f;
+    int ok = 0;
+    text = malloc(len + 1);
+    if (!text) return 0;
+    got = ex_buffer_read(b, 0, text, len);
+    md = ex_md_create();
+    if (!md) { free(text); return 0; }
+    ex_md_tokenize(md, text, got);
+    memset(&f, 0, sizeof f);
+    f.want = index;
+    ex_md_visit(md, 0, got, task_find_cb, &f);
+    if (f.found && f.box + 3 <= got) {
+        st = text[f.box + 1];
+        if (!expect || (expect == 1 && st == ' ') || (expect == 2 && (st == 'x' || st == 'X'))) ok = ex_doc_toggle_task_at(d, f.box);
+    }
+    ex_md_free(md);
+    free(text);
+    return ok;
 }

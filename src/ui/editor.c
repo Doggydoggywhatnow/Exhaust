@@ -102,6 +102,7 @@ struct ExEditor {
     int tc_valid, tc_ok; size_t tc_first; unsigned long tc_ver;   /* the last check that a drawn table's lines are all table rows (W5) */
     int tv_valid, tv_ok; uint32_t tv_hash; size_t tv_nc;          /* the last check that a drawn table's picture and source agree (W5) */
     int cell_drag; size_t cell_s, cell_e, cell_anchor; float cell_tx;   /* a press in a cell: the drag stays in its text (W5) */
+    int lp_pend, lp_skip; float lp_x, lp_y; char lp_target[300], lp_heading[200], lp_block[100];   /* a press on a link in live preview: it follows the link on release unless the pointer moved (GitHub 4, 6) */
     float cell_hs;                               /* how far the text of the active cell is scrolled sideways, as last drawn */
     struct { int on, adding, bad, drag, chips; size_t row; char name[200]; unsigned long ver; ExEditor *fe; ExDoc *fd;
              char **items; size_t nitems, capitems; struct { float x, y, w, h; } *pos; size_t cappos;
@@ -3546,6 +3547,10 @@ void ex_editor_rect_select(ExEditor *e, ExRenderer *r, float ax, float ay, float
     free(sel);
 }
 
+static int link_span_at(ExEditor *e, size_t off, size_t *from, size_t *to, int *embed);
+static int sel_touches(const ExEditor *e, size_t from, size_t to);
+static size_t task_box_at(ExEditor *e, ExRenderer *r, float x, float y);
+
 void ex_editor_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y, int mods, int clicks) {
     size_t off;
     if (kind == EX_MOUSE_DOWN) e->scroll_pend = 0.0f;
@@ -3602,6 +3607,31 @@ void ex_editor_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y,
         if (kind == EX_MOUSE_UP) { e->cell_drag = 0; return; }
     }
     if (kind == EX_MOUSE_DOWN && e->nblk && !(mods & (EX_MOD_PRIMARY | EX_MOD_ALT | EX_MOD_SHIFT)) && cell_press(e, r, x, y, clicks)) return;
+    if (e->lp_pend) {                                                                      /* a press on a link in live preview (GitHub 4, 6): a click follows it, a drag selects */
+        float dx = x - e->lp_x, dy = y - e->lp_y, slop = (float)ex_px(r, 4);
+        if (kind == EX_MOUSE_UP) {
+            e->lp_pend = 0;
+            if (dx * dx + dy * dy <= slop * slop) e->link_click(e->link_click_user, e->lp_target, e->lp_heading, e->lp_block);
+            return;
+        }
+        if (kind == EX_MOUSE_DRAG) {
+            if (dx * dx + dy * dy <= slop * slop) return;
+            e->lp_pend = 0; e->lp_skip = 1;                                                  /* it is a selection that starts where the press was */
+            ex_editor_mouse(e, r, EX_MOUSE_DOWN, e->lp_x, e->lp_y, 0, 1);
+            e->lp_skip = 0;
+        }
+    }
+    if (kind == EX_MOUSE_DOWN && !e->lp_skip && e->mode == EX_EDITOR_LIVE && !(mods & (EX_MOD_PRIMARY | EX_MOD_ALT | EX_MOD_SHIFT)) && clicks == 1) {
+        size_t task = task_box_at(e, r, x, y), ls, le;
+        int embed = 0;
+        if (task != (size_t)-1) {                                                          /* a click on a drawn task box flips it (GitHub 7) */
+            if (ex_doc_toggle_task_at(e->doc, task)) { e->last_vertical = 0; return; }
+        } else if (e->link_click && ex_editor_link_at(e, r, x, y, e->lp_target, sizeof e->lp_target, e->lp_heading, sizeof e->lp_heading, e->lp_block, sizeof e->lp_block)
+                   && link_span_at(e, point_to_offset(e, r, x, y), &ls, &le, &embed) && !embed && !sel_touches(e, ls, le)) {
+            e->lp_pend = 1; e->lp_x = x; e->lp_y = y;                                        /* followed on release; the caret stays where it was */
+            return;
+        }
+    }
     if (kind == EX_MOUSE_DOWN && (mods & EX_MOD_PRIMARY) && e->link_click) {              /* Ctrl or Command and click on a link */
         char target[300], heading[200], block[100];
         if (ex_editor_link_at(e, r, x, y, target, sizeof target, heading, sizeof heading, block, sizeof block)) { e->link_click(e->link_click_user, target, heading, block); return; }
@@ -3812,10 +3842,10 @@ const struct ExMd *ex_editor_tokens(ExEditor *e) {
     return e->md;
 }
 
-typedef struct LinkProbe { size_t off, start, end; int have; size_t ts, te, hs, he, bs, be; int ht, hh, hb; } LinkProbe;
+typedef struct LinkProbe { size_t off, start, end; int have; size_t ts, te, hs, he, bs, be; int ht, hh, hb; int kind; } LinkProbe;
 static int link_probe(const ExMdSpan *sp, void *user) {
     LinkProbe *lp = user;
-    if (!lp->have && (sp->kind == EX_MD_WIKILINK || sp->kind == EX_MD_EMBED || sp->kind == EX_MD_LINK || sp->kind == EX_MD_IMAGE) && lp->off >= sp->start && lp->off < sp->end) { lp->have = 1; lp->start = sp->start; lp->end = sp->end; }
+    if (!lp->have && (sp->kind == EX_MD_WIKILINK || sp->kind == EX_MD_EMBED || sp->kind == EX_MD_LINK || sp->kind == EX_MD_IMAGE) && lp->off >= sp->start && lp->off < sp->end) { lp->have = 1; lp->kind = (int)sp->kind; lp->start = sp->start; lp->end = sp->end; }
     else if (lp->have && sp->parent_start == lp->start) {
         if ((sp->kind == EX_MD_LINK_TARGET || sp->kind == EX_MD_LINK_DEST) && !lp->ht) { lp->ht = 1; lp->ts = sp->start; lp->te = sp->end; }
         else if (sp->kind == EX_MD_LINK_HEADING) { lp->hh = 1; lp->hs = sp->start; lp->he = sp->end; }
@@ -3851,6 +3881,56 @@ int ex_editor_link_at(ExEditor *e, ExRenderer *r, float x, float y, char *target
     if (!e->font || e->mode == EX_EDITOR_PLAIN || x < e->vx || y < e->vy || x >= e->vx + e->vw || y >= e->vy + e->vh) return 0;
     ensure_md(e);
     return link_at_off(e, point_to_offset(e, r, x, y), target, tcap, heading, hcap, block, bcap);
+}
+
+/* The whole link (or embed) at a text offset: its first and last byte, and whether it is an embed or a picture. */
+static int link_span_at(ExEditor *e, size_t off, size_t *from, size_t *to, int *embed) {
+    LinkProbe lp;
+    size_t len;
+    memset(&lp, 0, sizeof lp);
+    if (!e->font || e->mode == EX_EDITOR_PLAIN) return 0;
+    ensure_md(e);
+    lp.off = off;
+    len = ex_buffer_size(buf(e));
+    ex_md_visit(e->md, off > 0 ? off - 1 : 0, off + 1 < len ? off + 1 : len, link_probe, &lp);
+    if (!lp.have) return 0;
+    *from = lp.start; *to = lp.end; *embed = lp.kind == EX_MD_EMBED || lp.kind == EX_MD_IMAGE;
+    return 1;
+}
+
+/* Whether a caret or selection touches the bytes from..to (inclusive): the link there is shown as its source, and a click edits it instead of following it. */
+static int sel_touches(const ExEditor *e, size_t from, size_t to) {
+    size_t i, n = ex_doc_sel_count(e->doc);
+    for (i = 0; i < n; i++) {
+        ExSel s = ex_doc_sel(e->doc, i);
+        size_t a = s.anchor < s.head ? s.anchor : s.head, b = s.anchor < s.head ? s.head : s.anchor;
+        if (a <= to && b >= from) return 1;
+    }
+    return 0;
+}
+
+typedef struct TaskProbe { size_t off, box; int have; } TaskProbe;
+static int task_probe(const ExMdSpan *sp, void *user) {
+    TaskProbe *t = user;
+    if (sp->kind == EX_MD_TASK && t->off >= sp->start && t->off <= sp->end) { t->have = 1; t->box = sp->start; return 1; }
+    return 0;
+}
+
+/* The `[` of the task box drawn under a point in live preview, or (size_t)-1. A box is drawn only on a line no caret touches; on the caret's line the source shows and a click edits it. */
+static size_t task_box_at(ExEditor *e, ExRenderer *r, float x, float y) {
+    TaskProbe t;
+    size_t off, len, line, ls, le, nx;
+    if (e->mode != EX_EDITOR_LIVE || e->readonly || x < e->vx || y < e->vy || x >= e->vx + e->vw || y >= e->vy + e->vh) return (size_t)-1;
+    ensure_md(e);
+    off = point_to_offset(e, r, x, y);
+    line = ex_buffer_line_of_offset(buf(e), off);
+    line_range(e, line, &ls, &le, &nx);
+    if (sel_touches(e, ls, nx)) return (size_t)-1;
+    len = ex_buffer_size(buf(e));
+    memset(&t, 0, sizeof t);
+    t.off = off;
+    ex_md_visit(e->md, off > 0 ? off - 1 : 0, off + 1 < len ? off + 1 : len, task_probe, &t);
+    return t.have ? t.box : (size_t)-1;
 }
 
 static size_t misspelled_in_line(ExEditor *e, size_t st, size_t en, size_t out_s[], size_t out_e[], size_t max);

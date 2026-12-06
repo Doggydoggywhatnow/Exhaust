@@ -808,7 +808,7 @@ static void follow_note_link(App *a, const char *target, int create) {
 
 static void on_editor_link_click(void *user, const char *target, const char *heading, const char *block) {
     (void)heading; (void)block;
-    if (target && target[0]) follow_note_link(user, target, 1);
+    if (target && target[0]) follow_note_link(user, target, (ex_mods_from_sdl() & EX_MOD_PRIMARY) != 0);       /* a plain click (live preview) opens a note that exists; Ctrl or Command and click makes a missing one */
 }
 
 static void pdf_apply_goto(App *a, const char *path);
@@ -816,9 +816,12 @@ static void embed_click(App *a, const char *target);
 static int embed_resolve(void *u, const char *name, char *path, size_t cap);
 static int embed_audio_state(void *u, const char *path);
 
+static void reading_task_click(App *a, const char *target);
+
 static void on_reading_link(ExRSpanKind kind, const char *target, void *user) {
     App *a = user;
     char msg[400];
+    if (kind == EX_RSK_TASK) { reading_task_click(a, target); return; }
     if (kind == EX_RSK_EMBED) { embed_click(a, target); return; }
     if (kind == EX_RSK_LINK_EXTERNAL && target && (strncmp(target, "http://", 7) == 0 || strncmp(target, "https://", 8) == 0 || strncmp(target, "mailto:", 7) == 0)) {
         if (!SDL_OpenURL(target)) { snprintf(msg, sizeof msg, "Could not open %s", target); set_status(a, msg); }
@@ -2575,6 +2578,30 @@ static void refresh_reading_views(App *a) {
     }
 }
 
+/* A click on a task box of a note in reading mode flips that box in the note (GitHub issue 7): a user action, one undo step, only the state byte changes. The page is drawn again at
+ * once, not after the 200 ms the other changes wait. `target` is "N:S", the number of the box in the text and the state it was drawn in. */
+static void reading_task_click(App *a, const char *target) {
+    unsigned long idx = 0;
+    int expect = 0;
+    ExDoc *d;
+    size_t i, k;
+    if (!a->note || sscanf(target ? target : "", "%lu:%d", &idx, &expect) < 1) return;
+    d = ex_note_doc(a->note);
+    if (!ex_doc_toggle_task(d, idx, expect == 1 || expect == 2 ? expect : 0)) { set_status(a, "That checkbox could not be found in the note."); return; }
+    for (i = 0; i < ex_ws_tab_count(a->ws); i++) {
+        const ExTab *t = ex_ws_tab(a->ws, ex_ws_tab_at(a->ws, i));
+        ExWidget *w;
+        if (!t || note_for_tab(a, t->id) != a->note) continue;
+        w = ex_panes_content(a->panes, t->id);
+        if (w && w->type == EX_WIDGET_READING && w->reading) {
+            size_t tl = 0;
+            char *txt = ex_buffer_text(ex_doc_buffer(d), &tl);
+            if (txt) { ex_reading_set_text(w, txt, tl); free(txt); }
+            for (k = 0; k < 16; k++) if (g_reading_seen[k].tab == t->id) { g_reading_seen[k].shown = g_reading_seen[k].seen = ex_doc_version(d); }
+        }
+    }
+}
+
 
 /* The first group of the main window (a place to move a tab back to). */
 static ExId first_main_group(App *a) {
@@ -3660,6 +3687,10 @@ static void sync_title(App *a) {
         int focused, show;
         if (!t || !tab) continue;
         focused = ex_ui_focus(a->ui) == t->w;
+        if (t->was_focused && !focused) {                                                    /* the title lost the focus: its selection goes (it stayed highlighted beside the text's: GitHub issue 8, ISSUES 131) */
+            ExSel ts = ex_doc_sel(t->doc, ex_doc_primary(t->doc));
+            if (ts.anchor != ts.head) ex_doc_set_caret(t->doc, ts.head);
+        }
         if (t->was_focused && !focused && t->path[0]) {
             size_t len = 0;
             char *typed = ex_buffer_text(ex_doc_buffer(t->doc), &len), name[300];

@@ -71,6 +71,74 @@ case "$c1" in o????????????????) c1ok=1 ;; *) c1ok=0 ;; esac
 if [ "$c1ok" = 1 ] && [ -z "$c2" ]; then echo "ok: a callout the reader opened is saved in the session and is still open after a restart"; else echo "FAILED: a callout the reader opened is saved in the session and is still open after a restart (first run '$c1', second '$c2')"; fail=1; fi
 reset_state
 
+sess_tabs() {   # the path of the active tab and the paths of all tabs, from the session file
+python3 - "$(find "$work" -name session.ini | head -1)" <<'PY'
+import sys,re
+t=open(sys.argv[1],encoding='utf-8').read()
+secs={}; cur=None
+for l in t.splitlines():
+    m=re.match(r'\[(.+)\]$',l)
+    if m: cur=m.group(1); secs[cur]={}; continue
+    if cur and '=' in l:
+        k,v=l.split('=',1); secs[cur][k.strip()]=v.strip()
+a=secs.get('layout',{}).get('active_tab','')
+tabs=sorted(secs[s].get('path','') for s in secs if s.startswith('tab.'))
+print(secs.get('tab.'+a,{}).get('path','?') + ' ' + ','.join(tabs))
+PY
+}
+# a plain click in live preview follows a link and flips a task box (GitHub issues 4, 6 and 7; ISSUES 132): until then a click on a drawn link only moved the caret into it and a click on a
+# drawn box did nothing, and only Ctrl+click followed a link. Reading mode flips a box too. The notes are made fresh each time: a saved session would put the caret on the clicked line.
+for kind in wiki md; do
+    vault="$work/lp_link_$kind"; rm -rf "$vault"; mkdir -p "$vault/.exhaust" "$vault/Notes"
+    printf '# Welcome\n\nGo to [[Alpha]] and [Beta](Notes/Beta.md).\n\n- [ ] one\n- [x] two\n' > "$vault/Home.md"
+    printf 'Alpha\n' > "$vault/Alpha.md"; printf 'Beta\n' > "$vault/Notes/Beta.md"
+    printf '[files]\nalways_focus_new_tabs = true\n' > "$vault/.exhaust/settings.ini"
+    reset_state
+    if [ "$kind" = wiki ]; then at="402 213"; want="Alpha.md Alpha.md,Home.md"; else at="472 213"; want="Notes/Beta.md Home.md,Notes/Beta.md"; fi
+    set -- $at
+    printf 'wait 1500\nmove %s %s\ndown %s %s\nup %s %s\nwait 1200\nquit\n' "$1" "$2" "$1" "$2" "$1" "$2" > "$work/lp_link_$kind.script"
+    EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/lp_link_$kind.script" $lim "$exe" "$vault" >"$work/lp_link_$kind.log" 2>&1
+    got=$(sess_tabs)
+    if [ "$got" = "$want" ]; then echo "ok: live preview: a plain click on a $kind link opens the note ($got)"; else echo "FAILED: live preview: a plain click on a $kind link left the tabs as '$got', expected '$want'"; fail=1; fi
+done
+vault="$work/lp_box"; rm -rf "$vault"; mkdir -p "$vault"
+printf '# Welcome\n\nGo to [[Alpha]].\n\n- [ ] one\n- [x] two\n' > "$vault/Home.md"
+reset_state
+printf 'wait 1500\nmove 349 260\ndown 349 260\nup 349 260\nwait 2500\nquit\n' > "$work/lp_box.script"
+EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/lp_box.script" $lim "$exe" "$vault" >"$work/lp_box.log" 2>&1
+if [ "$(cat "$vault/Home.md")" = "$(printf '# Welcome\n\nGo to [[Alpha]].\n\n- [x] one\n- [x] two')" ]; then echo "ok: live preview: a click on a drawn task box flips it and changes nothing else"; else echo "FAILED: live preview: the task box did not flip, or more than the box changed:"; cat -A "$vault/Home.md"; fail=1; fi
+vault="$work/rd_box"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"
+printf '# Welcome\n\nGo to [[Alpha]].\n\n- [ ] one\n- [x] two\n' > "$vault/Home.md"
+printf '[editor]\ndefault_view = reading\n' > "$vault/.exhaust/settings.ini"
+reset_state
+printf 'wait 1500\nmove 351 272\ndown 351 272\nup 351 272\nwait 600\nmove 351 307\ndown 351 307\nup 351 307\nwait 2500\nquit\n' > "$work/rd_box.script"
+EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/rd_box.script" $lim "$exe" "$vault" >"$work/rd_box.log" 2>&1
+if [ "$(cat "$vault/Home.md")" = "$(printf '# Welcome\n\nGo to [[Alpha]].\n\n- [x] one\n- [ ] two')" ]; then echo "ok: reading mode: a click on a task box flips it, the next click flips the other, and nothing else changes"; else echo "FAILED: reading mode: the task boxes did not flip as clicked:"; cat -A "$vault/Home.md"; fail=1; fi
+reset_state
+
+# the title keeps no selection once it loses the focus (GitHub issue 8, ISSUES 131): Ctrl+A in the title, then a click in the text, left the title highlighted beside the caret.
+# The picture is the proof: no pixel of the selection color (the theme's, over the background) is left where the title is.
+vault="$work/title_sel"; rm -rf "$vault"; mkdir -p "$vault"
+printf 'First line of text\nSecond line\n' > "$vault/N.md"
+reset_state
+printf 'wait 1500\nmove 360 89\ndown 360 89\nup 360 89\nwait 200\nkey mod+a\nwait 300\nshot %s/title_sel_a.ppm\nmove 400 141\ndown 400 141\nup 400 141\nwait 400\nshot %s/title_sel_b.ppm\nquit\n' "$work" "$work" > "$work/title_sel.script"
+EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/title_sel.script" $lim "$exe" "$vault" >"$work/title_sel.log" 2>&1
+cat > "$work/sel_count.py" <<'PY'
+import sys
+d=open(sys.argv[1],'rb').read()
+parts=d.split(b'\n',3)
+w,h=map(int,parts[1].split()); px=parts[3]
+n=0
+for y in range(60,115):
+    for x in range(335,400):
+        r,g,b=px[(y*w+x)*3:(y*w+x)*3+3]
+        if abs(r-65)<=10 and abs(g-56)<=10 and abs(b-111)<=12: n+=1
+print(n)
+PY
+sel_a=$(python3 -I "$work/sel_count.py" "$work/title_sel_a.ppm" 2>/dev/null); sel_b=$(python3 -I "$work/sel_count.py" "$work/title_sel_b.ppm" 2>/dev/null)
+if [ -n "$sel_a" ] && [ "$sel_a" -gt 200 ] && [ "$sel_b" = 0 ]; then echo "ok: the title is highlighted while it has the focus and not once the text has it ($sel_a pixels, then $sel_b)"; else echo "FAILED: the title's selection (pixels of the selection color before and after a click in the text: '$sel_a' and '$sel_b', expected more than 200 and 0)"; fail=1; fi
+reset_state
+
 # A report of a sanitizer in the program's own output fails the script (ISSUES 126). The program's output goes to a log file and only what ends up on disk is checked above, so
 # a heap-use-after-free in the real program (found by ASan in a rename's frame) passed this test in every CI run. A build without a sanitizer prints none of these lines.
 if grep -E 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$work"/*.log 2>/dev/null | head -5 | grep -q .; then

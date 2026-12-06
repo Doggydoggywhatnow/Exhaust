@@ -271,6 +271,10 @@ typedef struct ExListMark { char quote[64]; size_t qn, indent; char delim; unsig
 int ex_doc_list_probe(const ExDoc *d, size_t line, ExListMark *m);
 int ex_doc_list_removed(ExDoc *d, size_t line, const ExListMark *m);
 int ex_doc_smart_tab(ExDoc *d, int outdent, const ExFormatOptions *fmt);
+/* A click on a task box (GitHub issue 7). ex_doc_toggle_task_at flips the box whose `[` is at the offset; ex_doc_toggle_task flips the index-th box of the text
+ * (0, 1, 2 ... in text order) if its state is the one `expect` says (1 open, 2 done, 0 any). Only the state byte changes, as one undo step. Both return 1 if they changed it. */
+int ex_doc_toggle_task_at(ExDoc *d, size_t box);
+int ex_doc_toggle_task(ExDoc *d, size_t index, int expect);
 /* The cells of one line of a Markdown table (W5, the drawn table's cells): for each cell, s..e its text without the blanks around it and from..to everything that
  * can be typed in it, between the pipe before it (or the start of the line) and the pipe after it (or the end of the line). Returns the number of cells (at most
  * max), or -1 if the line is not a table row, is longer than 4,000 bytes or has more than max cells. *is_delim_row is set when every cell is dashes (the delimiter row). */

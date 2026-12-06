@@ -611,8 +611,12 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
     v->col_x = x0 - (float)ex_editor_text_inset(r); v->col_w = col_w + 2.0f * (float)ex_editor_text_inset(r);
     L.y = pad + v->head;
     lastgap = 0;
+    {
+    size_t tix = 0;                                                    /* the number of the next task box in the text, for a click on it (GitHub issue 7) */
     for (i = 0; i < nb; i++) {
         const ExRBlock *b = blk(v, i);
+        size_t my_task = tix;
+        if (b->task) tix++;
         float indent = (float)b->list_depth * em * 1.6f + (float)b->nframes * em * 1.0f, top = L.y, gap, bar_w = 3.0f * scale;
         int f;
         if (hidden_by_fold(v, b)) continue;
@@ -636,7 +640,12 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
                 float mw = em * 1.4f;
                 memset(&m, 0, sizeof m);
                 m.link = -1; m.toggle = -1;
-                if (b->task) { m.kind = OP_BOX; m.checked = b->task != 1; m.x = L.x_left - mw; m.y = ty; m.w = mw; m.h = line_height(&L, L.base); m.fg = EX_COLOR_ACCENT; }
+                if (b->task) {
+                    char num[24];
+                    m.kind = OP_BOX; m.checked = b->task != 1; m.x = L.x_left - mw; m.y = ty; m.w = mw; m.h = line_height(&L, L.base); m.fg = EX_COLOR_ACCENT;
+                    snprintf(num, sizeof num, "%zu:%d", my_task, b->task);    /* the number of the box and the state it was drawn in */
+                    m.link = add_link(v, EX_RSK_TASK, own(v, num));
+                }
                 else { m.kind = OP_TEXT; m.text = b->marker; m.len = strlen(b->marker); m.font = font_for(&L, 0); m.size = L.base; m.fg = EX_COLOR_TEXT_MUTED; m.h = line_height(&L, L.base);
                        m.w = ex_text_measure(r, m.font, m.size, m.text, m.len); m.x = L.x_left - m.w - em * 0.4f; m.y = ty; }
                 push_op(&v->ops, &v->nops, &v->capops, &m);
@@ -875,6 +884,7 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
         }
         L.y += gap;
         lastgap = gap;
+    }
     }
     v->content_h = v->inline_mode ? L.y - lastgap : L.y + pad;      /* a block of an editor has no air after its last block: the editor leaves its own */
     v->laid_w = avail_w;
