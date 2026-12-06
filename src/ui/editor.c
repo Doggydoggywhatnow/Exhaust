@@ -112,6 +112,7 @@ struct ExEditor {
     PInfo *pi; size_t pi_n; uint32_t pi_hash; int pi_ok, pi_valid;                        /* the rows of the drawn properties, for the block text with this hash */
     int (*ptype_fn)(void *user, const char *name); void *ptype_user;                      /* the vault's type of a property name, or -1 */
     ExPropSuggestFn psug_fn; void *psug_user;    /* where the box of a property gets the names and values the vault uses (W6e) */
+    int psug_off;                                /* [editor] property_suggestions off: the box offers nothing (the vault's types are still read) */
     char force_name[200]; int force_type;        /* a property just added under a name the vault knows: the type its value box takes (the note holds only an empty value) */
     int tight;                                   /* the editor is a small box (the property's edit box): little room at the sides */
     ExSmartOptions smart;       /* smart lists and auto-pairing (all off until the application turns them on) */
@@ -2278,7 +2279,7 @@ static void pe_sug_refresh(ExEditor *e, size_t bi) {
     char *f;
     int kind = 0, cnt, k, type = -1;
     e->pe.nhits = 0;
-    if (!e->psug_fn || !e->pe.on || e->pe.cal) return;
+    if (!e->psug_fn || e->psug_off || !e->pe.on || e->pe.cal) return;
     cnt = pinfo_get(e, bi);
     if (cnt < 0) return;
     if (e->pe.adding) { for (k = 0; k < cnt && nskip < 64; k++) skip[nskip++] = e->pi[k].name; }
@@ -2738,6 +2739,7 @@ static int pe_key(ExEditor *e, ExRenderer *r, ExKey key, int mods) {
 }
 
 void ex_editor_set_prop_suggest(ExEditor *e, ExPropSuggestFn fn, void *user) { e->psug_fn = fn; e->psug_user = user; }
+void ex_editor_set_prop_suggestions(ExEditor *e, int on) { if (e) { e->psug_off = !on; if (!on) e->pe.nhits = 0; } }
 size_t ex_editor_prop_hit_count(const ExEditor *e) { return e->pe.on ? e->pe.nhits : 0; }
 int ex_editor_prop_hit_selected(const ExEditor *e) { return e->pe.on && e->pe.nhits ? e->pe.hsel : -1; }
 int ex_editor_prop_hit(const ExEditor *e, size_t i, char *label, size_t cap, float *x, float *y, float *w, float *h) {

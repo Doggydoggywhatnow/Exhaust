@@ -784,7 +784,7 @@ size_t ex_panels_suggest_links(void *panels, const char *query, ExLinkSuggestion
                     snprintf(ins, sizeof ins, "%s#%s", note, h[i].text);
                     snprintf(sub, sizeof sub, "#%s", h[i].text);
                     suggest_fill(&out[n], h[i].text, ins, "heading");
-                    if (note[0]) suggest_names(&out[n], 1, path, sub, NULL);          /* a heading of this very note stays `[[#Heading]]` (kind 0) */
+                    suggest_names(&out[n], note[0] ? 1 : 3, path, sub, NULL);         /* a heading or block of this very note: kind 3, written as use_wikilinks asks (ISSUES 119 i) */
                     n++;
                 }
                 ex_outline_free(h, nh);
@@ -799,7 +799,7 @@ size_t ex_panels_suggest_links(void *panels, const char *query, ExLinkSuggestion
                     snprintf(ins, sizeof ins, "%s#^%s", note, x->blocks[i].id);
                     snprintf(sub, sizeof sub, "#^%s", x->blocks[i].id);
                     suggest_fill(&out[n], x->blocks[i].id, ins, "block");
-                    if (note[0]) suggest_names(&out[n], 1, path, sub, NULL);          /* a heading of this very note stays `[[#Heading]]` (kind 0) */
+                    suggest_names(&out[n], note[0] ? 1 : 3, path, sub, NULL);         /* a heading or block of this very note: kind 3, written as use_wikilinks asks (ISSUES 119 i) */
                     n++;
                 }
                 ex_extract_free(x);

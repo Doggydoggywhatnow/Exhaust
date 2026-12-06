@@ -230,10 +230,12 @@ static void import_note_text(Ctx *c, const char *path, const char *rel_dir, cons
 }
 
 /* a copied picture: the HTML's `![alt](path)` becomes `![[name]]` when the file is next to the HTML file */
+static size_t asset_link(const Ctx *c, const char *name, char *out, size_t cap);
+
 static char *rewrite_images(Ctx *c, const char *html_path, const char *rel_dir, const char *md, size_t len, size_t *out_len) {
     char dirpath[1500];
     size_t i = 0, w = 0;
-    char *out = malloc(len * 2 + 64);
+    char *out = malloc(len * 4 + 256);                                  /* room for an encoded Markdown link (a name with spaces is three times as long) */
     const char *sl = strrchr(html_path, '/');
     if (!out) return NULL;
     snprintf(dirpath, sizeof dirpath, "%s", html_path);
@@ -271,7 +273,7 @@ static char *rewrite_images(Ctx *c, const char *html_path, const char *rel_dir, 
                                 if (data && new_file(c, rel_dir, stem, dot, data, flen, used, sizeof used) == 0) {
                                     const char *un = strrchr(used, '/');
                                     c->r->files++;
-                                    w += (size_t)snprintf(out + w, len * 2 + 64 - w, "![[%s]]", un ? un + 1 : used);
+                                    w += asset_link(c, un ? un + 1 : used, out + w, len * 4 + 256 - w);
                                     free(data);
                                     i = u1 + 1;
                                     continue;
@@ -283,7 +285,7 @@ static char *rewrite_images(Ctx *c, const char *html_path, const char *rel_dir, 
                 }
             }
         }
-        if (w + 2 > len * 2 + 64) break;
+        if (w + 2 > len * 4 + 256) break;
         out[w++] = md[i++];
     }
     out[w] = 0;
@@ -428,13 +430,29 @@ static int csv_row(const char *const *f, const size_t *lens, size_t n, size_t ro
     return 0;
 }
 
+/* The link to a copied asset that sits next to its note: ![[name]], or ![](name) with spaces and parentheses encoded when wikilinks are off (ISSUES 119 d). */
+static size_t asset_link(const Ctx *c, const char *name, char *out, size_t cap) {
+    size_t w = 0;
+    if (!cap) return 0;
+    if (!c->o->markdown_links) { int k = snprintf(out, cap, "![[%s]]", name); return k < 0 ? 0 : (size_t)k < cap ? (size_t)k : cap - 1; }
+    if (cap < 8) { out[0] = 0; return 0; }
+    memcpy(out, "![](", 4); w = 4;
+    for (; *name && w + 5 < cap; name++) {
+        unsigned char ch = (unsigned char)*name;
+        if (ch == ' ' || ch == '(' || ch == ')' || ch == '%' || ch == '<' || ch == '>') { static const char hx[] = "0123456789ABCDEF"; out[w++] = '%'; out[w++] = hx[ch >> 4]; out[w++] = hx[ch & 15]; }
+        else out[w++] = (char)ch;
+    }
+    out[w++] = ')'; out[w] = 0;
+    return w;
+}
+
 /* ---- Textbundle ---- */
 
 static int is_text_name(const char *n) { return ci_eq(n, "text.markdown") || ci_eq(n, "text.md") || ci_eq(n, "text.mdown") || ci_eq(n, "text.mkd") || ci_eq(n, "text.txt") || ci_eq(n, "text.text"); }
 
 /* `![alt](assets/x.png)` becomes `![[x.png]]` with the name the picture got in the vault; names[i] -> used[i] */
-static char *rewrite_assets(const char *md, size_t len, char **orig, char **used, size_t n, size_t *out_len) {
-    size_t i = 0, w = 0, cap = len * 2 + 64;
+static char *rewrite_assets(const Ctx *c, const char *md, size_t len, char **orig, char **used, size_t n, size_t *out_len) {
+    size_t i = 0, w = 0, cap = len * 4 + 256;
     char *out = malloc(cap);
     if (!out) return NULL;
     while (i < len) {
@@ -447,7 +465,7 @@ static char *rewrite_assets(const char *md, size_t len, char **orig, char **used
                 if (u1 < len && md[u1] == ')' && u1 - u0 > 7 && !strncmp(md + u0, "assets/", 7)) {
                     for (k = 0; k < n; k++) {
                         size_t ol = strlen(orig[k]);
-                        if (ol == u1 - u0 - 7 && !strncmp(md + u0 + 7, orig[k], ol)) { w += (size_t)snprintf(out + w, cap - w, "![[%s]]", used[k]); i = u1 + 1; goto next; }
+                        if (ol == u1 - u0 - 7 && !strncmp(md + u0 + 7, orig[k], ol)) { w += asset_link(c, used[k], out + w, cap - w); i = u1 + 1; goto next; }
                     }
                 }
             }
@@ -523,7 +541,7 @@ static void import_bundle_folder(Ctx *c, const char *bundle, const char *bundle_
     }
     {
         size_t rl = 0;
-        char *rew = rewrite_assets(text, tl, orig, used, n, &rl);
+        char *rew = rewrite_assets(c, text, tl, orig, used, n, &rl);
         snprintf(stem, sizeof stem, "%s", bundle_name);
         { char *d = strrchr(stem, '.'); if (d) *d = 0; }
         import_note_text(c, bundle, "", stem, NULL, rew ? rew : text, rew ? rl : tl, NULL);
@@ -578,7 +596,7 @@ static void import_textpack(Ctx *c, const char *path, const char *name) {
     }
     if (text) {
         size_t rl = 0;
-        char *rew = rewrite_assets(text, tl, orig, used, nassets, &rl);
+        char *rew = rewrite_assets(c, text, tl, orig, used, nassets, &rl);
         snprintf(stem, sizeof stem, "%s", name);
         { char *d = strrchr(stem, '.'); if (d) *d = 0; }
         import_note_text(c, path, "", stem, NULL, rew ? rew : text, rew ? rl : tl, NULL);

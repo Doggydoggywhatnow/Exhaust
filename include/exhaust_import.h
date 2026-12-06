@@ -28,6 +28,7 @@ typedef struct ExImportOptions {
     size_t template_len;
     const char *date_format, *time_format;
     double now_ms; int tz_min;   /* the moment {{date}} and {{time}} show */
+    int markdown_links;          /* a copied picture or file is linked as ![](name) (use_wikilinks off), not ![[name]] (ISSUES 119 d) */
 } ExImportOptions;
 
 typedef struct ExImportReport {

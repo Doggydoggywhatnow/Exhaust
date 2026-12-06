@@ -234,6 +234,28 @@ PY
 if [ "$(python3 -I "$work/side_tab.py" "$(find "$work" -name session.ini | head -1)" 2>/dev/null)" = 1 ]; then echo "ok: a right click on a tab opens the pane's menu, and Move to right sidebar moves the tab there"; else echo "FAILED: the right-click menu of a tab (Move to right sidebar)"; fail=1; fi
 reset_state
 
+# The graph in the right sidebar (ISSUES 44): the command palette's "Open graph view in the right sidebar" makes the graph a tab of the right sidebar's group
+vault="$work/graph_side"; rm -rf "$vault"; mkdir -p "$vault"
+printf '# Notes\n\nSee [[Other]].\n' > "$vault/N.md"; printf 'Other.\n' > "$vault/Other.md"
+reset_state
+printf 'wait 1500\nkey mod+p\nwait 400\ntext graph view in the right sidebar\nwait 400\nkey enter\nwait 1500\nquit\n' > "$work/graph_side.script"
+EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/graph_side.script" $lim "$exe" "$vault" >"$work/graph_side.log" 2>&1
+cat > "$work/side_graph.py" <<'PY'
+import sys,re
+t=open(sys.argv[1],encoding='utf-8').read()
+secs={}; cur=None
+for l in t.splitlines():
+    m=re.match(r'\[(.+)\]$',l)
+    if m: cur=m.group(1); secs[cur]={}; continue
+    if cur and '=' in l:
+        k,v=l.split('=',1); secs[cur][k.strip()]=v.strip()
+rg=secs.get('layout',{}).get('right_group','')
+tabs=secs.get('group.'+rg,{}).get('tabs','').split(',') if rg else []
+print(1 if any(secs.get('tab.'+x.strip(),{}).get('view','')=='graph' for x in tabs if x.strip()) else 0)
+PY
+if [ "$(python3 -I "$work/side_graph.py" "$(find "$work" -name session.ini | head -1)" 2>/dev/null)" = 1 ]; then echo "ok: the command opens the graph as a tab of the right sidebar"; else echo "FAILED: Open graph view in the right sidebar"; fail=1; fi
+reset_state
+
 # Show the title bar of tabs (ISSUES 41: its wiring in the real program had no test): with [interface] show_tab_title_bar = false the back arrow under the tabs is not drawn
 cat > "$work/arrow_px.py" <<'PY'
 import sys

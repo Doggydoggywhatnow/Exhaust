@@ -138,6 +138,21 @@ int main(void) {
     draw(ui, r, root, &dark);
     CHECK(ex_ui_tooltip_text(ui) == NULL && find(r, bg, 0).n == 0);
 
+    /* ISSUES 115 (a): Tab onto an icon button shows its name too, below the button's middle; Tab onto an entry of a menu does not */
+    ex_ui_pointer_moved(ui, root, W / 2.0f, H / 2.0f);
+    ex_ui_set_focus(ui, plain);
+    ex_ui_key(ui, EX_KEY_TAB, 0);
+    draw(ui, r, root, &dark);
+    CHECK(ex_ui_focus(ui) == menu && ex_ui_tooltip_text(ui) == NULL);
+    ex_ui_key(ui, EX_KEY_TAB, 0);
+    draw(ui, r, root, &dark);
+    box = find(r, bg, 0);
+    CHECK(ex_ui_focus(ui) == flat && ex_ui_tooltip_text(ui) && !strcmp(ex_ui_tooltip_text(ui), "Flat") && box.n > 100 && (float)box.y0 > cy(flat));
+    ex_ui_key(ui, EX_KEY_DOWN, 0);                                           /* another key puts it away */
+    draw(ui, r, root, &dark);
+    CHECK(ex_ui_tooltip_text(ui) == NULL);
+    ex_ui_set_focus(ui, NULL);
+
     /* a button with no icon, an entry of a popup menu and the blank have none */
     ex_ui_pointer_moved(ui, root, cx(plain), cy(plain));
     draw(ui, r, root, &dark);

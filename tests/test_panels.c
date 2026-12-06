@@ -310,6 +310,7 @@ int main(void) {
         CHECK(n == 1 && !strcmp(s[0].insert, "Alpha#^blk1"));
         n = ex_panels_suggest_links(F.p, "#Sec", s, 8);
         CHECK(n == 1 && !strcmp(s[0].insert, "#Second"));
+        CHECK(n == 1 && s[0].kind == 3 && !strcmp(s[0].sub, "#Second"));   /* a heading of this very note: written as use_wikilinks asks (ISSUES 119 i) */
     }
 
     /* the quick switcher: fuzzy match, Enter opens, Enter on an unmatched name creates */

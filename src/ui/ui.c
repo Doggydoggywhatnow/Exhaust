@@ -31,6 +31,7 @@ struct ExUi {
     int tip_shown, tip_off;  /* showing now; put away by a click, a key or the wheel until the pointer is over another button */
     int tip_delay;           /* milliseconds the pointer rests on a button before its tooltip appears */
     int tip_enabled;         /* [interface] show_tooltips: 0 and no tooltip ever appears */
+    ExWidget *comp_w;        /* the field that holds an input method's composition: compared, and found in the tree before it is used (ISSUES 117, 122) */
     ExWidget *hover_w;       /* the button highlighted because the pointer is over it: compared, never dereferenced (ISSUES 117) */
     int clip_on, clip_x, clip_y, clip_w, clip_h;   /* the clip rectangle in force while drawing: nested clipped widgets draw inside the intersection (7a) */
 };
@@ -673,9 +674,15 @@ static void store_rects(ExUi *ui, ExWidget *w) {
     }
 }
 
+static int in_tree(const ExWidget *root, const ExWidget *target);
+
 void ex_ui_layout(ExUi *ui, ExWidget *root, float width, float height) {
     Clay_Dimensions dim;
     ExWidget *e;
+    if (ui->comp_w && ui->comp_w != ui->focus) {               /* the focus left a field while it was composing: its composition ends there (ISSUES 122 b) */
+        if (in_tree(root, ui->comp_w) && ui->comp_w->type == EX_WIDGET_EDITOR && ui->comp_w->editor) ex_editor_set_composition(ui->comp_w->editor, "");
+        ui->comp_w = NULL;
+    }
     Clay_SetCurrentContext(ui->clay);
     Clay_SetMeasureTextFunction(measure, ui);                  /* the measuring function is Clay's own global: it must belong to the UI being laid out (several windows, 7g) */
     dim.width = width; dim.height = height;
@@ -1035,6 +1042,7 @@ void ex_ui_release(ExUi *ui, ExWidget *subtree) {
     if (ui->hover_graph && inside(subtree, ui->hover_graph)) ui->hover_graph = NULL;
     if (ui->tip && inside(subtree, ui->tip)) { ui->tip = NULL; ui->tip_shown = 0; }
     if (ui->hover_w && inside(subtree, ui->hover_w)) ui->hover_w = NULL;
+    if (ui->comp_w && inside(subtree, ui->comp_w)) ui->comp_w = NULL;
 }
 
 void ex_ui_pointer_moved(ExUi *ui, ExWidget *root, float x, float y) {
@@ -1152,7 +1160,13 @@ void ex_ui_key(ExUi *ui, ExKey key, int mods) {
     int shift = (mods & EX_MOD_SHIFT) != 0, prim = (mods & EX_MOD_PRIMARY) != 0;
     if (f && f->on_key && f->on_key(f, key, mods, f->on_key_user)) return;
     if (key == EX_KEY_TAB && (!in_editor || prim || ui->tab_leaves_editor)) {
-        ex_ui_focus_move(ui, shift ? -1 : 1);
+        ExWidget *b = ex_ui_focus_move(ui, shift ? -1 : 1);
+        b = ui->tip_enabled && b && b == ui->focus ? tip_target(b) : NULL;    /* an icon button reached by the keyboard says its name too, below its middle (ISSUES 115 a) */
+        if (b) {
+            ui->tip = b; ui->tip_shown = 0; ui->tip_off = 0; ui->tip_t0 = (unsigned long)SDL_GetTicks();
+            ui->tip_x = b->x + b->w / 2.0f; ui->tip_y = b->y + b->h / 2.0f;
+            ex_ui_request_frame();
+        }
         return;
     }
     if (f && f->type == EX_WIDGET_TREE) { tree_key(ui, f, key); return; }
@@ -1192,7 +1206,7 @@ ExWidget *ex_ui_focused_editor(ExUi *ui) {
 
 void ex_ui_set_composition(ExUi *ui, const char *utf8) {
     ExWidget *f = ex_ui_focused_editor(ui);
-    if (f && utf8) ex_editor_set_composition(f->editor, utf8);
+    if (f && utf8) { ex_editor_set_composition(f->editor, utf8); ui->comp_w = utf8[0] ? f : NULL; }
 }
 
 void ex_ui_text_input(ExUi *ui, const char *utf8, size_t len) {

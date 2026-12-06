@@ -541,6 +541,14 @@ int main(void) {
         select_all_in_box(e);
         type(e, "a");
         CHECK(hit_count(e) >= 3 && ex_editor_prop_hit_selected(e) == -1);
+        ex_editor_set_prop_suggestions(e, 0);                                /* ISSUES 114 (f): the switch off, nothing is offered; on again, the list is back */
+        select_all_in_box(e);
+        type(e, "a");
+        CHECK(hit_count(e) == 0);
+        ex_editor_set_prop_suggestions(e, 1);
+        select_all_in_box(e);
+        type(e, "a");
+        CHECK(hit_count(e) >= 3 && ex_editor_prop_hit_selected(e) == -1);
         /* the keys: Down chooses (and leaves the list after the last), Up goes back; Escape throws the box away, nothing is written */
         key(e, EX_KEY_DOWN, 0);
         CHECK(ex_editor_prop_hit_selected(e) == 0);

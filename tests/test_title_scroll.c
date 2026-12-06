@@ -73,6 +73,10 @@ int main(void) {
     ex_ui_set_focus(ui, ed);
     ex_ui_set_composition(ui, "wo");
     CHECK(strcmp(ex_editor_composition(ed->editor), "wo") == 0 && strcmp(ex_editor_composition(title->editor), "") == 0);
+    ex_ui_set_focus(ui, title);                                   /* ISSUES 122 (b): the focus moves while composing; the note's composition ends at the next frame */
+    ex_ui_layout(ui, root, 600, 400);
+    CHECK(strcmp(ex_editor_composition(ed->editor), "") == 0);
+    ex_ui_set_focus(ui, ed);
     ex_ui_set_composition(ui, "");
 
     title->hidden = 1;                                            /* no title (not a Markdown note): the text starts at the top */

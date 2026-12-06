@@ -744,6 +744,11 @@ static int app_link_format(void *u, const ExLinkSuggestion *it, char *out, size_
             ok = 1;
         }
         free(link);
+    } else if (it->kind == 3 && !ex_settings_get_bool(a->settings, "files", "use_wikilinks") && it->sub[0] == '#' && it->sub[1]) {
+        const char *name = it->sub + 1 + (it->sub[1] == '^');                       /* a heading of this very note, as a Markdown link: [Heading](#Heading) (ISSUES 119 i) */
+        char *enc = ex_link_url_encode(it->sub + 1, 0);
+        if (enc) { snprintf(out, cap, "[%s](#%s)", name, enc); *whole = 1; ok = 1; }
+        free(enc);
     }
     return ok;
 }
@@ -1542,6 +1547,7 @@ static void import_start(App *a, const char *source) {
     st.format = a->import_format; st.source = source; st.vault_root = ex_vault_path(a->vault);
     st.opt.folder = folder ? folder : "Imported"; st.opt.note_name = name && *name ? name : "{{title}}";
     st.opt.keep_folders = ex_settings_get_bool(a->settings, "importer", "keep_folders");
+    st.opt.markdown_links = !ex_settings_get_bool(a->settings, "files", "use_wikilinks");
     st.opt.template_text = tpl_text; st.opt.template_len = tpl_len;
     st.opt.date_format = df && *df ? df : "YYYY-MM-DD"; st.opt.time_format = tf && *tf ? tf : "HH:mm";
     st.opt.now_ms = (double)ex_platform_unix_time() * 1000.0; st.opt.tz_min = ex_platform_tz_offset_minutes();
@@ -3059,6 +3065,22 @@ static void cmd_open_graph(void *u) {
     a->focus_tab = t;
 }
 
+/* graph-view.open-graph-view-in-sidebar (ISSUES 44): the global graph as a tab of the right sidebar's group; a graph tab that is open elsewhere moves there. */
+static void cmd_open_graph_sidebar(void *u) {
+    App *a = u;
+    size_t i;
+    ExId t = 0;
+    for (i = 0; i < ex_ws_tab_count(a->ws); i++) {
+        const ExTab *tab = ex_ws_tab(a->ws, ex_ws_tab_at(a->ws, i));
+        if (tab && tab->view && !strcmp(tab->view, "graph")) { t = tab->id; break; }
+    }
+    if (!t) t = ex_ws_new_tab(a->ws, ex_ws_active_group(a->ws), "", "graph");
+    if (!t) return;
+    move_tab_to_sidebar(a, t);
+    if (ex_ws_tab(a->ws, t)) ex_ws_activate(a->ws, t);
+    a->focus_tab = t;
+}
+
 /* app.open-settings (7a): the settings screen in a tab of the active group; an open one comes to the front. */
 static void cmd_open_settings(void *u) {
     App *a = u;
@@ -3383,6 +3405,7 @@ static void register_features_and_commands(App *a) {
     ex_features_register(a->features, "file_recovery", "File recovery", on_recovery_feature, a);
     a->commands = ex_commands_create(a->features);
     ex_commands_bind(a->commands, "graph-view.open-graph-view", cmd_open_graph, NULL, a);
+    ex_commands_bind(a->commands, "graph-view.open-graph-view-in-sidebar", cmd_open_graph_sidebar, NULL, a);
     ex_commands_bind(a->commands, "daily-notes.open-today-s-daily-note", cmd_daily_today, has_notes, a);
     ex_commands_bind(a->commands, "daily-notes.open-next-daily-note", cmd_daily_next, has_notes, a);
     ex_commands_bind(a->commands, "daily-notes.open-previous-daily-note", cmd_daily_prev, has_notes, a);
@@ -3841,7 +3864,7 @@ static void sync_ui(App *a) {
                 ex_reading_set_options(w, strict_breaks, readable);
                 if (rt && rt->view && !strcmp(rt->view, "note")) ex_reading_set_properties(w, props_mode);          /* the properties of a note in reading mode (W6): not the slides' or a plugin's pages */
             }
-            if (w && w->type == EX_WIDGET_EDITOR && w->editor) { ex_editor_set_blocks(w->editor, blocks_on, props_mode); ex_editor_set_heading_air(w->editor, 1); ex_editor_set_block_media(w->editor, &block_media); ex_editor_set_block_link(w->editor, block_link, a); ex_editor_set_prop_type_hook(w->editor, prop_type_hook, a); if (a->panels) ex_editor_set_prop_suggest(w->editor, ex_panels_suggest_props, a->panels); ex_editor_set_placeholder(w->editor, "Start writing\xE2\x80\xA6"); w->text_max = readable ? 720.0f : 0.0f; ex_editor_set_display(w->editor, line_nums, guides); ex_editor_set_week_start(w->editor, week_start); ex_editor_set_folding(w->editor, fh, fi); ex_editor_set_indent(w->editor, tabs, width); ex_editor_set_smart(w->editor, &smart); ex_editor_set_slash(w->editor, slash_on ? a->slash : NULL); ex_editor_set_spell(w->editor, spell_on ? a->spell : NULL); if (a->panels) { ex_editor_set_link_suggest(w->editor, ex_panels_suggest_links, a->panels); ex_editor_set_link_format(w->editor, app_link_format, a); }; ex_editor_set_link_click(w->editor, on_editor_link_click, a); ex_editor_set_paste_hook(w->editor, paste_picture, a); ex_editor_set_html_paste(w->editor, html_paste ? paste_html_markdown : NULL, a); }
+            if (w && w->type == EX_WIDGET_EDITOR && w->editor) { ex_editor_set_blocks(w->editor, blocks_on, props_mode); ex_editor_set_heading_air(w->editor, 1); ex_editor_set_block_media(w->editor, &block_media); ex_editor_set_block_link(w->editor, block_link, a); ex_editor_set_prop_type_hook(w->editor, prop_type_hook, a); if (a->panels) ex_editor_set_prop_suggest(w->editor, ex_panels_suggest_props, a->panels); ex_editor_set_prop_suggestions(w->editor, ex_settings_get_bool(a->settings, "editor", "property_suggestions")); ex_editor_set_placeholder(w->editor, "Start writing\xE2\x80\xA6"); w->text_max = readable ? 720.0f : 0.0f; ex_editor_set_display(w->editor, line_nums, guides); ex_editor_set_week_start(w->editor, week_start); ex_editor_set_folding(w->editor, fh, fi); ex_editor_set_indent(w->editor, tabs, width); ex_editor_set_smart(w->editor, &smart); ex_editor_set_slash(w->editor, slash_on ? a->slash : NULL); ex_editor_set_spell(w->editor, spell_on ? a->spell : NULL); if (a->panels) { ex_editor_set_link_suggest(w->editor, ex_panels_suggest_links, a->panels); ex_editor_set_link_format(w->editor, app_link_format, a); }; ex_editor_set_link_click(w->editor, on_editor_link_click, a); ex_editor_set_paste_hook(w->editor, paste_picture, a); ex_editor_set_html_paste(w->editor, html_paste ? paste_html_markdown : NULL, a); }
         }
     }
     a->note = t ? note_for_tab(a, t) : NULL;

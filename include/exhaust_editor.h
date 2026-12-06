@@ -127,7 +127,7 @@ int ex_editor_slash_open(const ExEditor *e);
  * character '\x02' and answers with paths from the vault; accepting inserts the path and ")". */
 /* An item of the list after `[[` or `](`. `insert` is what goes between the brackets (or after the parenthesis) as it stands; `kind` says what the item names so the application can write the link the
  * way the settings ask when it is chosen (W8): 0 nothing more (`insert` is used), 1 a link to the file `path` (with `sub`: "#Heading" or "#^id", and `alias`, which may be empty), 2 the destination of a
- * Markdown link to `path`. */
+ * Markdown link to `path`, 3 a heading or block (`sub`) of the very note being written (`[[#Heading]]`, or `[Heading](#Heading)` with wikilinks off). */
 typedef struct ExLinkSuggestion { char label[160]; char insert[420]; char detail[64]; int kind; char path[300]; char sub[160]; char alias[120]; } ExLinkSuggestion;
 typedef size_t (*ExLinkSuggestFn)(void *user, const char *query, ExLinkSuggestion *out, size_t max);
 /* Called once, when the user chooses an item with a kind: writes into `out` the text that replaces what was typed, and sets *whole to 1 when it is a whole link that also replaces the two brackets
@@ -203,6 +203,8 @@ void ex_editor_set_prop_type_hook(ExEditor *e, int (*fn)(void *user, const char 
 struct ExPropHit;
 typedef size_t (*ExPropSuggestFn)(void *user, int kind, const char *name, const char *query, const char *const *skip, size_t nskip, struct ExPropHit *out, size_t max);
 void ex_editor_set_prop_suggest(ExEditor *e, ExPropSuggestFn fn, void *user);
+/* [editor] property_suggestions (ISSUES 114 f): 0 and the box of a property offers no names or values (the vault's types are still used). On by default. */
+void ex_editor_set_prop_suggestions(ExEditor *e, int on);
 /* The suggestions under the open box: how many, which is chosen (-1 none), and suggestion i's text and rectangle in window pixels as the last draw placed it. */
 size_t ex_editor_prop_hit_count(const ExEditor *e);
 int ex_editor_prop_hit_selected(const ExEditor *e);

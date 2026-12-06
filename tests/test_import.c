@@ -292,6 +292,14 @@ int main(void) {
         t = read_rel(V, "Imported/First.md"); CHECK(t && !strcmp(t, "# First\n\n![[a b.png]]\n")); free(t);
         t = read_rel(V, "Imported/Second.md"); CHECK(t && !strcmp(t, "Second ![[img.png]] end")); free(t);
         CHECK(exists_rel(V, "Imported/a b.png") && exists_rel(V, "Imported/img.png"));
+        {   /* use_wikilinks off (ISSUES 119 d): the copied pictures are linked as Markdown, the name encoded */
+            const char *was = o.folder;
+            o.folder = "MdLinks"; o.markdown_links = 1;
+            CHECK(ex_import_run(EX_IMPORT_TEXTBUNDLE, S "/tb", V, &o, &rep, NULL) == 0 && rep.notes == 2 && rep.files == 2);
+            t = read_rel(V, "MdLinks/First.md"); CHECK(t && !strcmp(t, "# First\n\n![](a%20b.png)\n")); free(t);
+            t = read_rel(V, "MdLinks/Second.md"); CHECK(t && !strcmp(t, "Second ![](img.png) end")); free(t);
+            o.folder = was; o.markdown_links = 0;
+        }
 
         /* a missing source, a cancel, the list of the other applications */
         CHECK(ex_import_run(EX_IMPORT_MARKDOWN, S "/nowhere", V, &o, &rep, NULL) == -1 && rep.first_problem[0]);

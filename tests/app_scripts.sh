@@ -735,6 +735,14 @@ reset_state
 printf 'wait 1000\ndrop %s/dropsrc/pic.png 500 300\nwait 1500\ndrop %s/dropsrc/readme.txt 500 300\nwait 3000\nquit\n' "$work" "$work" > "$work/drop_md.script"
 EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/drop_md.script" $lim "$exe" "$vault" >"$work/drop_md.log" 2>&1
 if grep -q '!\[\](pic.png)' "$vault/Home.md" && grep -q '\[readme.txt\](readme.txt)' "$vault/Home.md" && ! grep -q '\[\[' "$vault/Home.md"; then echo "ok: use_wikilinks off writes Markdown links for a dropped picture and file"; else echo "FAILED: use_wikilinks off: $(cat "$vault/Home.md")"; fail=1; fi
+# a heading of the note you are in, chosen from the [[ list with use_wikilinks off, is a Markdown link to it: [Second part](#Second%20part) (ISSUES 119 i)
+vault="$work/self_md"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"
+printf '# Second part\n\nText.\n' > "$vault/Home.md"
+printf '[files]\nuse_wikilinks = false\n' > "$vault/.exhaust/settings.ini"
+reset_state
+printf 'wait 1200\nmove 700 420\ndown 700 420\nup 700 420\nwait 200\nkey enter\ntext [\ntext [\ntext #\ntext S\ntext e\ntext c\nwait 600\nkey enter\nwait 1800\nquit\n' > "$work/self_md.script"
+EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/self_md.script" $lim "$exe" "$vault" >"$work/self_md.log" 2>&1
+if grep -q '^\[Second part\](#Second%20part)$' "$vault/Home.md" && ! grep -q '\[\[' "$vault/Home.md"; then echo "ok: a heading of the same note is written as a Markdown link when use_wikilinks is off"; else echo "FAILED: a heading of the same note with use_wikilinks off: $(cat "$vault/Home.md")"; fail=1; fi
 vault="$work/insert_att"; rm -rf "$vault"; mkdir -p "$vault"
 printf '# Welcome\n\nHello.\n' > "$vault/Home.md"
 reset_state
