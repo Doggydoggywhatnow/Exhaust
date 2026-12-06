@@ -793,7 +793,7 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
                     }
                 }
             }
-            for (c = 0; c < cols; c++) { if (mw[c] > cw[c]) mw[c] = cw[c]; total += cw[c]; }
+            for (c = 0; c < cols; c++) { if (cw[c] <= em + 0.5f) cw[c] = 4.0f * em; if (mw[c] > cw[c]) mw[c] = cw[c]; total += cw[c]; }     /* a column with nothing in it (a table just inserted) is still wide enough to see and to click in */
             if (total > avail_t) {
                 /* too wide for the page: every column keeps its widest word whole, and what is left is shared in proportion to what each column would still want, so a short key column is not squeezed with a long value */
                 float minsum = 0, want = 0, room;
@@ -862,7 +862,7 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
                 for (ti = tc0; ti < v->ntcells; ti++) v->tcells[ti].h = rh;      /* every cell of the row is as high as the row */
                 y += rh;
             }
-            { Op line; memset(&line, 0, sizeof line); line.kind = OP_RULE; line.x = L.x_left; line.y = y; line.w = total; line.h = 1.0f * scale; line.fg = EX_COLOR_BORDER; line.link = -1; line.toggle = -1; push_op(&v->ops, &v->nops, &v->capops, &line); }
+            { Op line; memset(&line, 0, sizeof line); line.kind = OP_RULE; line.x = L.x_left; line.y = y - 1.0f * scale; line.w = total; line.h = 1.0f * scale; line.fg = EX_COLOR_BORDER; line.link = -1; line.toggle = -1; push_op(&v->ops, &v->nops, &v->capops, &line); }
             L.y = y;
             free(cw); free(mw);
             (void)rows;

@@ -6,6 +6,9 @@
 #include "exhaust_html.h"
 #include "exhaust_markdown.h"
 #include "exhaust_reading.h"
+
+/* The only content of the header cells of the properties table of live preview (ex_props_table_markdown): U+2063, an invisible separator. A header with these is not drawn. */
+#define EX_NO_HEADER "\xE2\x81\xA3"
 #include "md4c.h"
 
 /* ---- growing buffers ---- */
@@ -703,11 +706,16 @@ static int leave_block(MD_BLOCKTYPE type, void *detail, void *user) {
         b.kind = EX_RBK_TABLE_ROW; b.header_row = c->in_thead;
         b.cells = c->cells; b.ncells = c->ncells;
         c->cells = NULL; c->ncells = c->capcells = 0;
-        if (b.header_row) {                                            /* a header with nothing in it is not drawn (the properties of live preview are such a table) */
+        if (b.header_row) {                                            /* the properties table of live preview has a header that is not drawn: its cells hold only EX_NO_HEADER. A header the user left empty IS drawn (a table just inserted, ISSUES 134) */
             size_t k, q;
             int blank = 1;
             for (k = 0; k < b.ncells && blank; k++)
-                for (q = 0; q < b.cells[k].n; q++) if (b.cells[k].spans[q].text && b.cells[k].spans[q].text[0]) { blank = 0; break; }
+                for (q = 0; q < b.cells[k].n; q++) if (b.cells[k].spans[q].text && b.cells[k].spans[q].text[0] && strcmp(b.cells[k].spans[q].text, EX_NO_HEADER) != 0) { blank = 0; break; }
+            for (k = 0; k < b.ncells && blank; k++) {
+                int marked = 0;
+                for (q = 0; q < b.cells[k].n; q++) if (b.cells[k].spans[q].text && !strcmp(b.cells[k].spans[q].text, EX_NO_HEADER)) marked = 1;
+                if (!marked) blank = 0;
+            }
             if (blank) { free_block(&b); break; }
         }
         emit(c, &b);
@@ -917,7 +925,7 @@ char *ex_props_table_markdown(const char *y, size_t n, size_t *out_len, size_t *
     char *o = malloc(cap);
     int any = 0;
     if (!o) return NULL;
-    w += (size_t)snprintf(o + w, cap - w, "|  |  |\n| --- | --- |\n");                     /* a table with no header row drawn: the reading model leaves out a header with nothing in it */
+    w += (size_t)snprintf(o + w, cap - w, "| " EX_NO_HEADER " | " EX_NO_HEADER " |\n| --- | --- |\n");   /* a table with no header row drawn: the reading model leaves out a header whose cells hold only the marker */
     while (i < n && y[i] != '\n') i++;                                         /* the first --- */
     if (i < n) i++;
     while (i < n) {

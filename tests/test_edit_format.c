@@ -147,8 +147,14 @@ int main(void) {
     T("" S "line", EX_FMT_CALLOUT, "> [!note]\n> " S "line");
     T("" S "a\nb" E "", EX_FMT_CALLOUT, "> [!note]\n> " S "" "a\n> b");
     T("" S "", EX_FMT_TABLE, "| " S "| |\n|---|---|\n| | |");
-    T("ab" S "cd", EX_FMT_TABLE, "ab\n| " S "| |\n|---|---|\n| | |\ncd");               /* in the middle of a line: the table and the rest are on lines of their own (ISSUES 134) */
-    T("" S "cd", EX_FMT_TABLE, "| " S "| |\n|---|---|\n| | |\ncd");
+    T("ab" S "cd", EX_FMT_TABLE, "ab\n\n| " S "| |\n|---|---|\n| | |\n\ncd");        /* in the middle of a line: the table is a block of its own, the rest of the line below it (ISSUES 134) */
+    T("" S "cd", EX_FMT_TABLE, "| " S "| |\n|---|---|\n| | |\n\ncd");
+    /* a blank line above and below it: the table is not glued to a paragraph (the drawn table needs it) */
+    T("Some words" S "\nnext", EX_FMT_TABLE, "Some words\n\n| " S "| |\n|---|---|\n| | |\n\nnext");             /* at the end of a line: a blank line above and one below */
+    T("P\n" S "tail", EX_FMT_TABLE, "P\n\n| " S "| |\n|---|---|\n| | |\n\ntail");                           /* at the start of a line below a paragraph */
+    T("P\n" S "\nQ", EX_FMT_TABLE, "P\n\n| " S "| |\n|---|---|\n| | |\n\nQ");                              /* on an empty line right under a paragraph */
+    T("P\n\n" S "\nQ", EX_FMT_TABLE, "P\n\n| " S "| |\n|---|---|\n| | |\n\nQ");                          /* with blank lines already there: no more are added */
+    T("P\n\n" S "\n\nQ", EX_FMT_TABLE, "P\n\n| " S "| |\n|---|---|\n| | |\n\nQ");
     T("Hello" S "", EX_FMT_FOOTNOTE, "Hello[^1]\n\n[^1]: " S "");
     T("x" S "y\n", EX_FMT_FOOTNOTE, "x[^1]y\n\n[^1]: " S "");
     T("a[^1]b" S "\n\n[^1]: one\n", EX_FMT_FOOTNOTE, "a[^1]b[^2]\n\n[^1]: one\n\n[^2]: " S "");

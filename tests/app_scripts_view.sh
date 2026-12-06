@@ -181,13 +181,26 @@ edge_a=$(python3 -I "$work/left_edge.py" "$work/tab_a.ppm" 2>/dev/null); edge_b=
 if [ "$(cat "$vault/N.md" | head -c 1 | od -An -c | tr -d ' ')" = '\t' ] && [ -n "$edge_a" ] && [ "$edge_a" -gt 0 ] && [ "$edge_b" -ge $((edge_a + 12)) ]; then echo "ok: Tab at the start of a line moves the text to the right ($edge_a to $edge_b px)"; else echo "FAILED: Tab at the start of a line did not move the text ($edge_a to $edge_b px; first byte of the file: $(head -c 1 "$vault/N.md" | od -An -c))"; fail=1; fi
 reset_state
 
-# Tables from the right-click menu (ISSUES 134): a right click in a note offers Insert table (the clipboard is empty, so no Paste), and choosing it writes the table into the note
+# Tables from the right-click menu (ISSUES 134): a right click in a note offers Insert table (the clipboard is empty, so no Paste), and choosing it writes the table into the note as a
+# block of its own (a blank line above and below it) that is DRAWN with its first cell active (the accent-coloured frame of a cell), and what is typed and Tab go into the cells
 vault="$work/menu_table"; rm -rf "$vault"; mkdir -p "$vault"
-printf '# Notes\n\nSome words here.\n' > "$vault/N.md"
+printf '# Notes\n\nSome words here.\n\nAfter the table.\n' > "$vault/N.md"
 reset_state
-printf 'wait 1500\nmove 700 213\nrdown 700 213\nwait 500\nkey down\nkey enter\nwait 2500\nquit\n' > "$work/menu_table.script"
+printf 'wait 1500\nmove 700 213\nrdown 700 213\nwait 500\nkey down\nkey enter\nwait 1500\nshot %s/menu_table.ppm\ntext x\nkey tab\ntext y\nwait 800\nquit\n' "$work" > "$work/menu_table.script"
 EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/menu_table.script" $lim "$exe" "$vault" >"$work/menu_table.log" 2>&1
-if grep -q '^|---|---|$' "$vault/N.md" && grep -q '^Some words here.$' "$vault/N.md" && grep -q '^# Notes$' "$vault/N.md"; then echo "ok: the right-click menu's Insert table writes a table into the note"; else echo "FAILED: the right-click menu's Insert table (the note: $(tr '\n' '~' < "$vault/N.md"))"; fail=1; fi
+cat > "$work/cell_frame.py" <<'PY'
+import sys
+d=open(sys.argv[1],'rb').read()
+parts=d.split(b'\n',3)
+w,h=map(int,parts[1].split()); px=parts[3]
+n=0
+for y in range(236,300):
+    for x in range(335,470):
+        if tuple(px[(y*w+x)*3:(y*w+x)*3+3])==(129,103,235): n+=1
+print(n)
+PY
+frame=$(python3 -I "$work/cell_frame.py" "$work/menu_table.ppm" 2>/dev/null)
+if [ "$(cat "$vault/N.md")" = "$(printf '# Notes\n\nSome words here.\n\n| x| y|\n|---|---|\n| | |\n\nAfter the table.')" ] && [ -n "$frame" ] && [ "$frame" -gt 100 ]; then echo "ok: the right-click menu's Insert table writes a drawn table with blank lines round it, and typing and Tab fill its cells ($frame pixels of the cell frame)"; else echo "FAILED: Insert table (frame pixels '$frame'); the note is:"; cat "$vault/N.md"; fail=1; fi
 reset_state
 
 # The right-click menu of a tab (ISSUES 44): it is the pane's menu, with Move to right sidebar; the tab ends up in the right sidebar's group and the main pane has none

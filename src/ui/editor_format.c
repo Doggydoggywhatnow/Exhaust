@@ -441,18 +441,25 @@ static int block_command(ExDoc *d, ExFormat f) {
             break;
         }
         case EX_FMT_TABLE: {
+            /* A table is a block of its own: a blank line above it and below it (a table glued to the line above is a lazy continuation of that paragraph in many parsers, and the
+             * drawn table needs the blank lines to be one), and the text that followed the caret on the line goes below it, not into its last row (ISSUES 134). */
             const char *tb = "| | |\n|---|---|\n| | |";
-            size_t pos = a == b ? a : b, tl = strlen(tb);
-            int at_start = pos == x.ls[line_of(&x, pos)];
-            int to_end = b >= line_end(&x, line_of(&x, b));              /* nothing is left on the line after the table: else the rest goes on a line of its own, not into the last row (ISSUES 134) */
-            buf = malloc(tl + 3);
+            size_t tl = strlen(tb), ls0 = x.ls[la], lend = line_end(&x, lb), pre;
+            int at_start = a == ls0;
+            int to_end = b >= lend;
+            int prev_blank = la == 0 || is_blank(x.t + x.ls[la - 1], line_end(&x, la - 1) - x.ls[la - 1]);
+            int next_blank = lb + 1 >= x.nl || is_blank(x.t + x.ls[lb + 1], line_end(&x, lb + 1) - x.ls[lb + 1]);
+            buf = malloc(tl + 8);
             if (!buf) break;
             buf[0] = 0;
-            if (!at_start) strcpy(buf, "\n");
+            if (!at_start) strcpy(buf, "\n\n");
+            else if (!prev_blank) strcpy(buf, "\n");
+            pre = strlen(buf);
             strcat(buf, tb);
-            if (!to_end) strcat(buf, "\n");
+            if (!to_end) strcat(buf, "\n\n");
+            else if (!next_blank) strcat(buf, "\n");
             cl_add(&l, a, b - a, buf, strlen(buf));
-            after.anchor = after.head = a + (at_start ? 0 : 1) + 2;
+            after.anchor = after.head = a + pre + 2;                     /* in the first cell */
             break;
         }
         case EX_FMT_FOOTNOTE: {                                          /* [^n] at the caret, its definition at the end of the note */

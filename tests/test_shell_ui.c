@@ -165,7 +165,8 @@ static void test_ribbon_and_status(void) {
         ex_ui_layout(ui, root, 400.0f, 300.0f);
         {   ExWidget *m = ex_statusbar_message_label(sb), *wd = ex_statusbar_words(sb);
             CHECK(m && wd && wd->x + wd->w <= 400.5f && m->x + m->w <= wd->x + 0.5f);                       /* the items stay in the window and the message ends before them */
-            CHECK(ex_statusbar_widget(sb)->y + ex_statusbar_widget(sb)->h <= 300.5f); }
+            CHECK(ex_statusbar_widget(sb)->y + ex_statusbar_widget(sb)->h <= 300.5f);
+            CHECK(m->text && strlen(m->text) < 400 && strlen(m->text) > 5 && strstr(m->text, "\xE2\x80\xA6") && m->name && strlen(m->name) == sizeof longmsg - 1);   /* what is drawn ends with an ellipsis, the screen reader has all of it */ }
         ex_widget_free(root); }
     ex_statusbar_free(sb);
     ex_ui_free(ui); ex_theme_free(&theme); ex_renderer_destroy(r);

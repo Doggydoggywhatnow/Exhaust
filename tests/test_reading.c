@@ -115,6 +115,9 @@ int main(int argc, char **argv) {
     EXPECT("![[img.png]]\n", "P ![[img.png]]\n");
     EXPECT("a #tag. b #1 c#d\n", "P a #tag. b #1 c#d\n");
     EXPECT("| a |\n|---|\n| b |\n", "ROW(header) | a\nROW | b\n");
+    /* ISSUES 134: a header the user left empty is a row (a table just inserted is drawn); only the properties table's header, which holds the marker U+2063, is not drawn */
+    EXPECT("| | |\n|---|---|\n| a | b |\n", "ROW(header) |  | \nROW | a | b\n");
+    EXPECT("| \xE2\x81\xA3 | \xE2\x81\xA3 |\n|---|---|\n| a | b |\n", "ROW | a | b\n");
 
     ex_reading_free(r);
     free(dump); free(plain); free(text);

@@ -8,6 +8,7 @@
 struct ExStatusBar {
     ExUi *ui;
     ExWidget *bar, *msg, *mode, *save, *poll, *words;
+    char *full;                         /* the whole message: what is drawn of it is cut to the room, with an ellipsis (msg_tick) */
 };
 
 static void set_name(ExWidget *w, const char *name) {
@@ -26,6 +27,8 @@ static ExWidget *item(ExUi *ui, const char *name) {
     return l;
 }
 
+static void msg_tick(ExWidget *w, void *user);
+
 ExStatusBar *ex_statusbar_create(ExUi *ui) {
     ExStatusBar *s = calloc(1, sizeof *s);
     if (!s) return NULL;
@@ -41,6 +44,7 @@ ExStatusBar *ex_statusbar_create(ExUi *ui) {
     s->bar->bg_token = EX_COLOR_BACKGROUND_ALT;
     s->msg->width = ex_size_grow(); s->msg->clip = 1;                       /* a long message is cut at the items, not pushed over them */
     s->msg->text_token = EX_COLOR_TEXT_MUTED; s->msg->text_scale = 0.85f; s->msg->pad_x = 1.0f; s->msg->pad_y = 0.5f;
+    s->msg->on_tick = msg_tick; s->msg->on_tick_user = s;
     ex_widget_add(s->bar, s->msg);
     ex_widget_add(s->bar, s->mode);
     ex_widget_add(s->bar, s->save);
@@ -49,12 +53,34 @@ ExStatusBar *ex_statusbar_create(ExUi *ui) {
     return s;
 }
 
-void ex_statusbar_free(ExStatusBar *s) { free(s); }
+void ex_statusbar_free(ExStatusBar *s) { if (s) free(s->full); free(s); }
 ExWidget *ex_statusbar_widget(ExStatusBar *s) { return s ? s->bar : NULL; }
 ExWidget *ex_statusbar_words(ExStatusBar *s) { return s ? s->words : NULL; }
 ExWidget *ex_statusbar_message_label(ExStatusBar *s) { return s ? s->msg : NULL; }
 
-void ex_statusbar_message(ExStatusBar *s, const char *text) { if (s) ex_widget_set_text(s->msg, text ? text : ""); }
+/* Cuts what is drawn of the message to the room the label has now: after the layout and before the draw, so it is right in the frame of a resize. */
+static void msg_tick(ExWidget *w, void *user) {
+    ExStatusBar *s = user;
+    ExRenderer *r = ex_ui_renderer(s->ui);
+    const char *full = s->full ? s->full : "";
+    char shown[1024];
+    float pad = 2.0f * w->pad_x * (float)ex_theme_size(ex_ui_theme(s->ui), EX_SIZE_SPACING) * ex_renderer_scale(r), room = w->w - pad;
+    size_t fl;
+    if (room > 8.0f && full[0]) {
+        fl = ex_text_fit(r, ex_ui_font(s->ui, w->font_token, 0), ex_ui_base_size(s->ui) * w->text_scale, full, strlen(full), room, shown, sizeof shown);
+        shown[fl < sizeof shown ? fl : sizeof shown - 1] = 0;
+    } else snprintf(shown, sizeof shown, "%s", room > 8.0f ? "" : full);
+    if (!w->text || strcmp(w->text, shown)) ex_widget_set_text(w, shown);
+}
+
+void ex_statusbar_message(ExStatusBar *s, const char *text) {
+    char *copy;
+    if (!s) return;
+    copy = malloc(strlen(text ? text : "") + 1);
+    if (copy) { strcpy(copy, text ? text : ""); free(s->full); s->full = copy; }
+    ex_widget_set_text(s->msg, text ? text : "");
+    set_name(s->msg, text ? text : "");                                        /* the screen reader gets the whole message */
+}
 
 void ex_statusbar_set_mode(ExStatusBar *s, const char *mode, int setting_on) {
     const char *t = "";

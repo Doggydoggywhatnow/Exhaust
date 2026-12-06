@@ -2542,8 +2542,8 @@ static void pane_menu(ExPanes *p, ExId group, float x, float y, void *u) {
     if (group != ex_ws_side_group(a->ws, EX_SIDE_RIGHT)) { ExMenuItem it = {"Open to the right", EX_ICON_NEW_NOTE, PM_RIGHT, 0, 0}; items[n++] = it; }       /* the sidebar's group is not split */
     { ExMenuItem it = {"Open in new window", EX_ICON_EXTERNAL, PM_WINDOW, 0, 0}; items[n++] = it; }
     if (is_note) {
-        { ExMenuItem it = {"Copy path from the vault folder", EX_ICON_CLIPBOARD, PM_COPY, 0, 1}; items[n++] = it; }
-        { ExMenuItem it = {"Copy path from the system root", EX_ICON_CLIPBOARD, PM_COPY_ABS, 0, 0}; items[n++] = it; }
+        { ExMenuItem it = {"Copy path from vault", EX_ICON_CLIPBOARD, PM_COPY, 0, 1}; items[n++] = it; }
+        { ExMenuItem it = {"Copy path from system root", EX_ICON_CLIPBOARD, PM_COPY_ABS, 0, 0}; items[n++] = it; }
         { ExMenuItem it = {"Show in the explorer", EX_ICON_FILES, PM_SHOW, 0, 0}; items[n++] = it; }
         { ExMenuItem it = {"Bookmark", EX_ICON_BOOKMARK, PM_BOOKMARK, 0, 0}; items[n++] = it; }
         { ExMenuItem it = {"Export to PDF...", EX_ICON_EXTERNAL, PM_EXPORT, 0, 0}; items[n++] = it; }

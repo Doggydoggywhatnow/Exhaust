@@ -1,4 +1,5 @@
 /* The dialogs (quick switcher, command palette, prompt, choice, confirmation) and the page preview. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -194,6 +195,16 @@ void dialog_popup(ExPanels *p, float x, float y, const PopupItem *items, size_t 
     for (i = 0; i < n; i++) if (items[i].sep_before) seps++;
     mh = ((float)n * 30.0f + (float)seps * 9.0f + 12.0f) * scale;
     ex_renderer_size(r, &ww, &wh);
+    {   /* wide enough for the longest label: the icon column, the text, a chevron and the padding (a label was cut by the fixed 270 px of a menu; a menu is never wider than the window) */
+        ExFont *mf = ex_ui_font(p->ui, EX_FONT_TOKEN_INTERFACE, 0);
+        ExFontMetrics fm;
+        if (mf && ex_text_metrics(r, mf, ex_ui_base_size(p->ui), &fm) == 0)
+            for (i = 0; i < n; i++) {
+                float need = (float)ex_px(r, 12) * 2.0f + (float)fm.line_height + ex_text_measure(r, mf, ex_ui_base_size(p->ui), items[i].label, strlen(items[i].label)) + (float)ex_px(r, 24) + (float)ex_px(r, 10);
+                if (need > mw) mw = need;
+            }
+        if (mw > (float)ww - 8.0f) mw = (float)ww - 8.0f;
+    }
     if (x + mw > (float)ww - 4.0f) x = (float)ww - mw - 4.0f;                 /* kept inside the window */
     if (y + mh > (float)wh - 4.0f) y = (float)wh - mh - 4.0f;
     if (x < 0) x = 0;
@@ -202,7 +213,7 @@ void dialog_popup(ExPanels *p, float x, float y, const PopupItem *items, size_t 
     root->width = ex_size_grow(); root->height = ex_size_grow();
     root->pad_x = px_to_units_exact(p, x); root->pad_y = px_to_units_exact(p, y);
     box = ex_widget_box(p->ui, 1, "Menu");
-    box->width = ex_size_px(p->ui, 270);
+    box->width = ex_size_px(p->ui, (int)ceilf(mw / scale));
     box->bg_token = EX_COLOR_SURFACE; box->border_token = EX_COLOR_BORDER; box->radius_token = EX_SIZE_RADIUS_LARGE;
     box->pad_x = 0.5f; box->pad_y = 0.5f; box->gap = 0;
     for (i = 0; i < n; i++) {
