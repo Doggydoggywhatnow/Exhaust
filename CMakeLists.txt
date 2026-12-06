@@ -1224,6 +1224,10 @@ add_test(NAME render_geometry COMMAND test_render_geometry)
 set_tests_properties(render_geometry PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_RENDER_DRIVER=software")
 
+add_executable(test_click tests/test_click.c)
+target_link_libraries(test_click PRIVATE exhaust_platform)
+add_test(NAME click_count COMMAND test_click)
+
 add_executable(test_text_fit tests/test_text_fit.c)
 target_link_libraries(test_text_fit PRIVATE exhaust_render)
 add_test(NAME text_fit COMMAND test_text_fit)

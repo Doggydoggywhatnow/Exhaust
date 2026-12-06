@@ -51,6 +51,12 @@ int ex_key_from_sdl(const union SDL_Event *event, ExKey *key, int *mods);
 /* Maps SDL's modifier state to EX_MOD_* bits. */
 int ex_mods_from_sdl(void);
 
+/* Counts the presses of a double or triple click (ISSUES 127). A press is the next of a series only if it comes within 400 ms of the last, is of the same button in the same
+ * window, and lands within `slop` pixels of the last press (the system's double-click distance, about 5 px on a screen of density 1): two quick clicks in different places are
+ * two single clicks, not a double click that selects a word. `x` and `y` are in the same unit as `slop`. Start with a zeroed tracker. Returns 1 for the first press of a series. */
+typedef struct ExClickTracker { unsigned long long time; float x, y; int count, button; unsigned window; } ExClickTracker;
+int ex_click_next(ExClickTracker *t, unsigned long long now_ms, float x, float y, int button, unsigned window, float slop);
+
 #ifdef __cplusplus
 }
 #endif

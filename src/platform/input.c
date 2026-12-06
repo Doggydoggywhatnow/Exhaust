@@ -102,3 +102,11 @@ int ex_key_from_sdl(const SDL_Event *e, ExKey *key, int *mods) {
     *key = k;
     return 1;
 }
+
+int ex_click_next(ExClickTracker *t, unsigned long long now_ms, float x, float y, int button, unsigned window, float slop) {
+    float dx = x - t->x, dy = y - t->y;
+    int same = t->count > 0 && now_ms - t->time < 400 && button == t->button && window == t->window && dx * dx + dy * dy <= slop * slop;
+    t->count = same ? t->count + 1 : 1;
+    t->time = now_ms; t->x = x; t->y = y; t->button = button; t->window = window;
+    return t->count;
+}

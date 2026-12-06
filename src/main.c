@@ -2388,12 +2388,15 @@ static void capture_tab_state(App *a);
 static ExId new_popout(App *a, ExId tab);
 static void enter_tab_window(App *a, ExId tab);
 static void leave_pop(App *a);
+static int title_commit_pending(App *a, ExId tab);
 static void cmd_toggle_reading(void *u) {
     App *a = u;
     ExId tab = ex_ws_group_active(a->ws, ex_ws_active_group(a->ws));
-    const ExTab *t = tab ? ex_ws_tab(a->ws, tab) : NULL;
+    const ExTab *t;
     const char *next;
     ExWidget *w;
+    if (tab && note_for_tab(a, tab) && !a->diff_doc && !title_commit_pending(a, tab)) return;    /* a name being typed in the title is made first: the swap would drop it (ISSUES 29) */
+    t = tab ? ex_ws_tab(a->ws, tab) : NULL;
     if (!t || !note_for_tab(a, tab) || a->diff_doc) return;
     if (is_reading(t->mode)) next = strcmp(ex_settings_get(a->settings, "editor", "default_mode"), "source") == 0 ? "source" : "live";
     else next = "reading";
@@ -3624,6 +3627,22 @@ static void title_commit(Title *t, int keep_focus) {
     if (keep_focus && t->ed) ex_ui_set_focus(a->ui, t->ed);
 }
 
+/* The name typed in the title of `tab` while the title has the focus is made now, as leaving the title does (ISSUES 29): a change that swaps the tab's content (editing and reading
+ * mode) frees the title without it ever losing the focus, and the name typed was dropped. Returns 0 if the tab is gone afterwards (an unnamed note that was named opens in a tab of
+ * its own), else 1. */
+static int title_commit_pending(App *a, ExId tab) {
+    ExWidget *c = ex_panes_content(a->panes, tab);
+    Title *t = c && (c->type == EX_WIDGET_EDITOR || c->type == EX_WIDGET_READING) && c->first_child ? c->first_child->owned : NULL;
+    if (t && t->path[0] && ex_ui_focus(a->ui) == t->w) {
+        size_t len = 0;
+        char *typed = ex_buffer_text(ex_doc_buffer(t->doc), &len), name[300];
+        note_name_of(t->path, name, sizeof name);
+        if (typed && strcmp(typed, name)) { free(typed); title_commit(t, 0); return ex_ws_tab(a->ws, tab) != NULL; }
+        free(typed);
+    }
+    return 1;
+}
+
 #define NAME_FORBIDDEN "\\/:#^[]|"
 
 /* The title is a file name: the characters a name cannot have are not typed (a bubble says which), the rest of a paste goes in. */
@@ -4498,7 +4517,7 @@ static int run_vault_manager(void) {
     ExSettings *settings;
     SDL_Event e;
     int clicks = 0;
-    Uint64 last_click = 0;
+    ExClickTracker click_track = {0};
     char *cfg = ex_platform_config_dir();
     int dark = 1;
     ExA11yAdapter *a11y;
@@ -4545,9 +4564,7 @@ static int run_vault_manager(void) {
                 float density = SDL_GetWindowPixelDensity(ex_renderer_window(r));
                 float x = (e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.x : e.button.x) * density, y = (e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.y : e.button.y) * density;
                 if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-                    Uint64 now = SDL_GetTicks();
-                    clicks = now - last_click < 400 ? clicks + 1 : 1;
-                    last_click = now;
+                    clicks = ex_click_next(&click_track, SDL_GetTicks(), x, y, e.button.button, (unsigned)e.button.windowID, 5.0f * density);       /* a click in another place is a new series (ISSUES 127) */
                     ex_ui_mouse(ui, ex_vaultscreen_root(screen), EX_MOUSE_DOWN, x, y, ex_mods_from_sdl(), clicks);
                 } else if (e.type == SDL_EVENT_MOUSE_BUTTON_UP) ex_ui_mouse(ui, ex_vaultscreen_root(screen), EX_MOUSE_UP, x, y, ex_mods_from_sdl(), clicks);
                 else if (e.motion.state & SDL_BUTTON_LMASK) ex_ui_mouse(ui, ex_vaultscreen_root(screen), EX_MOUSE_DRAG, x, y, ex_mods_from_sdl(), clicks);
@@ -4585,7 +4602,7 @@ int main(int argc, char **argv) {
     ExWidget *row, *col, *ribbon, *status, *left_content;
     ExPanesHooks hooks;
     int running = 1, clicks = 0;
-    Uint64 last_click = 0;
+    ExClickTracker click_track = {0};
     const char *intro = "Welcome to Exhaust.\n\nOpen a folder of notes with:  exhaust FOLDER\n\nEnglish, \xD8\xB9\xD8\xB1\xD8\xA8\xD9\x8A (Arabic), "
                         "\xD7\xA2\xD7\x91\xD7\xA8\xD7\x99\xD7\xAA (Hebrew), \xE4\xBD\xA0\xE5\xA5\xBD (Chinese), \xF0\x9F\x98\x80.\n";
 
@@ -4979,9 +4996,7 @@ int main(int argc, char **argv) {
                         } else ex_panels_context_menu(app.panels, app.root, x, y);
                     }
                 } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-                    Uint64 now = SDL_GetTicks();
-                    clicks = now - last_click < 400 ? clicks + 1 : 1;
-                    last_click = now;
+                    clicks = ex_click_next(&click_track, SDL_GetTicks(), x, y, e.button.button, (unsigned)e.button.windowID, 5.0f * density);       /* a click in another place is a new series (ISSUES 127) */
                     if (app.panels) ex_panels_pointer(app.panels, app.root, -1, -1, 0);       /* a click puts the page preview away */
                     if (input_root != app.root && ex_ui_widget_at(input_root, x, y) == input_root) { ex_panels_close_dialog(app.panels); break; }   /* outside the dialog */
                     ex_ui_mouse(app.ui, input_root, EX_MOUSE_DOWN, x, y, ex_mods_from_sdl(), clicks);
