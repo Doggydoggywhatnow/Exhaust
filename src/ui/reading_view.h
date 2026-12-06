@@ -35,6 +35,7 @@ float ex_readingview_measure(ExReadingView *v, ExRenderer *r, float width, float
 void ex_readingview_set_page_scale(ExReadingView *v, float f);   /* the readable width of the page grows with the text (slides); the text size itself comes with draw's base_size */
 float ex_readingview_scroll_y(const ExReadingView *v);
 void ex_readingview_set_scroll(ExReadingView *v, float y);
+void ex_readingview_set_table_foot(ExReadingView *v, float em);   /* room under every table, in em (the editor's Add row strip) */
 void ex_readingview_restore_scroll(ExReadingView *v, float y);   /* go to y after the first layout that has room to scroll (a restored session) */
 /* Lays out (if needed) for the viewport width and draws. */
 void ex_readingview_draw(ExReadingView *v, ExRenderer *r, const ExTheme *t, float base_size);

@@ -102,7 +102,7 @@ struct ExEditor {
     ExReadingView *bcap;                         /* the drawn block that took a press, until the release */
     int tc_valid, tc_ok; size_t tc_first; unsigned long tc_ver;   /* the last check that a drawn table's lines are all table rows (W5) */
     int tv_valid, tv_ok; uint32_t tv_hash; size_t tv_nc;          /* the last check that a drawn table's picture and source agree (W5) */
-    int cell_drag; size_t cell_s, cell_e, cell_anchor; float cell_tx;   /* a press in a cell: the drag stays in its text (W5) */
+    int cell_drag; size_t cell_s, cell_e, cell_anchor; float cell_tx; ExFont *cell_font;   /* a press in a cell: the drag stays in its text (W5) */
     int lp_pend, lp_skip; float lp_x, lp_y; char lp_target[300], lp_heading[200], lp_block[100];   /* a press on a link in live preview: it follows the link on release unless the pointer moved (GitHub 4, 6) */
     float cell_hs;                               /* how far the text of the active cell is scrolled sideways, as last drawn */
     struct { int on, adding, bad, drag, chips; size_t row; char name[200]; unsigned long ver; ExEditor *fe; ExDoc *fd;
@@ -190,6 +190,7 @@ static void pinfo_free(ExEditor *e);
 static void geometry(ExEditor *e, ExRenderer *r);
 static int sb_geom(ExEditor *e, ExRenderer *r, float *x, float *y, float *w, float *h, float *range_px, float *track);
 static int blocks_sync(ExEditor *e);
+#define TABLE_FOOT 1.6f                      /* the room under a drawn table for its Add row strip, in em (spreadsheet-like tables) */
 static size_t blocks_hidden(const ExEditor *e, size_t (*tmp)[2], size_t n);
 void ex_editor_free(ExEditor *e) {
     if (!e) return;
@@ -1289,6 +1290,7 @@ static BView *bview_get(ExEditor *e, size_t i) {
     free(t);
     if (!bv->v) return NULL;
     ex_readingview_set_inline(bv->v);
+    if (b->kind == BK_TABLE && !e->readonly) ex_readingview_set_table_foot(bv->v, TABLE_FOOT);   /* room for the Add row strip */
     ex_readingview_set_link_handler(bv->v, bview_link, e);
     if (e->have_media) ex_readingview_set_media(bv->v, &e->bmedia);
     bv->hash = b->hash; bv->kind = b->kind; bv->h = 0; bv->used = ++e->btick;
@@ -1330,6 +1332,9 @@ static size_t blocks_rows(ExEditor *e, ExRenderer *r, size_t l0, size_t l1, int 
 
 /* Draws the block whose first row is at y (the top of its first row, perhaps above the window). */
 static void cell_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, float top, int focused, int blink_on);
+static void table_chrome_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi);
+static void cell_goto(ExEditor *e, size_t line, size_t col, int at_end);
+static size_t cells_in_line(ExEditor *e, size_t line);
 static void props_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, int blink_on);
 static void blocks_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t i, float y, int lh, int focused, int blink_on) {
     BView *bv = bview_get(e, i);
@@ -1348,7 +1353,7 @@ static void blocks_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t i, 
     ex_readingview_draw(bv->v, r, t, e->size);
     if (ex_readingview_math_pending(bv->v) || ex_readingview_diagram_pending(bv->v)) ex_ui_request_frame();   /* the rest of its equations and diagrams come with the next frame */
     ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
-    if (e->blk[i].kind == BK_TABLE) cell_draw(e, r, t, i, top, focused, blink_on);               /* the cell that has the caret shows its text (W5) */
+    if (e->blk[i].kind == BK_TABLE) { table_chrome_draw(e, r, t, i); cell_draw(e, r, t, i, top, focused, blink_on); }               /* the cell that has the caret shows its text (W5) */
     else if (e->blk[i].kind == BK_PROPS) props_draw(e, r, t, i, blink_on);                        /* the marks of the properties and the edit box (W6b) */
 }
 
@@ -1526,6 +1531,7 @@ typedef struct CellGeom {
     float tx, inset;                         /* where the text starts (scrolled), and the room left of it */
     float caret_x, w_total;                  /* the caret and the whole text, from tx */
     char text[2048]; size_t n;               /* the source of the cell */
+    ExFont *font;                            /* the font its text is drawn in: bold in the header row, as the table draws it */
 } CellGeom;
 
 /* The geometry of the cell (line, col) of block bi; caret_off is the caret's offset in the cell, or (size_t)-1 for a cell that has none (its text starts at the left). */
@@ -1552,10 +1558,12 @@ static int cell_geom(ExEditor *e, ExRenderer *r, size_t bi, size_t line, size_t 
     if (g->n >= sizeof g->text) g->n = sizeof g->text - 1;
     g->n = ex_buffer_read(buf(e), cells[col].s, g->text, g->n);
     g->text[g->n] = 0;
-    g->w_total = ex_text_measure(r, e->font, e->size, g->text, g->n);
+    g->font = line == b->first ? ex_font_role(ex_renderer_fonts(r), EX_FONT_ROLE_TEXT, 1, 0) : NULL;
+    if (!g->font) g->font = e->font;
+    g->w_total = ex_text_measure(r, g->font, e->size, g->text, g->n);
     caret_in = caret_off == (size_t)-1 ? 0 : (caret_off < cells[col].s ? 0 : caret_off - cells[col].s);
     if (caret_in > g->n) caret_in = g->n;
-    g->caret_x = ex_text_measure(r, e->font, e->size, g->text, caret_in);
+    g->caret_x = ex_text_measure(r, g->font, e->size, g->text, caret_in);
     avail = cw - 2.0f * g->inset;
     {   /* long text scrolls so that the caret stays in view */
         float hs = 0;
@@ -1566,7 +1574,7 @@ static int cell_geom(ExEditor *e, ExRenderer *r, size_t bi, size_t line, size_t 
     return 1;
 }
 
-static size_t raw_offset_at(ExEditor *e, ExRenderer *r, const char *t, size_t n, float rel) {
+static size_t raw_offset_at(ExEditor *e, ExRenderer *r, ExFont *font, const char *t, size_t n, float rel) {
     size_t i = 0;
     float prev = 0;
     if (rel <= 0) return 0;
@@ -1574,7 +1582,7 @@ static size_t raw_offset_at(ExEditor *e, ExRenderer *r, const char *t, size_t n,
         size_t j = i + 1;
         float w;
         while (j < n && ((unsigned char)t[j] & 0xC0) == 0x80) j++;
-        w = ex_text_measure(r, e->font, e->size, t, j);
+        w = ex_text_measure(r, font, e->size, t, j);
         if (rel < (prev + w) / 2.0f) return i;
         prev = w; i = j;
     }
@@ -1600,18 +1608,18 @@ static void cell_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, f
         float x0, x1;
         if (a > g.n) a = g.n;
         if (z > g.n) z = g.n;
-        x0 = ex_text_measure(r, e->font, e->size, g.text, a); x1 = ex_text_measure(r, e->font, e->size, g.text, z);
+        x0 = ex_text_measure(r, g.font, e->size, g.text, a); x1 = ex_text_measure(r, g.font, e->size, g.text, z);
         ex_fill_rect(r, g.tx + x0, g.wy + (float)ex_px(r, 2), x1 - x0, g.ch - (float)ex_px(r, 4), ex_theme_color(t, EX_COLOR_SELECTION));
     }
     ty = g.wy + g.ch / 2.0f;
-    if (ex_text_metrics(r, e->font, e->size, &m) == 0) ty = g.wy + (g.ch - (float)m.line_height) / 2.0f;
-    ex_text_draw(r, e->font, e->size, g.tx, ty, g.text, g.n, ex_theme_color(t, EX_COLOR_TEXT));
+    if (ex_text_metrics(r, g.font, e->size, &m) == 0) ty = g.wy + (g.ch - (float)m.line_height) / 2.0f;
+    ex_text_draw(r, g.font, e->size, g.tx, ty, g.text, g.n, ex_theme_color(t, EX_COLOR_TEXT));
     if (focused && blink_on) {
         size_t off = ec.hi;                                               /* the caret is at the head of the selection */
         ExSel sl = ex_doc_sel(e->doc, 0);
         float cx;
         off = sl.head;
-        { size_t in = off > ec.c.s ? off - ec.c.s : 0; if (in > g.n) in = g.n; cx = g.tx + ex_text_measure(r, e->font, e->size, g.text, in); }
+        { size_t in = off > ec.c.s ? off - ec.c.s : 0; if (in > g.n) in = g.n; cx = g.tx + ex_text_measure(r, g.font, e->size, g.text, in); }
         ex_fill_rect(r, cx, g.wy + (float)ex_px(r, 3), bw, g.ch - (float)ex_px(r, 6), ex_theme_color(t, EX_COLOR_CURSOR));
     }
     ex_fill_rect(r, g.wx, g.wy, g.cw, bw, accent);                          /* the focus ring */
@@ -1619,6 +1627,96 @@ static void cell_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi, f
     ex_fill_rect(r, g.wx, g.wy, bw, g.ch, accent);
     ex_fill_rect(r, g.wx + g.cw - bw, g.wy, bw, g.ch, accent);
     ex_set_clip(r, (int)e->vx, (int)e->vy, (int)e->vw, (int)e->vh);
+}
+
+/* ---- the table as a spreadsheet: the active row and column, and the strips that add a row and a column ---- */
+
+/* Where a drawn table is in the window (its cells' rectangle, without the strip under it). */
+static int table_rect(ExEditor *e, ExRenderer *r, size_t bi, float *tx, float *ty, float *tw, float *th) {
+    const Blk *b = &e->blk[bi];
+    BView *bv = bview_find(e, bi);
+    size_t nc, i;
+    float x0 = 1e9f, x1 = 0, y1 = 0, cx, cy, cw, ch;
+    if (!bv || !bv->v || b->first >= e->wn) return 0;
+    nc = ex_readingview_cell_count(bv->v);
+    for (i = 0; i < nc; i++)
+        if (ex_readingview_cell(bv->v, i, NULL, NULL, &cx, &cy, &cw, &ch)) { if (cx < x0) x0 = cx; if (cx + cw > x1) x1 = cx + cw; if (cy + ch > y1) y1 = cy + ch; }
+    if (!nc || x1 <= x0) return 0;
+    *tx = e->vx + (float)pad_e(e, r) + x0;
+    *ty = e->vy + (float)vrow_of_line(e, b->first) * (float)line_height_px(e, r) - ts(e);
+    *tw = x1 - x0; *th = y1;
+    return 1;
+}
+
+/* The two strips of the active table: under it (add a row) and right of it (add a column; only when there is room). 1 for each that exists. */
+static int table_strips(ExEditor *e, ExRenderer *r, size_t bi, float *rx, float *ry, float *rw, float *rh, float *cx, float *cy, float *cw, float *ch, int *has_col) {
+    float tx, ty, tw, th, em = e->size * ex_renderer_scale(r), gap = (float)ex_px(r, 3), foot = TABLE_FOOT * em;
+    if (!table_rect(e, r, bi, &tx, &ty, &tw, &th)) return 0;
+    *rx = tx; *ry = ty + th + gap; *rw = tw; *rh = foot - 2.0f * gap;
+    *cx = tx + tw + gap; *cy = ty; *cw = 1.4f * em; *ch = th;
+    *has_col = *cx + *cw <= e->vx + e->vw - (float)pad_e(e, r) + 0.5f * em;
+    return 1;
+}
+
+static int active_table(ExEditor *e, ECell *ec) { return !e->readonly && edit_cell_src(e, ec) && table_view_ok(e, ec->bi); }
+
+static void strip_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, float x, float y, float w, float h) {
+    ExFontMetrics m;
+    float pw;
+    ExColor bg = ex_theme_color(t, EX_COLOR_SURFACE);
+    if (h <= 0 || w <= 0) return;
+    ex_fill_round_rect(r, x, y, w, h, (float)ex_px(r, 4), bg);
+    pw = ex_text_measure(r, e->font, e->size, "+", 1);
+    if (ex_text_metrics(r, e->font, e->size, &m) == 0) ex_text_draw(r, e->font, e->size, x + (w - pw) / 2.0f, y + (h - (float)m.line_height) / 2.0f, "+", 1, ex_theme_color(t, EX_COLOR_TEXT_MUTED));
+}
+
+/* Drawn over the table before the active cell: the active cell's row and column lightly tinted, and the strips. */
+static void table_chrome_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, size_t bi) {
+    ECell ec;
+    BView *bv;
+    float tx, ty, tw, th, rx, ry, rw, rh, cx, cy, cw, ch;
+    int has_col = 0;
+    size_t i, nc;
+    if (!active_table(e, &ec) || ec.bi != bi || !(bv = bview_find(e, bi)) || !table_rect(e, r, bi, &tx, &ty, &tw, &th)) return;
+    {   /* the row and the column of the active cell, as a spreadsheet shows them */
+        ExColor tint = ex_theme_color(t, EX_COLOR_SELECTION);
+        float x0 = e->vx + (float)pad_e(e, r);
+        tint.a = 70;
+        nc = ex_readingview_cell_count(bv->v);
+        for (i = 0; i < nc; i++) {
+            int row, col;
+            float x, y, w, h;
+            if (!ex_readingview_cell(bv->v, i, &row, &col, &x, &y, &w, &h)) continue;
+            if (((size_t)row == ec.vrow) != ((size_t)col == ec.col)) ex_fill_rect(r, x0 + x, ty + y, w, h, tint);
+        }
+    }
+    if (table_strips(e, r, bi, &rx, &ry, &rw, &rh, &cx, &cy, &cw, &ch, &has_col)) {
+        strip_draw(e, r, t, rx, ry, rw, rh);
+        if (has_col) strip_draw(e, r, t, cx, cy, cw, ch);
+    }
+}
+
+/* A press on a strip of the active table: a row below the last one, or a column right of the last one, and the caret in its first new cell. */
+static int table_chrome_press(ExEditor *e, ExRenderer *r, float x, float y) {
+    ECell ec;
+    Blk b;
+    float rx, ry, rw, rh, cx, cy, cw, ch;
+    int has_col = 0;
+    if (!active_table(e, &ec) || !table_strips(e, r, ec.bi, &rx, &ry, &rw, &rh, &cx, &cy, &cw, &ch, &has_col)) return 0;
+    b = e->blk[ec.bi];
+    if (x >= rx && x < rx + rw && y >= ry && y < ry + rh) {
+        cell_goto(e, b.last, 0, 1);
+        if (ex_doc_table(e->doc, EX_TBL_ROW_BELOW)) cell_goto(e, b.last + 1, 0, 1);
+        return 1;
+    }
+    if (has_col && x >= cx && x < cx + cw && y >= cy && y < cy + ch) {
+        size_t n = cells_in_line(e, b.first);
+        if (!n) return 1;
+        cell_goto(e, b.first, n - 1, 1);
+        if (ex_doc_table(e->doc, EX_TBL_COL_RIGHT)) cell_goto(e, b.first, n, 1);
+        return 1;
+    }
+    return 0;
 }
 
 /* The source line that is `step` rows from `line` in the table (the delimiter row is passed over), or (size_t)-1 outside it. */
@@ -1806,7 +1904,7 @@ static int cell_press(ExEditor *e, ExRenderer *r, float x, float y, int clicks) 
         cell_norm(&cells[col]);
         if (!cell_geom(e, r, (size_t)bi, line, col, active ? ex_doc_sel(e->doc, 0).head : (size_t)-1, &g)) return 0;
         if (!active) g.tx = g.wx + g.inset;
-        off = cells[col].s + raw_offset_at(e, r, g.text, g.n, x - g.tx);
+        off = cells[col].s + raw_offset_at(e, r, g.font, g.text, g.n, x - g.tx);
         a = z = off;
         if (clicks >= 3) { a = cells[col].s; z = cells[col].e; }
         else if (clicks == 2) {
@@ -1819,7 +1917,7 @@ static int cell_press(ExEditor *e, ExRenderer *r, float x, float y, int clicks) 
             sel.anchor = a; sel.head = z;
             ex_doc_set_selections(e->doc, &sel, 1);
         }
-        e->cell_drag = 1; e->cell_s = cells[col].s; e->cell_e = cells[col].e; e->cell_anchor = a; e->cell_tx = g.tx;
+        e->cell_drag = 1; e->cell_s = cells[col].s; e->cell_e = cells[col].e; e->cell_anchor = a; e->cell_tx = g.tx; e->cell_font = g.font;
         e->drag_anchor = a; e->dragging = 0;
         sync_goal(e, 1);
         e->last_vertical = 0;
@@ -1833,7 +1931,7 @@ static void cell_drag(ExEditor *e, ExRenderer *r, float x) {
     ExSel sel;
     if (n >= sizeof text) n = sizeof text - 1;
     n = ex_buffer_read(buf(e), e->cell_s, text, n);
-    off = e->cell_s + raw_offset_at(e, r, text, n, x - e->cell_tx);
+    off = e->cell_s + raw_offset_at(e, r, e->cell_font ? e->cell_font : e->font, text, n, x - e->cell_tx);
     sel.anchor = e->cell_anchor; sel.head = off;
     ex_doc_set_selections(e->doc, &sel, 1);
 }
@@ -3618,6 +3716,7 @@ void ex_editor_mouse(ExEditor *e, ExRenderer *r, ExMouse kind, float x, float y,
         if (kind == EX_MOUSE_DRAG) { cell_drag(e, r, x); return; }
         if (kind == EX_MOUSE_UP) { e->cell_drag = 0; return; }
     }
+    if (kind == EX_MOUSE_DOWN && e->nblk && !(mods & (EX_MOD_PRIMARY | EX_MOD_ALT | EX_MOD_SHIFT)) && table_chrome_press(e, r, x, y)) return;   /* the Add row and Add column strips */
     if (kind == EX_MOUSE_DOWN && e->nblk && !(mods & (EX_MOD_PRIMARY | EX_MOD_ALT | EX_MOD_SHIFT)) && cell_press(e, r, x, y, clicks)) return;
     if (e->lp_pend) {                                                                      /* a press on a link in live preview (GitHub 4, 6): a click follows it, a drag selects */
         float dx = x - e->lp_x, dy = y - e->lp_y, slop = (float)ex_px(r, 4);
@@ -4171,6 +4270,16 @@ int ex_editor_context_at(ExEditor *e, ExRenderer *r, float x, float y, int point
     n = ex_doc_sel_count(e->doc);
     if (pointer) {
         int inside = 0;
+        ExSel keep = ex_doc_sel(e->doc, 0);
+        if (n == 1 && !e->readonly && e->blocks_on && e->mode == EX_EDITOR_LIVE && cell_press(e, r, x, y, 1)) {   /* a cell of a drawn table: the caret goes into the cell under the pointer, as a spreadsheet selects it */
+            size_t a = keep.anchor < keep.head ? keep.anchor : keep.head, b = keep.anchor < keep.head ? keep.head : keep.anchor;
+            e->cell_drag = 0;
+            off = ex_doc_sel(e->doc, 0).head;
+            if (a != b && off >= a && off <= b) ex_doc_set_selections(e->doc, &keep, 1);   /* a right click on the selected text keeps it */
+            else ex_doc_seal(e->doc);
+            n = 1;
+            goto picked;
+        }
         off = point_to_offset(e, r, x, y);
         for (i = 0; i < n; i++) {
             ExSel s = ex_doc_sel(e->doc, i);
@@ -4181,6 +4290,7 @@ int ex_editor_context_at(ExEditor *e, ExRenderer *r, float x, float y, int point
     } else {
         off = ex_doc_sel(e->doc, ex_doc_primary(e->doc)).head;
     }
+picked:
     for (i = 0; i < n; i++) { ExSel s = ex_doc_sel(e->doc, i); if (s.anchor != s.head) c->has_selection = 1; }
     if (e->spell && e->mode != EX_EDITOR_PLAIN) {
         size_t st, en, nx, ms[64], me[64], k, nm;

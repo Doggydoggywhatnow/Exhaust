@@ -8,7 +8,8 @@
 #include "exhaust_spell.h"
 #include "panels_internal.h"
 
-enum { M_SUG0 = 1, M_SUG_N = 5, M_ADD = 10, M_IGNORE, M_OPEN = 20, M_COPY_LINK, M_CUT = 30, M_COPY, M_PASTE, M_PASTE_PLAIN, M_SELECT_ALL, M_EDIT_NOTE = 40, M_TBL_INSERT = 50, M_TBL_ROW_BELOW, M_TBL_COL_RIGHT, M_TBL_DEL_ROW, M_TBL_DEL_COL };
+enum { M_SUG0 = 1, M_SUG_N = 5, M_ADD = 10, M_IGNORE, M_OPEN = 20, M_COPY_LINK, M_CUT = 30, M_COPY, M_PASTE, M_PASTE_PLAIN, M_SELECT_ALL, M_EDIT_NOTE = 40, M_TBL_INSERT = 50, M_TBL_SUB_ROW, M_TBL_SUB_COL,
+       M_TBL = 60 /* M_TBL + an ExTableCmd: one of the table's edits */ };
 
 /* The menu that is open (there is only ever one popup). The strings of the entries live here until the popup is closed. */
 static struct {
@@ -16,7 +17,8 @@ static struct {
     ExEditorContext c;
     char sug[M_SUG_N][EX_SPELL_WORD_MAX], lab[M_SUG_N][EX_SPELL_WORD_MAX + 8];       /* the word to put in, and its label cut to the room of the menu */
     size_t nsug;
-    char target[300], heading[160], block[120], full[600];                          /* the link under the menu: its parts, and as written (Note#Heading) */
+    char target[300], heading[160], block[120], full[600];
+    float x, y;                                                                     /* where the menu opened: a submenu opens beside it */                          /* the link under the menu: its parts, and as written (Note#Heading) */
 } g;
 
 void ex_panels_set_editor_menu_host(ExPanels *p, const ExEditorMenuHost *h) {
@@ -34,6 +36,28 @@ static void link_text(void) {
     size_t n = (size_t)snprintf(g.full, sizeof g.full, "%s", g.target);
     if (g.heading[0] && n < sizeof g.full) n += (size_t)snprintf(g.full + n, sizeof g.full - n, "#%s", g.heading);
     if (g.block[0] && n < sizeof g.full) snprintf(g.full + n, sizeof g.full - n, "#%s%s", g.block[0] == '^' ? "" : "^", g.block);
+}
+
+/* The Row and Column submenus of a table: the edits a spreadsheet keeps one level down (move, duplicate, align). Only those that apply. */
+static void menu_done(ExPanels *p, int id, void *arg);
+static void table_submenu(ExPanels *p, ExEditor *e, int column) {
+    static const struct { const char *label; int act; int sep; } rows[] = {
+        {"Duplicate row", EX_TBL_DUP_ROW, 0}, {"Move row up", EX_TBL_MOVE_ROW_UP, 1}, {"Move row down", EX_TBL_MOVE_ROW_DOWN, 0}},
+    cols[] = {
+        {"Duplicate column", EX_TBL_DUP_COL, 0}, {"Move column left", EX_TBL_MOVE_COL_LEFT, 1}, {"Move column right", EX_TBL_MOVE_COL_RIGHT, 0},
+        {"Align left", EX_TBL_ALIGN_LEFT, 1}, {"Align center", EX_TBL_ALIGN_CENTER, 0}, {"Align right", EX_TBL_ALIGN_RIGHT, 0}};
+    PopupItem items[8];
+    size_t n = 0, i, k = column ? sizeof cols / sizeof cols[0] : sizeof rows / sizeof rows[0];
+    int sep = 0;
+    for (i = 0; i < k; i++) {
+        const char *l = column ? cols[i].label : rows[i].label;
+        int act = column ? cols[i].act : rows[i].act, s = column ? cols[i].sep : rows[i].sep;
+        sep |= s;
+        if (!ex_editor_table_can(e, (ExTableCmd)act)) continue;
+        { PopupItem it = {l, EX_ICON_NONE, M_TBL + act, 0, sep && n > 0, 0}; items[n++] = it; }
+        sep = 0;
+    }
+    if (n) dialog_popup(p, g.x + (float)ex_px(ex_ui_renderer(p->ui), 200), g.y, items, n, menu_done, NULL);
 }
 
 static void menu_done(ExPanels *p, int id, void *arg) {
@@ -74,16 +98,15 @@ static void menu_done(ExPanels *p, int id, void *arg) {
     case M_PASTE_PLAIN: ex_editor_perform(e, r, EX_ACT_PASTE_PLAIN, 0); break;
     case M_SELECT_ALL: ex_editor_perform(e, r, EX_ACT_SELECT_ALL, 0); break;
     case M_TBL_INSERT: ex_editor_format(e, EX_FMT_TABLE); break;              /* the same edits as the commands of the palette (ISSUES 134) */
-    case M_TBL_ROW_BELOW: ex_editor_table(e, EX_TBL_ROW_BELOW); break;
-    case M_TBL_COL_RIGHT: ex_editor_table(e, EX_TBL_COL_RIGHT); break;
-    case M_TBL_DEL_ROW: ex_editor_table(e, EX_TBL_DEL_ROW); break;
-    case M_TBL_DEL_COL: ex_editor_table(e, EX_TBL_DEL_COL); break;
-    default: break;
+    case M_TBL_SUB_ROW: case M_TBL_SUB_COL: table_submenu(p, e, id == M_TBL_SUB_COL); break;
+    default:
+        if (id >= M_TBL && id < M_TBL + EX_TBL_COUNT) ex_editor_table(e, (ExTableCmd)(id - M_TBL));
+        break;
     }
 }
 
 int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, float y, int pointer) {
-    ExMenuItem items[24];
+    PopupItem items[32];
     size_t n = 0, i;
     ExRenderer *r;
     const ExEditorMenuHost *h = &p->emhost;
@@ -91,8 +114,8 @@ int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, flo
     r = ex_ui_renderer(p->ui);
     memset(&g, 0, sizeof g);
     g.root = root; g.w = w;
-#define ITEM(label, icon, id, sep) do { ExMenuItem it_ = {label, icon, id, 0, sep}; items[n++] = it_; } while (0)
-#define ITEM_DANGER(label, icon, id, sep) do { ExMenuItem it_ = {label, icon, id, 1, sep}; items[n++] = it_; } while (0)
+#define ITEM(label, icon, id, sep) do { PopupItem it_ = {label, icon, id, 0, sep, 0}; items[n++] = it_; } while (0)
+#define ITEM_DANGER(label, icon, id, sep) do { PopupItem it_ = {label, icon, id, 1, sep, 0}; items[n++] = it_; } while (0)
     if (w->type == EX_WIDGET_READING && w->reading) {
         if (pointer && ex_reading_internal_link_at(w, x, y, g.target, sizeof g.target) && g.target[0]) {
             snprintf(g.full, sizeof g.full, "%s", g.target);                       /* the reading view gives the link as written already */
@@ -136,16 +159,22 @@ int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, flo
         }
         if (!c->readonly && ex_editor_mode(w->editor) != EX_EDITOR_PLAIN) {         /* a note: a table is made from here, and a table's rows and columns are edited (ISSUES 134) */
             ExEditor *e = w->editor;
-            if (ex_editor_table_can(e, EX_TBL_ROW_BELOW)) {
-                ITEM("Add row below", EX_ICON_NONE, M_TBL_ROW_BELOW, 1);
-                if (ex_editor_table_can(e, EX_TBL_COL_RIGHT)) ITEM("Add column to the right", EX_ICON_NONE, M_TBL_COL_RIGHT, 0);
-                if (ex_editor_table_can(e, EX_TBL_DEL_ROW)) ITEM_DANGER("Delete row", EX_ICON_TRASH, M_TBL_DEL_ROW, 0);
-                if (ex_editor_table_can(e, EX_TBL_DEL_COL)) ITEM_DANGER("Delete column", EX_ICON_TRASH, M_TBL_DEL_COL, 0);
+            if (ex_editor_table_can(e, EX_TBL_ROW_BELOW)) {                     /* a table: the edits of a spreadsheet's menu; move, duplicate and align one level down */
+                static const struct { const char *label; int act; } add[] = {
+                    {"Add row above", EX_TBL_ROW_ABOVE}, {"Add row below", EX_TBL_ROW_BELOW}, {"Add column to the left", EX_TBL_COL_LEFT}, {"Add column to the right", EX_TBL_COL_RIGHT}};
+                int first = 1;
+                for (i = 0; i < sizeof add / sizeof add[0]; i++)
+                    if (ex_editor_table_can(e, (ExTableCmd)add[i].act)) { ITEM(add[i].label, EX_ICON_NONE, M_TBL + add[i].act, first); first = 0; }
+                { PopupItem it_ = {"Row", EX_ICON_NONE, M_TBL_SUB_ROW, 0, 1, 1}; items[n++] = it_; }
+                { PopupItem it_ = {"Column", EX_ICON_NONE, M_TBL_SUB_COL, 0, 0, 1}; items[n++] = it_; }
+                if (ex_editor_table_can(e, EX_TBL_DEL_ROW)) ITEM_DANGER("Delete row", EX_ICON_TRASH, M_TBL + EX_TBL_DEL_ROW, 1);
+                if (ex_editor_table_can(e, EX_TBL_DEL_COL)) ITEM_DANGER("Delete column", EX_ICON_TRASH, M_TBL + EX_TBL_DEL_COL, !ex_editor_table_can(e, EX_TBL_DEL_ROW));
             } else ITEM("Insert table", EX_ICON_NONE, M_TBL_INSERT, 1);
         }
     } else return 0;
 #undef ITEM
 #undef ITEM_DANGER
-    ex_panels_popup(p, x, y, items, n, menu_done, NULL);
+    g.x = x; g.y = y;
+    dialog_popup(p, x, y, items, n, menu_done, NULL);
     return 1;
 }

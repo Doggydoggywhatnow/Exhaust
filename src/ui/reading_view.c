@@ -72,6 +72,7 @@ struct ExReadingView {
     int press_link, press_toggle;
     float base_size;
     char *src; size_t src_len;         /* the text last given, kept to build the page again when the line-break setting changes */
+    float foot_em;                     /* room left under a table, in em, for the editor's Add row strip (ex_readingview_set_table_foot) */
     int inline_mode;                   /* drawn inside an editor, in the room of one block: no margin, no column, its height is its content (ex_readingview_set_inline) */
     int strict, unlimited;             /* strict_line_breaks; readable_line_length off (the page is as wide as the pane) */
     int props;                         /* properties_in_document: 0 visible, 1 hidden (until the application says), 2 source */
@@ -300,6 +301,7 @@ void ex_readingview_set_options(ExReadingView *v, int strict_line_breaks, int re
 }
 /* A view that is one block of an editor's live preview (a table, an equation, a diagram, a picture): no margin and no column, as wide as the room it is given. */
 static void layout(ExReadingView *v, ExRenderer *r, float avail_w);
+void ex_readingview_set_table_foot(ExReadingView *v, float em) { if (v && v->foot_em != em) { v->foot_em = em; v->dirty = 1; } }
 void ex_readingview_set_inline(ExReadingView *v) { if (v && !v->inline_mode) { v->inline_mode = 1; v->dirty = 1; } }
 /* Lays the page out for a width (if that is not done) and returns its height; the equations and diagrams it still has to make (a layout makes a few each time) can change it. */
 float ex_readingview_measure(ExReadingView *v, ExRenderer *r, float width, float base_size) {
@@ -845,7 +847,7 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
                         memset(&op, 0, sizeof op);
                         op.kind = OP_TEXT; op.x = xx; op.y = y + 0.25f * em; op.w = w; op.h = rowh; op.text = tx; op.len = strlen(tx); op.font = font_for(&L, st); op.size = L.base;
                         op.fg = (s->kind == EX_RSK_LINK_EXTERNAL || s->kind == EX_RSK_LINK_INTERNAL) ? EX_COLOR_LINK : EX_COLOR_TEXT; op.flags = st | ((s->kind == EX_RSK_LINK_EXTERNAL || s->kind == EX_RSK_LINK_INTERNAL) ? EX_RS_UNDERLINE : 0) | 0x1000;
-                        op.link = (s->kind == EX_RSK_LINK_EXTERNAL || s->kind == EX_RSK_LINK_INTERNAL) ? add_link(v, s->kind, s->target) : -1; op.toggle = -1;
+                        op.link = (s->kind == EX_RSK_LINK_EXTERNAL || s->kind == EX_RSK_LINK_INTERNAL) ? add_link(v, s->kind, s->target) : -1; op.toggle = -1; op.bg = -1;       /* no box behind the text: the header row's shade shows through */
                         if (rb->cells[c].align == 2) op.x = x + (cw[c] - w) / 2.0f; else if (rb->cells[c].align == 3) op.x = x + cw[c] - w - 0.25f * em;
                         if (xx + w > x + cw[c]) op.w = x + cw[c] - xx;
                         push_op(&v->ops, &v->nops, &v->capops, &op);
@@ -860,10 +862,27 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
                     x += cw[c];
                 }
                 for (ti = tc0; ti < v->ntcells; ti++) v->tcells[ti].h = rh;      /* every cell of the row is as high as the row */
+                {   /* a grid as a spreadsheet draws it: a line on the left of every column and at the right edge, and the header row shaded */
+                    Op vl;
+                    float vx = L.x_left;
+                    memset(&vl, 0, sizeof vl);
+                    vl.kind = OP_RULE; vl.y = y; vl.w = 1.0f * scale; vl.h = rh; vl.fg = EX_COLOR_BORDER; vl.link = -1; vl.toggle = -1;
+                    for (c = 0; c <= cols; c++) {
+                        vl.x = c == cols ? L.x_left + total - 1.0f * scale : vx;
+                        push_op(&v->ops, &v->nops, &v->capops, &vl);
+                        if (c < cols) vx += cw[c];
+                    }
+                    if (rb->header_row) {
+                        Op hb;
+                        memset(&hb, 0, sizeof hb);
+                        hb.kind = OP_RECT; hb.x = L.x_left; hb.y = y; hb.w = total; hb.h = rh; hb.bg = EX_COLOR_SURFACE; hb.link = -1; hb.toggle = -1;
+                        push_op(&v->back, &v->nback, &v->capback, &hb);
+                    }
+                }
                 y += rh;
             }
             { Op line; memset(&line, 0, sizeof line); line.kind = OP_RULE; line.x = L.x_left; line.y = y - 1.0f * scale; line.w = total; line.h = 1.0f * scale; line.fg = EX_COLOR_BORDER; line.link = -1; line.toggle = -1; push_op(&v->ops, &v->nops, &v->capops, &line); }
-            L.y = y;
+            L.y = y + v->foot_em * em;
             free(cw); free(mw);
             (void)rows;
             i = j - 1;

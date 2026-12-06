@@ -797,6 +797,24 @@ int main(void) {
             lines += now && now[0] == '|';
             CHECK(lines == 4);                                                       /* the header, the delimiter row and two body rows */
             free(now);
+            /* the spreadsheet's entries: add above and left, and the Row and Column submenus (move, duplicate, align) */
+            at_offset(ed, rr, cell, &x, &y);
+            CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+            ov = ex_panels_overlay(F.p);
+            CHECK(menu_has(ov, "Add row above") && menu_has(ov, "Add column to the left") && menu_has(ov, "Row") && menu_has(ov, "Column"));
+            pick(ov, "", "Column");
+            ov = ex_panels_overlay(F.p);
+            CHECK(menu_has(ov, "Align center") && menu_has(ov, "Duplicate column") && menu_has(ov, "Move column right") && !menu_has(ov, "Move column left") && !menu_has(ov, "Add row below"));
+            pick(ov, "", "Align center");
+            now = doc_text(doc);
+            CHECK(now && strstr(now, "\n| :-: | --- |\n") != NULL);                         /* the first column is centred */
+            free(now);
+            at_offset(ed, rr, cell, &x, &y);
+            CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+            pick(ex_panels_overlay(F.p), "", "Row");
+            ov = ex_panels_overlay(F.p);
+            CHECK(menu_has(ov, "Duplicate row") && menu_has(ov, "Move row down") && !menu_has(ov, "Align center"));
+            ex_panels_close_dialog(F.p);
             at_offset(ed, rr, cat + 1, &x, &y);
             CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
             ov = ex_panels_overlay(F.p);

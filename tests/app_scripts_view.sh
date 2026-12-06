@@ -203,6 +203,16 @@ frame=$(python3 -I "$work/cell_frame.py" "$work/menu_table.ppm" 2>/dev/null)
 if [ "$(cat "$vault/N.md")" = "$(printf '# Notes\n\nSome words here.\n\n| x| y|\n|---|---|\n| | |\n\nAfter the table.')" ] && [ -n "$frame" ] && [ "$frame" -gt 100 ]; then echo "ok: the right-click menu's Insert table writes a drawn table with blank lines round it, and typing and Tab fill its cells ($frame pixels of the cell frame)"; else echo "FAILED: Insert table (frame pixels '$frame'); the note is:"; cat "$vault/N.md"; fail=1; fi
 reset_state
 
+# A table as a spreadsheet: with a cell active, the strip under the table adds a row and the strip right of it a column (the caret goes into the new cell);
+# a right click on a body cell makes it the active cell, and the menu's Column submenu aligns that column
+vault="$work/sheet"; rm -rf "$vault"; mkdir -p "$vault"
+printf '# Notes\n\n| Name | Qty | Price |\n|---|--:|--:|\n| Apples | 3 | 1.20 |\n| Pears | 12 | 0.80 |\n\nEnd.\n' > "$vault/G.md"
+reset_state
+printf 'wait 1500\nmove 380 230\ndown 380 230\nup 380 230\nwait 300\nmove 420 322\ndown 420 322\nup 420 322\nwait 300\ntext Kiwi\nwait 300\nmove 514 256\ndown 514 256\nup 514 256\nwait 300\ntext Note\nwait 300\nrdown 360 258\nwait 400\nmove 435 475\ndown 435 475\nup 435 475\nwait 400\nmove 650 385\ndown 650 385\nup 650 385\nwait 1600\nquit\n' > "$work/sheet.script"
+EXHAUST_OPEN=G.md EXHAUST_SCRIPT="$work/sheet.script" $lim "$exe" "$vault" >"$work/sheet.log" 2>&1
+if grep -q '^| Kiwi ' "$vault/G.md" && grep -q '^| Name .*| Note *|$' "$vault/G.md" && grep -q '^| :-*: |' "$vault/G.md"; then echo "ok: a table's strips add a row and a column, and a right click's Column submenu aligns the clicked cell's column"; else echo "FAILED: the table as a spreadsheet (strips, right click, Column submenu); the note is:"; cat "$vault/G.md"; fail=1; fi
+reset_state
+
 # The right-click menu of a tab (ISSUES 44): it is the pane's menu, with Move to right sidebar; the tab ends up in the right sidebar's group and the main pane has none
 vault="$work/tab_menu"; rm -rf "$vault"; mkdir -p "$vault"
 printf '# Notes\n\nSome words here.\n' > "$vault/N.md"
