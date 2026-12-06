@@ -145,6 +145,13 @@ int main(void) {
     T("| a \\| b | c |\n|---|---|\n| " S "1 | 2 |\n", EX_TBL_DEL_COL, "| c   |\n| --- |\n| " S "2   |\n");   /* an escaped pipe does not split a cell */
     T("| a | b |\r\n|---|---|\r\n| " S "1 | 2 |\r\n", EX_TBL_ROW_BELOW, "| a | b |\r\n|---|---|\r\n| 1 | 2 |\r\n| " S "    |     |\r\n");   /* CRLF is kept */
     T("| a | b |\n|---|---|\n| 1 | 2 | 3 |\n| " S "x |\n", EX_TBL_COL_RIGHT, "| a   |     | b   |     |\n| --- | --- | --- | --- |\n| 1   |     | 2   | 3   |\n| x   | " S "    |     |     |\n"); /* no cell is lost */
+    /* ISSUES 45: a width is the columns a cell takes in a monospace display, so a cell of wide (Chinese, Japanese, Korean, emoji) characters is two columns for each, and a combining mark none */
+    T("Intro\n| " S "\xE5\x90\x8D\xE5\x89\x8D | n |\n|---|---|\n| a | 1 |\nOutro\n", EX_TBL_COL_RIGHT,
+      "Intro\n| \xE5\x90\x8D\xE5\x89\x8D | " S "    | n   |\n| ---- | --- | --- |\n| a    |     | 1   |\nOutro\n");
+    T("Intro\n| " S "e\xCC\x81 | n |\n|---|---|\n| a | 1 |\nOutro\n", EX_TBL_COL_RIGHT,                          /* e and a combining acute: one column */
+      "Intro\n| e\xCC\x81   | " S "    | n   |\n| --- | --- | --- |\n| a   |     | 1   |\nOutro\n");
+    T("Intro\n| " S "\xF0\x9F\x98\x80\xF0\x9F\x98\x80 | n |\n|---|---|\n| a | 1 |\nOutro\n", EX_TBL_COL_RIGHT,   /* two emoji: four columns */
+      "Intro\n| \xF0\x9F\x98\x80\xF0\x9F\x98\x80 | " S "    | n   |\n| ---- | --- | --- |\n| a    |     | 1   |\nOutro\n");
     {   /* a command applies to the primary caret only, and a caret on a line far from the table's start counts */
         ExDoc *d = doc_from("para\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | " S "4 |\n\nafter\n");
         if (!ex_doc_table(d, EX_TBL_DEL_ROW)) { failures++; fputs("a caret in the last row of a table in the middle of a note\n", stderr); }

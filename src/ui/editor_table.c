@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "exhaust_editor.h"
+#include "exhaust_text.h"
 
 typedef struct Text { char *t; size_t len; size_t *ls; size_t nl; } Text;
 
@@ -155,7 +156,20 @@ static void tbl_free(Tbl *t) {
     memset(t, 0, sizeof *t);
 }
 
-static size_t cps(const char *p, size_t n) { size_t i, k = 0; for (i = 0; i < n; i++) if (((unsigned char)p[i] & 0xC0) != 0x80) k++; return k; }
+/* The columns a code point takes in a monospace display (ISSUES 45): 0 for a combining mark, a joiner or a variation selector, 2 for the East Asian wide and fullwidth forms and the
+ * emoji, else 1. The cells of a table are padded to this, as other table formatters do, so a table with Chinese, Japanese, Korean or emoji text lines up. */
+static int cp_cols(uint32_t c) {
+    if (c < 0x300) return 1;
+    if ((c >= 0x300 && c <= 0x36F) || (c >= 0x483 && c <= 0x489) || (c >= 0x591 && c <= 0x5BD) || (c >= 0x610 && c <= 0x61A) || (c >= 0x64B && c <= 0x65F) || (c >= 0x1AB0 && c <= 0x1AFF) ||
+        (c >= 0x1DC0 && c <= 0x1DFF) || (c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x2064) || (c >= 0x20D0 && c <= 0x20FF) ||
+        (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xFE20 && c <= 0xFE2F) || c == 0xFEFF || (c >= 0xE0100 && c <= 0xE01EF)) return 0;
+    if ((c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0x303E) || (c >= 0x3041 && c <= 0x33FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) ||
+        (c >= 0xA000 && c <= 0xA4CF) || (c >= 0xA960 && c <= 0xA97F) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE6F) ||
+        (c >= 0xFF00 && c <= 0xFF60) || (c >= 0xFFE0 && c <= 0xFFE6) || (c >= 0x1F300 && c <= 0x1F64F) || (c >= 0x1F680 && c <= 0x1F6FF) || (c >= 0x1F900 && c <= 0x1FAFF) ||
+        (c >= 0x20000 && c <= 0x3FFFD)) return 2;
+    return 1;
+}
+static size_t cps(const char *p, size_t n) { size_t i = 0, k = 0; while (i < n) k += (size_t)cp_cols(ex_utf8_decode(p, n, &i)); return k; }
 
 static int align_of(const Text *x, const Cell *c) {
     int l = c->s < c->e && x->t[c->s] == ':', r = c->e > c->s && x->t[c->e - 1] == ':' && (c->e - c->s > 1 || !l);
