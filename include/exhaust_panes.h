@@ -65,6 +65,8 @@ void ex_panes_update(ExPanes *p);
 void ex_panes_replace_content(ExPanes *p, ExId tab, ExWidget *content);
 /* The content widget of a tab if it has been created. */
 ExWidget *ex_panes_content(ExPanes *p, ExId tab);
+/* The tab whose tab button is, or holds, widget w (what the pointer is over); 0 if w is not part of a tab button (the close mark is not). For the right-click menu of a tab. */
+ExId ex_panes_tab_of_widget(ExPanes *p, const ExWidget *w);
 /* The pane (group) that is under a window position (after the last layout), or 0. */
 ExId ex_panes_group_at(ExPanes *p, float x, float y);
 /* Shows or hides the header strip of every pane (the setting [interface] show_tab_title_bar). Shown by default. */

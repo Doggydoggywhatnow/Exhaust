@@ -703,11 +703,15 @@ void ex_ui_layout(ExUi *ui, ExWidget *root, float width, float height) {
                     ExFont *f = ex_ui_font(ui, e->font_token, e->bold);
                     float col_x = e->x, col_w = e->w;
                     if (e->text_max > 0) {                       /* the readable line length: the text is a centered column, and so is the title above it */
-                        float mw = (float)ex_px(ui->r, e->text_max);
+                        float mw = (float)ex_px(ui->r, e->text_max * (ui->base_size > 0 ? ui->base_size / 16.0f : 1.0f) * (e->text_scale > 0 ? e->text_scale : 1.0f));   /* as wide as the text is big (ISSUES 87): 45 em */
                         if (mw >= 120.0f && e->w > mw) { col_x = e->x + (e->w - mw) / 2.0f; col_w = mw; }
                     }
                     ex_editor_set_head(e->editor, e->first_child ? e->first_child->h : 0);       /* a child (the inline title) sits above the text and scrolls with it */
-                    if (e->first_child) { e->first_child->x = col_x; e->first_child->w = col_w; e->first_child->y = e->y - ex_editor_scroll_y(e->editor); }
+                    if (e->first_child) {
+                        float nums = (float)ex_editor_numbers_inset(e->editor, ui->r);        /* line numbers move the text right, and the title with it (ISSUES 87) */
+                        if (nums > col_w - 120.0f) nums = 0.0f;
+                        e->first_child->x = col_x + nums; e->first_child->w = col_w - nums; e->first_child->y = e->y - ex_editor_scroll_y(e->editor);
+                    }
                     ex_editor_set_font(e->editor, f, ui->base_size * (e->text_scale > 0 ? e->text_scale : 1.0f), ex_theme_size(ui->theme, EX_SIZE_LINE_HEIGHT));
                     if (e->parent && (e->parent->type == EX_WIDGET_EDITOR || e->parent->type == EX_WIDGET_READING) && e->y < e->parent->y) {   /* a title scrolled partly above its editor: only the part inside is drawn */
                         float d = e->parent->y - e->y;

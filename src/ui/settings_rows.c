@@ -16,6 +16,7 @@ static const ExSettingsRow rows[] = {
     /* ---- General ---- */
     { "general", "Exhaust", NULL, NULL, EX_ROW_INFO, "Version", "Exhaust never checks for updates on its own. A button to check by hand is planned.", 0, 0, 0, "Check for updates" },
     U("general", "Exhaust", "general", "language", "Language", "The language of the menus and messages, as a language code. Only English (en) comes with this version. Not in this version."),
+    S("general", "Dates", "general", "first_day_of_week", "First day of the week", "The day weeks start on in the calendar that picks a date.", "Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday"),
     U("general", "Advanced", "general", "startup_notice", "Tell me if starting is slow", "Show a notice when opening a vault takes longer than expected, with what took the time. Not in this version."),
     U("general", "Advanced", "general", "command_line", "Command line", "Control Exhaust from a terminal. Not in this version."),
     U("general", "Advanced", "general", "hardware_acceleration", "Hardware acceleration", "Draw with the graphics card. Turning it off makes drawing slower. Not in this version."),

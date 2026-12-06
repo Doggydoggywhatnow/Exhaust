@@ -2,6 +2,7 @@
  * no wider than 720 px at 100%, the title above it lines up with it, and off the text takes the whole pane), line_numbers (the text
  * moves right by the width of the numbers and wraps at the narrower room), indent_guides (drawn without disturbing the text, and
  * only for indented lines), and strict_line_breaks (a single line break is a line break in the reading model, or a blank). */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,6 +76,18 @@ int main(void) {
         CHECK(h_narrow > ex_editor_content_height(e, r));
         ed->text_max = 720.0f;
         ex_ui_layout(ui, root, 1400, 600);
+    }
+    /* the column is as wide as the text is big (ISSUES 87): a text size of 24 makes it 1.5 times as wide, so the text starts further left */
+    {
+        float x_16 = x_nums, x_24;
+        ex_ui_set_base_size(ui, 24.0f);
+        ex_ui_layout(ui, root, 1400, 600);
+        caret_x(e, r, &x_24);
+        CHECK(x_24 < x_16 - 80.0f);                                           /* (1400 - 720) / 2 = 340 against (1400 - 1080) / 2 = 160 */
+        ex_ui_set_base_size(ui, 16.0f);
+        ex_ui_layout(ui, root, 1400, 600);
+        caret_x(e, r, &x_nums);
+        CHECK(fabsf(x_nums - x_16) < 1.0f);
     }
     /* a pane narrower than the column: nothing changes */
     ex_ui_layout(ui, root, 500, 600);

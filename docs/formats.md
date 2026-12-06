@@ -27,6 +27,7 @@ A plain text INI file in the vault's `.exhaust` folder (and a global copy in the
 | --- | --- | --- | --- |
 | `language` | string | `en` | 0.1.0 |
 | `startup_notice` | bool | `false` | 0.1.0 |
+| `first_day_of_week` | enum(sunday\|monday\|tuesday\|wednesday\|thursday\|friday\|saturday) | `sunday` | 0.1.0 (ISSUES 110: the first column of the calendar under a date's box in the properties of a note; D7's calendar of daily notes is to use it too) |
 | `command_line` | bool | `false` (stub) | 0.1.0 |
 | `hardware_acceleration` | bool | `false` (stub; `true` once it is built) | 0.1.0 |
 
@@ -53,7 +54,7 @@ A plain text INI file in the vault's `.exhaust` folder (and a global copy in the
 
 | Name | Type | Default | Since |
 | --- | --- | --- | --- |
-| `show_tab_title_bar` | bool | `true` | 0.1.0. **Works since 5d:** it shows or hides the pane header, the strip of back and forward arrows, the title, the reading switch and the three-dot menu under the tab strip of every pane (the plan of 5d called the switch `show_pane_header`; this key, from the settings page "Show tab title bar", is the same thing and is used instead of a second name). |
+| `show_tab_title_bar` | bool | `true` | 0.1.0. **Works since 5d:** it shows or hides the pane header, the strip of back and forward arrows, the title, the reading switch and the three-dot menu under the tab strip of every pane (the plan of 5d called the switch `show_pane_header`; this key, from the settings page "Show tab title bar", is the same thing and is used instead of a second name). The pane menu (the three dots, and a right click on a tab, which makes that tab the one shown and opens the same menu at the pointer; ISSUES 44) has *Copy path from the vault folder* and *Copy path from the system root* for a note, as the explorer's *Copy path* does (ISSUES 41). |
 | `show_ribbon` | bool | `true` | 0.1.0. Works since 7f. |
 | `ribbon_items` | list | empty (all) | 0.1.0. Works since 7f: the command ids whose buttons the ribbon shows; see *Shell*. |
 | `zoom_percent` | percent | `100` | 0.1.0. Works while the program runs since 7f: 50 to 400. |
@@ -1095,7 +1096,8 @@ Each window of the program (the main window, every pop-out, the vault manager) h
 - *Entries.* In this order, in groups with a line between them. The popup has no disabled entries, so an entry that does not apply is left out:
   1. **Spelling**, only where the wavy line would be (spell check on, a word the checker does not know, not code, math, links' addresses or the other places of *Spell check*): up to five suggestions, each labelled with the word it puts in (choosing one replaces the word as one undo step; none in a read-only editor); *Add to dictionary* (the command `editor.spelling-add-word-to-dictionary` for the word under the pointer: it goes to `.exhaust/dictionaries/custom.txt`); *Ignore* (the word is accepted until the program is closed; nothing is saved, the file is not written).
   2. **Link**, only on a link to a note, a heading, a block or another vault file (`[[...]]`, `![[...]]`, `[text](...)`): *Open link* (the same as a click with Ctrl: it never creates a note) and *Copy link* (the target as written, with `#heading` or `#^block`, to the clipboard). A web address has no entry (a click on it opens it). *Open in new tab*, which the plan of W3 named, is not a separate entry: opening a note always makes a tab of the active pane (or shows the tab that already has it), so the entry would do the same as *Open link*.
-  3. **Edit**: *Cut* and *Copy* (with text selected; cut not in a read-only editor), *Paste* and *Paste as plain text* (not in a read-only editor), *Select all*. They do what the keys do (`Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+Shift+V`, `Ctrl+A`).
+  3. **Edit**: *Cut* and *Copy* (with text selected; cut not in a read-only editor), *Paste* and *Paste as plain text* (not in a read-only editor, and only when the clipboard holds something a paste can use: text, formatted text or a picture, `ex_clipboard_has_paste`; ISSUES 100), *Select all*. They do what the keys do (`Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+Shift+V`, `Ctrl+A`).
+  4. **Table** (ISSUES 134), in a note that can be edited (not a plain field, the title or a read-only note): where the caret is not in a Markdown table, *Insert table* (the command `editor.insert-table`: an empty table of two columns and two rows at the caret); where it is, *Add row below*, *Add column to the right*, and, where they apply, *Delete row* and *Delete column* (red), the same edits as the commands `table.add-row-below`, `table.add-column-to-the-right`, `table.delete-row` and `table.delete-column` (one undo step each; the other table commands are in the command palette). A right click on a table drawn in live preview puts the caret in it, so the table entries are there too.
 - *The reading view* has no selection, so its menu is the **Link** group (*Open link*, *Copy link*) when the pointer is on a link to a note, and *Edit this note* (the command `app.toggle-reading-view`).
 - *Not built:* entries for plugins, a *Look up* or *Search the web* entry (no network), a Format submenu, spelling in languages other than English (US), a menu for a tab, and the menu in a pop-out window (popups and dialogs of a pop-out open in the main window or not at all: ISSUES 52).
 
@@ -1177,7 +1179,7 @@ Three settings of `[editor]` (all on by default, since 0.1.0) change what a type
 
 ## Display and paste settings (editor)
 
-*Readable line length* (`[editor] readable_line_length`, default on). The text of a note is a column no wider than 720 px at 100% (the interface zoom scales it), centered in the pane; the inline title above it lines up with the column. In reading mode the page was always this wide; now off lets it, and the editor's text, take the whole width of the pane. A pane narrower than the column shows no margin.
+*Readable line length* (`[editor] readable_line_length`, default on). The text of a note is a column no wider than 45 em (720 px at the default text size of 16 and 100% zoom; the interface zoom and the *font size* setting scale it, so the number of characters in a line stays about the same, ISSUES 87), centered in the pane; the inline title above it lines up with the column, and with the text when *Line numbers* are on (it starts where the text does, not where the numbers do). In reading mode the page was always this wide; now off lets it, and the editor's text, take the whole width of the pane. A pane narrower than the column shows no margin.
 
 *Line numbers* (`line_numbers`, default off). Source mode and live preview show the number of each line left of its text, in the faint text color (the caret's line in the muted color); a line that wraps shows its number on its first row; a folded line hides its rows as it always did. The room for the numbers grows with the number of lines (at least two digits), and the text wraps in what is left.
 

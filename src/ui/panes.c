@@ -215,6 +215,12 @@ static int tab_mouse(ExWidget *w, ExMouse kind, float x, float y, ExWidget *unde
     return 1;
 }
 
+ExId ex_panes_tab_of_widget(ExPanes *p, const ExWidget *w) {
+    (void)p;
+    for (; w; w = w->parent) if (w->on_mouse == tab_mouse && w->type == EX_WIDGET_BUTTON) return w->tag;
+    return 0;
+}
+
 static void close_click(ExWidget *w, void *user) {
     ExPanes *p = user;
     if (p->hooks.close_tab && !p->hooks.close_tab(p, w->tag, p->user)) return;

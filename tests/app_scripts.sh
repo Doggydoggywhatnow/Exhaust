@@ -227,9 +227,9 @@ move 777 50
 down 777 50
 up 777 50
 wait 400
-move 790 210
-down 790 210
-up 790 210
+move 790 240
+down 790 240
+up 790 240
 wait 1000
 quit' Home.md
 if grep -rqs "Home.md" "$work/menu_bookmark/.exhaust/bookmarks.ini"; then echo "ok: Bookmark in the pane menu bookmarked the note"; else echo "FAILED: the pane menu's Bookmark"; fail=1; fi
@@ -238,9 +238,9 @@ move 777 50
 down 777 50
 up 777 50
 wait 1000
-move 790 316
-down 790 316
-up 790 316
+move 790 346
+down 790 346
+up 790 346
 wait 2000
 quit' Home.md
 csession=$(find "$work" -name session.ini -newer "$work/menu_close.script" | head -1)
@@ -252,9 +252,9 @@ move 777 50
 down 777 50
 up 777 50
 wait 800
-move 790 277
-down 790 277
-up 790 277
+move 790 307
+down 790 307
+up 790 307
 wait 1200
 move 900 400
 down 900 400
@@ -272,9 +272,9 @@ move 1083 86
 down 1083 86
 up 1083 86
 wait 800
-move 955 286
-down 955 286
-up 955 286
+move 955 316
+down 955 316
+up 955 316
 wait 1500
 quit' > "$work/sidebar_back.script"
 unset EXHAUST_OPEN

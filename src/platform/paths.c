@@ -219,6 +219,13 @@ char *ex_clipboard_get_text(void) {
 
 int ex_clipboard_set_text(const char *utf8) { return SDL_SetClipboardText(utf8) ? 0 : -1; }
 int ex_clipboard_has_text(void) { return SDL_HasClipboardText() ? 1 : 0; }
+int ex_clipboard_has_paste(void) {
+    static const char *const mimes[] = { "text/html", "image/png", "image/jpeg", "image/webp", "image/bmp" };
+    size_t i;
+    if (SDL_HasClipboardText()) return 1;
+    for (i = 0; i < sizeof mimes / sizeof *mimes; i++) if (SDL_HasClipboardData(mimes[i])) return 1;
+    return 0;
+}
 
 char *ex_clipboard_get_html(size_t max_len, size_t *len) {
     size_t n = 0;

@@ -8,7 +8,7 @@
 #include "exhaust_spell.h"
 #include "panels_internal.h"
 
-enum { M_SUG0 = 1, M_SUG_N = 5, M_ADD = 10, M_IGNORE, M_OPEN = 20, M_COPY_LINK, M_CUT = 30, M_COPY, M_PASTE, M_PASTE_PLAIN, M_SELECT_ALL, M_EDIT_NOTE = 40 };
+enum { M_SUG0 = 1, M_SUG_N = 5, M_ADD = 10, M_IGNORE, M_OPEN = 20, M_COPY_LINK, M_CUT = 30, M_COPY, M_PASTE, M_PASTE_PLAIN, M_SELECT_ALL, M_EDIT_NOTE = 40, M_TBL_INSERT = 50, M_TBL_ROW_BELOW, M_TBL_COL_RIGHT, M_TBL_DEL_ROW, M_TBL_DEL_COL };
 
 /* The menu that is open (there is only ever one popup). The strings of the entries live here until the popup is closed. */
 static struct {
@@ -73,12 +73,17 @@ static void menu_done(ExPanels *p, int id, void *arg) {
     case M_PASTE: ex_editor_perform(e, r, EX_ACT_PASTE, 0); break;
     case M_PASTE_PLAIN: ex_editor_perform(e, r, EX_ACT_PASTE_PLAIN, 0); break;
     case M_SELECT_ALL: ex_editor_perform(e, r, EX_ACT_SELECT_ALL, 0); break;
+    case M_TBL_INSERT: ex_editor_format(e, EX_FMT_TABLE); break;              /* the same edits as the commands of the palette (ISSUES 134) */
+    case M_TBL_ROW_BELOW: ex_editor_table(e, EX_TBL_ROW_BELOW); break;
+    case M_TBL_COL_RIGHT: ex_editor_table(e, EX_TBL_COL_RIGHT); break;
+    case M_TBL_DEL_ROW: ex_editor_table(e, EX_TBL_DEL_ROW); break;
+    case M_TBL_DEL_COL: ex_editor_table(e, EX_TBL_DEL_COL); break;
     default: break;
     }
 }
 
 int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, float y, int pointer) {
-    ExMenuItem items[16];
+    ExMenuItem items[24];
     size_t n = 0, i;
     ExRenderer *r;
     const ExEditorMenuHost *h = &p->emhost;
@@ -87,6 +92,7 @@ int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, flo
     memset(&g, 0, sizeof g);
     g.root = root; g.w = w;
 #define ITEM(label, icon, id, sep) do { ExMenuItem it_ = {label, icon, id, 0, sep}; items[n++] = it_; } while (0)
+#define ITEM_DANGER(label, icon, id, sep) do { ExMenuItem it_ = {label, icon, id, 1, sep}; items[n++] = it_; } while (0)
     if (w->type == EX_WIDGET_READING && w->reading) {
         if (pointer && ex_reading_internal_link_at(w, x, y, g.target, sizeof g.target) && g.target[0]) {
             snprintf(g.full, sizeof g.full, "%s", g.target);                       /* the reading view gives the link as written already */
@@ -125,11 +131,21 @@ int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, flo
             size_t first = n;
             if (c->has_selection && !c->readonly) ITEM("Cut", EX_ICON_NONE, M_CUT, n > 0 && n == first);
             if (c->has_selection) ITEM("Copy", EX_ICON_COPY, M_COPY, n > 0 && n == first);
-            if (!c->readonly) { ITEM("Paste", EX_ICON_CLIPBOARD, M_PASTE, n > 0 && n == first); ITEM("Paste as plain text", EX_ICON_CLIPBOARD, M_PASTE_PLAIN, 0); }
+            if (!c->readonly && ex_editor_can_paste(w->editor)) { ITEM("Paste", EX_ICON_CLIPBOARD, M_PASTE, n > 0 && n == first); ITEM("Paste as plain text", EX_ICON_CLIPBOARD, M_PASTE_PLAIN, 0); }   /* nothing to paste: no entry (ISSUES 100) */
             ITEM("Select all", EX_ICON_NONE, M_SELECT_ALL, n > 0 && n == first);
+        }
+        if (!c->readonly && ex_editor_mode(w->editor) != EX_EDITOR_PLAIN) {         /* a note: a table is made from here, and a table's rows and columns are edited (ISSUES 134) */
+            ExEditor *e = w->editor;
+            if (ex_editor_table_can(e, EX_TBL_ROW_BELOW)) {
+                ITEM("Add row below", EX_ICON_NONE, M_TBL_ROW_BELOW, 1);
+                if (ex_editor_table_can(e, EX_TBL_COL_RIGHT)) ITEM("Add column to the right", EX_ICON_NONE, M_TBL_COL_RIGHT, 0);
+                if (ex_editor_table_can(e, EX_TBL_DEL_ROW)) ITEM_DANGER("Delete row", EX_ICON_TRASH, M_TBL_DEL_ROW, 0);
+                if (ex_editor_table_can(e, EX_TBL_DEL_COL)) ITEM_DANGER("Delete column", EX_ICON_TRASH, M_TBL_DEL_COL, 0);
+            } else ITEM("Insert table", EX_ICON_NONE, M_TBL_INSERT, 1);
         }
     } else return 0;
 #undef ITEM
+#undef ITEM_DANGER
     ex_panels_popup(p, x, y, items, n, menu_done, NULL);
     return 1;
 }

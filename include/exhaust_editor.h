@@ -54,6 +54,7 @@ typedef struct ExClipboard {
     char *(*get)(void *user);              /* malloc'ed text or NULL */
     void (*set)(void *user, const char *); /* copies the text */
     void *user;
+    int (*has)(void *user);                /* is there anything to paste (text, formatted text or a picture)? NULL: assume there is (the context menu leaves Paste out when not) */
 } ExClipboard;
 
 typedef struct ExEditor ExEditor;
@@ -79,6 +80,7 @@ int ex_editor_readonly(const ExEditor *e);
 
 /* Defaults to the operating system clipboard. */
 void ex_editor_set_clipboard(ExEditor *e, const ExClipboard *cb);
+int ex_editor_can_paste(ExEditor *e);                       /* the clipboard has something to paste (see ExClipboard.has) */
 /* Called when paste finds no text on the clipboard (docs/formats.md, "Dropping files into a note": pasting a picture). May be NULL. */
 void ex_editor_set_paste_hook(ExEditor *e, int (*fn)(void *user), void *user);
 
@@ -220,6 +222,10 @@ size_t ex_editor_block_count(ExEditor *e);       /* blocks the text has (tests) 
 size_t ex_editor_blocks_drawn(ExEditor *e);      /* of them, drawn as a picture now */
 /* The settings line_numbers (numbers left of the text) and indent_guides (a thin line for each level of indentation). Off by default; plain fields never show them. */
 void ex_editor_set_display(ExEditor *e, int line_numbers, int indent_guides);
+/* The room the line numbers take left of the text, in pixels (0 when they are off or in a plain field). The inline title above the text is moved right by as much, so it starts where the text does. */
+int ex_editor_numbers_inset(ExEditor *e, ExRenderer *r);
+/* The day weeks start on in the calendar under a date's box (the setting [general] first_day_of_week): 0 Sunday to 6 Saturday. Takes effect at once, also on a calendar that is open. */
+void ex_editor_set_week_start(ExEditor *e, int weekday);
 /* Counts of the work an editor has done since it was made, for the tests that check what a frame costs (counts, not clocks: a clock is a runner's, a count is ours).
  * layouts_built: lines laid out and shaped (source mode and live preview); layout_hits: layouts taken from the cache instead; prefix_runs: times the rows of the whole
  * note were added up (the work of that grows with the note); wrap_lines: lines cut into rows; estimates: rows guessed for a line not measured (two lookups in the text each). */

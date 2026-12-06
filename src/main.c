@@ -2494,7 +2494,7 @@ static void pane_toggle_reading(ExPanes *p, ExId group, void *u) {
     ex_commands_run(a->commands, "app.toggle-reading-view");
 }
 
-enum { PM_RIGHT = 1, PM_WINDOW, PM_COPY, PM_SHOW, PM_BOOKMARK, PM_CLOSE, PM_SIDE, PM_MAIN, PM_EXPORT };
+enum { PM_RIGHT = 1, PM_WINDOW, PM_COPY, PM_SHOW, PM_BOOKMARK, PM_CLOSE, PM_SIDE, PM_MAIN, PM_EXPORT, PM_COPY_ABS };
 
 static void reveal_in_explorer(App *a, const char *path) {
     if (!a->tree || !path[0]) return;
@@ -2517,6 +2517,7 @@ static void pane_menu_chosen(ExPanels *pn, int id, void *arg) {
     }
     case PM_WINDOW: new_popout(a, t->id); break;                                       /* a window of its own (7g) */
     case PM_COPY: if (path[0]) { host_file_op(a, EX_FILEOP_COPY_REL, path, NULL); set_status(a, "Path copied."); } break;
+    case PM_COPY_ABS: if (path[0]) { host_file_op(a, EX_FILEOP_COPY_ABS, path, NULL); set_status(a, "Path copied."); } break;           /* the same two as the explorer's Copy path (ISSUES 41) */
     case PM_SHOW: reveal_in_explorer(a, path); break;
     case PM_BOOKMARK: if (a->panels && path[0]) ex_panels_bookmark_note(a->panels, path); break;
     case PM_EXPORT: if (path[0]) export_pdf_note(a, path); break;
@@ -2530,7 +2531,7 @@ static void pane_menu_chosen(ExPanels *pn, int id, void *arg) {
 static void pane_menu(ExPanes *p, ExId group, float x, float y, void *u) {
     App *a = u;
     const ExTab *t = ex_ws_tab(a->ws, ex_ws_group_active(a->ws, group));
-    ExMenuItem items[9];
+    ExMenuItem items[10];
     size_t n = 0;
     int is_note = t && !strcmp(t->view, "note");
     (void)p;
@@ -2540,7 +2541,8 @@ static void pane_menu(ExPanes *p, ExId group, float x, float y, void *u) {
     if (group != ex_ws_side_group(a->ws, EX_SIDE_RIGHT)) { ExMenuItem it = {"Open to the right", EX_ICON_NEW_NOTE, PM_RIGHT, 0, 0}; items[n++] = it; }       /* the sidebar's group is not split */
     { ExMenuItem it = {"Open in new window", EX_ICON_EXTERNAL, PM_WINDOW, 0, 0}; items[n++] = it; }
     if (is_note) {
-        { ExMenuItem it = {"Copy path", EX_ICON_CLIPBOARD, PM_COPY, 0, 1}; items[n++] = it; }
+        { ExMenuItem it = {"Copy path from the vault folder", EX_ICON_CLIPBOARD, PM_COPY, 0, 1}; items[n++] = it; }
+        { ExMenuItem it = {"Copy path from the system root", EX_ICON_CLIPBOARD, PM_COPY_ABS, 0, 0}; items[n++] = it; }
         { ExMenuItem it = {"Show in the explorer", EX_ICON_FILES, PM_SHOW, 0, 0}; items[n++] = it; }
         { ExMenuItem it = {"Bookmark", EX_ICON_BOOKMARK, PM_BOOKMARK, 0, 0}; items[n++] = it; }
         { ExMenuItem it = {"Export to PDF...", EX_ICON_EXTERNAL, PM_EXPORT, 0, 0}; items[n++] = it; }
@@ -3754,6 +3756,14 @@ static void sync_title(App *a) {
 /* The vault's type of a property (.exhaust/types.ini), for the properties edited where they are drawn (W6b): asked once for each text of the properties. */
 static int prop_type_hook(void *user, const char *name) { App *a = user; return a->vault ? ex_prop_type_get(ex_vault_path(a->vault), name) : -1; }
 static void block_link(int kind, const char *target, void *user) { on_reading_link((ExRSpanKind)kind, target, user); }      /* a click on a link or card inside a drawn block of live preview: as in reading mode */
+/* [general] first_day_of_week: sunday to saturday as 0 to 6 (anything else is Sunday). */
+static int week_day_index(const char *name) {
+    static const char *const days[7] = { "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday" };
+    int i;
+    if (name) for (i = 0; i < 7; i++) if (!strcmp(name, days[i])) return i;
+    return 0;
+}
+
 static void sync_ui(App *a) {
     ExId g, t;
     ExWidget *c;
@@ -3810,6 +3820,7 @@ static void sync_ui(App *a) {
         ExReadingMedia block_media;
         const char *pd = ex_settings_get(a->settings, "editor", "properties_in_document");
         int blocks_on = ex_settings_get_bool(a->settings, "editor", "live_preview_blocks"), props_mode = !strcmp(pd, "hidden") ? 1 : !strcmp(pd, "source") ? 2 : 0;
+        int week_start = week_day_index(ex_settings_get(a->settings, "general", "first_day_of_week"));
         int readable = ex_settings_get_bool(a->settings, "editor", "readable_line_length"), strict_breaks = ex_settings_get_bool(a->settings, "editor", "strict_line_breaks");
         int html_paste = ex_settings_get_bool(a->settings, "editor", "paste_html_as_markdown"), line_nums = ex_settings_get_bool(a->settings, "editor", "line_numbers"), guides = ex_settings_get_bool(a->settings, "editor", "indent_guides");
         size_t i;
@@ -3825,7 +3836,7 @@ static void sync_ui(App *a) {
                 ex_reading_set_options(w, strict_breaks, readable);
                 if (rt && rt->view && !strcmp(rt->view, "note")) ex_reading_set_properties(w, props_mode);          /* the properties of a note in reading mode (W6): not the slides' or a plugin's pages */
             }
-            if (w && w->type == EX_WIDGET_EDITOR && w->editor) { ex_editor_set_blocks(w->editor, blocks_on, props_mode); ex_editor_set_heading_air(w->editor, 1); ex_editor_set_block_media(w->editor, &block_media); ex_editor_set_block_link(w->editor, block_link, a); ex_editor_set_prop_type_hook(w->editor, prop_type_hook, a); if (a->panels) ex_editor_set_prop_suggest(w->editor, ex_panels_suggest_props, a->panels); ex_editor_set_placeholder(w->editor, "Start writing\xE2\x80\xA6"); w->text_max = readable ? 720.0f : 0.0f; ex_editor_set_display(w->editor, line_nums, guides); ex_editor_set_folding(w->editor, fh, fi); ex_editor_set_indent(w->editor, tabs, width); ex_editor_set_smart(w->editor, &smart); ex_editor_set_slash(w->editor, slash_on ? a->slash : NULL); ex_editor_set_spell(w->editor, spell_on ? a->spell : NULL); if (a->panels) { ex_editor_set_link_suggest(w->editor, ex_panels_suggest_links, a->panels); ex_editor_set_link_format(w->editor, app_link_format, a); }; ex_editor_set_link_click(w->editor, on_editor_link_click, a); ex_editor_set_paste_hook(w->editor, paste_picture, a); ex_editor_set_html_paste(w->editor, html_paste ? paste_html_markdown : NULL, a); }
+            if (w && w->type == EX_WIDGET_EDITOR && w->editor) { ex_editor_set_blocks(w->editor, blocks_on, props_mode); ex_editor_set_heading_air(w->editor, 1); ex_editor_set_block_media(w->editor, &block_media); ex_editor_set_block_link(w->editor, block_link, a); ex_editor_set_prop_type_hook(w->editor, prop_type_hook, a); if (a->panels) ex_editor_set_prop_suggest(w->editor, ex_panels_suggest_props, a->panels); ex_editor_set_placeholder(w->editor, "Start writing\xE2\x80\xA6"); w->text_max = readable ? 720.0f : 0.0f; ex_editor_set_display(w->editor, line_nums, guides); ex_editor_set_week_start(w->editor, week_start); ex_editor_set_folding(w->editor, fh, fi); ex_editor_set_indent(w->editor, tabs, width); ex_editor_set_smart(w->editor, &smart); ex_editor_set_slash(w->editor, slash_on ? a->slash : NULL); ex_editor_set_spell(w->editor, spell_on ? a->spell : NULL); if (a->panels) { ex_editor_set_link_suggest(w->editor, ex_panels_suggest_links, a->panels); ex_editor_set_link_format(w->editor, app_link_format, a); }; ex_editor_set_link_click(w->editor, on_editor_link_click, a); ex_editor_set_paste_hook(w->editor, paste_picture, a); ex_editor_set_html_paste(w->editor, html_paste ? paste_html_markdown : NULL, a); }
         }
     }
     a->note = t ? note_for_tab(a, t) : NULL;
@@ -4995,10 +5006,15 @@ int main(int argc, char **argv) {
                         ExWidget *gw = ex_ui_widget_at(app.root, x, y), *cv = gw;
                         while (gw && gw->type != EX_WIDGET_GRAPH) gw = gw->parent;
                         while (cv && cv->type != EX_WIDGET_CANVAS && cv->type != EX_WIDGET_BASE) cv = cv->parent;
+                        ExId tab_ = 0;
                         ExWidget *tw_ = ex_ui_widget_at(app.root, x, y);
                         while (tw_ && !((tw_->type == EX_WIDGET_EDITOR && tw_->editor) || (tw_->type == EX_WIDGET_READING && tw_->reading))) tw_ = tw_->parent;   /* text: an editor, the title or the reading view (W3) */
                         ex_panels_pointer(app.panels, app.root, -1, -1, 0);
                         if (gw) ex_graphview_context(gw, x, y); else if (cv && cv->type == EX_WIDGET_BASE) ex_baseview_context(cv, x, y); else if (cv) ex_canvasview_context(cv, x, y);
+                        else if (!tw && (tab_ = ex_panes_tab_of_widget(app.panes, ex_ui_widget_at(app.root, x, y))) != 0 && ex_ws_tab(app.ws, tab_)) {   /* a tab: its menu is the pane's (ISSUES 44) */
+                            ex_ws_activate(app.ws, tab_);                                                                         /* the menu is about the tab shown */
+                            pane_menu(app.panes, ex_ws_tab(app.ws, tab_)->group, x, y, &app);
+                        }
                         else if (tw_ && !tw) {                                                                                   /* not in a pop-out window: its popups are not built (ISSUES 52) */
                             ExId pane_ = ex_panes_group_at(app.panes, x, y);
                             if (pane_ && ex_ws_active_group(app.ws) != pane_) ex_ws_set_active_group(app.ws, pane_);              /* a right click makes the pane the active one, as a left click does */

@@ -407,6 +407,16 @@ int main(void) {
             float bx, by, bw, bh, px, py, pw, ph;
             CHECK(ex_editor_prop_cell(e, R, 1, 1, &bx, &by, &bw, &bh) && ex_calendar_button_rect(ex_editor_prop_calendar(e), EX_CAL_MONTH, 0, &px, &py, &pw, &ph) && py > by + bh);
         }
+        {   /* the week starts on the day the setting names (ISSUES 110): 1 December 2026 is a Tuesday, a cell further left when weeks start on Monday, and back where it was on Sunday */
+            float x0, y0, w0, h0, x1, y1, w1, h1;
+            CHECK(ex_calendar_day_rect(ex_editor_prop_calendar(e), 1, &x0, &y0, &w0, &h0));
+            ex_editor_set_week_start(e, 1);
+            frames(e, 2);
+            CHECK(ex_calendar_day_rect(ex_editor_prop_calendar(e), 1, &x1, &y1, &w1, &h1) && fabsf((x0 - x1) - w0) < 1.5f && fabsf(y0 - y1) < 1.0f);
+            ex_editor_set_week_start(e, 0);
+            frames(e, 2);
+            CHECK(ex_calendar_day_rect(ex_editor_prop_calendar(e), 1, &x1, &y1, &w1, &h1) && fabsf(x0 - x1) < 1.5f);
+        }
         /* a day picked is written and closes the box: one undo step */
         v0 = ex_doc_version(d);
         CHECK(cal_day(e, 9));

@@ -131,6 +131,7 @@ static void m_copy(void *u, const char *t) { (void)u; snprintf(M.copied, sizeof 
 static void m_edit(void *u) { (void)u; M.edits++; }
 static char *m_clip_get(void *u) { (void)u; char *c = malloc(strlen(M.clip) + 1); if (c) strcpy(c, M.clip); return c; }
 static void m_clip_set(void *u, const char *t) { (void)u; snprintf(M.clip, sizeof M.clip, "%s", t); }
+static int m_clip_has(void *u) { (void)u; return M.clip[0] != 0; }
 
 static char *doc_text(ExDoc *d) { size_t n = ex_buffer_size(ex_doc_buffer(d)); char *t = malloc(n + 1); if (t) { ex_buffer_read(ex_doc_buffer(d), 0, t, n); t[n] = 0; } return t; }
 /* The window position of a text offset. */
@@ -669,7 +670,8 @@ int main(void) {
         ex_editor_set_mode(ed->editor, EX_EDITOR_SOURCE);
         M.spell = ex_spell_create_en_us();
         ex_editor_set_spell(ed->editor, M.spell);
-        cb.get = m_clip_get; cb.set = m_clip_set; cb.user = NULL;
+        memset(&cb, 0, sizeof cb);
+        cb.get = m_clip_get; cb.set = m_clip_set; cb.has = m_clip_has; cb.user = NULL;
         ex_editor_set_clipboard(ed->editor, &cb);
         memset(&mh, 0, sizeof mh);
         mh.suggest = m_suggest; mh.spell_word = m_spell; mh.open_link = m_open; mh.copy_text = m_copy; mh.edit_note = m_edit;
@@ -683,7 +685,7 @@ int main(void) {
         CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
         ov = ex_panels_overlay(F.p);
         CHECK(ex_panels_modal(F.p) && !strcmp(M.suggest_for, "teh"));
-        CHECK(menu_has(ov, "the") && menu_has(ov, "Add to dictionary") && menu_has(ov, "Ignore") && menu_has(ov, "Paste") && menu_has(ov, "Paste as plain text") && menu_has(ov, "Select all"));
+        CHECK(menu_has(ov, "the") && menu_has(ov, "Add to dictionary") && menu_has(ov, "Ignore") && !menu_has(ov, "Paste") && !menu_has(ov, "Paste as plain text") && menu_has(ov, "Select all"));   /* an empty clipboard: no Paste (ISSUES 100) */
         CHECK(!menu_has(ov, "Cut") && !menu_has(ov, "Copy") && !menu_has(ov, "Open link"));
         CHECK(ex_ui_focus(g_ui) != NULL);
         {   /* the menu is in the accessibility tree: a button with the entry's label for each entry */
@@ -772,6 +774,45 @@ int main(void) {
         ex_panels_close_dialog(F.p);
         ex_editor_set_readonly(ed->editor, 0);
 
+        /* tables (ISSUES 134): in a table the menu offers its row and column entries, elsewhere in a note it offers Insert table; a plain field offers neither */
+        {
+            static const char *tbl = "\n| a | b |\n| --- | --- |\n| 1 | 2 |\n";
+            ExChange tc;
+            ExSel tafter;
+            size_t tend = ex_buffer_size(ex_doc_buffer(doc)), cell, lines = 0, k;
+            tc.offset = tend; tc.remove_len = 0; tc.text = tbl; tc.text_len = strlen(tbl);
+            tafter.anchor = tafter.head = tend + strlen(tbl);
+            ex_doc_apply(doc, &tc, 1, 0, &tafter, 1);
+            menu_frame(eroot); menu_frame(eroot);
+            now = doc_text(doc);
+            cell = (size_t)(strstr(now, "| 1 |") - now) + 2;
+            free(now);
+            at_offset(ed, rr, cell, &x, &y);
+            CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+            ov = ex_panels_overlay(F.p);
+            CHECK(menu_has(ov, "Add row below") && menu_has(ov, "Add column to the right") && menu_has(ov, "Delete row") && menu_has(ov, "Delete column") && !menu_has(ov, "Insert table"));
+            pick(ov, "", "Add row below");
+            now = doc_text(doc);
+            for (k = 0; now && now[k]; k++) if (now[k] == '\n' && now[k + 1] == '|') lines++;
+            lines += now && now[0] == '|';
+            CHECK(lines == 4);                                                       /* the header, the delimiter row and two body rows */
+            free(now);
+            at_offset(ed, rr, cat + 1, &x, &y);
+            CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+            ov = ex_panels_overlay(F.p);
+            CHECK(menu_has(ov, "Insert table") && !menu_has(ov, "Add row below") && !menu_has(ov, "Delete row"));
+            pick(ov, "", "Insert table");
+            now = doc_text(doc);
+            CHECK(now && strstr(now, "|---|---|") != NULL);                          /* the same text as the command of the palette */
+            free(now);
+            ex_editor_set_readonly(ed->editor, 1);                                  /* a note that cannot be edited: neither */
+            at_offset(ed, rr, cat + 1, &x, &y);
+            CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+            CHECK(!menu_has(ex_panels_overlay(F.p), "Insert table"));
+            ex_panels_close_dialog(F.p);
+            ex_editor_set_readonly(ed->editor, 0);
+        }
+
         /* a plain field (or the title): the edit group only, no spelling or link entries */
         ex_editor_set_mode(ed->editor, EX_EDITOR_PLAIN);
         ex_editor_set_spell(ed->editor, NULL);
@@ -779,7 +820,7 @@ int main(void) {
         at_offset(ed, rr, link + 4, &x, &y);
         CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
         ov = ex_panels_overlay(F.p);
-        CHECK(menu_has(ov, "Paste") && menu_has(ov, "Select all") && !menu_has(ov, "Open link") && !menu_has(ov, "Add to dictionary"));
+        CHECK(menu_has(ov, "Paste") && menu_has(ov, "Select all") && !menu_has(ov, "Open link") && !menu_has(ov, "Add to dictionary") && !menu_has(ov, "Insert table"));
         ex_panels_close_dialog(F.p);
 
         /* the reading view: link entries on a link, and Edit this note */

@@ -587,7 +587,7 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
     Lay L;
     size_t i, nb = v->model ? ex_reading_block_count(v->model) : 0;
     float scale = ex_renderer_scale(r), pad = 18.0f * scale, col_w, x0, em, lastgap;
-    float readable = v->unlimited ? 1e9f : 720.0f * scale * (v->page_scale > 0 ? v->page_scale : 1.0f);
+    float readable = v->unlimited ? 1e9f : 720.0f * scale * (v->base_size > 0 ? v->base_size / 16.0f : 1.0f);   /* 45 em: as wide as the text is big (ISSUES 87; the slides' larger text is in base_size already) */
     free(v->ops); v->ops = NULL; v->nops = v->capops = 0;
     free(v->back); v->back = NULL; v->nback = v->capback = 0;
     v->ntcells = 0;

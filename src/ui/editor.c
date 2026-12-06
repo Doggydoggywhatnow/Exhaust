@@ -91,6 +91,7 @@ struct ExEditor {
     int fold_headings, fold_lists;
     ExFolds folds;
     int line_numbers, indent_guides;   /* the settings of the same names (editor.line_numbers, editor.indent_guides) */
+    int week_start;                    /* the calendar's first day of the week, 0 Sunday to 6 Saturday ([general] first_day_of_week) */
     int heading_air;                            /* a heading takes a blank row above its text in live preview (on for note editors) */
     int blocks_on, props_mode;                  /* draw blocks (live preview with wrap only); properties: 0 visible, 1 hidden, 2 source */
     Blk *blk; size_t nblk, capblk;
@@ -159,6 +160,7 @@ static void word_bounds(struct ExEditor *e, size_t off, size_t *a, size_t *b);
 
 static char *os_get(void *u) { (void)u; return ex_clipboard_get_text(); }
 static void os_set(void *u, const char *t) { (void)u; ex_clipboard_set_text(t); }
+static int os_has(void *u) { (void)u; return ex_clipboard_has_paste(); }
 
 ExEditor *ex_editor_create(ExDoc *doc) {
     ExEditor *e = calloc(1, sizeof *e);
@@ -168,6 +170,7 @@ ExEditor *ex_editor_create(ExDoc *doc) {
     e->line_pct = 150;
     e->clip.get = os_get;
     e->clip.set = os_set;
+    e->clip.has = os_has;
     e->fold_headings = e->fold_lists = 1;
     e->fmt.use_tabs = 1;
     e->fmt.indent_width = 4;
@@ -232,6 +235,7 @@ void ex_editor_set_doc(ExEditor *e, ExDoc *doc) {
     e->ngoal = 0;
 }
 void ex_editor_set_clipboard(ExEditor *e, const ExClipboard *cb) { e->clip = *cb; }
+int ex_editor_can_paste(ExEditor *e) { return !e->clip.has || e->clip.has(e->clip.user); }
 void ex_editor_set_html_paste(ExEditor *e, char *(*fn)(void *user), void *user) { e->html_fn = fn; e->html_user = user; }
 void ex_editor_set_paste_hook(ExEditor *e, int (*fn)(void *user), void *user) { e->paste_hook = fn; e->paste_user = user; }
 
@@ -288,6 +292,13 @@ static int numbers_px(const ExEditor *e, ExRenderer *r) {
     return (int)ceilf((float)digits * ex_text_measure(r, e->font, e->size, "0", 1)) + ex_px(r, 10);
 }
 static int pad_e(const ExEditor *e, ExRenderer *r) { return e->tight ? ex_px(r, 7) : pad_px(r) + numbers_px(e, r); }
+int ex_editor_numbers_inset(ExEditor *e, ExRenderer *r) { return numbers_px(e, r); }
+void ex_editor_set_week_start(ExEditor *e, int weekday) {
+    weekday = ((weekday % 7) + 7) % 7;
+    if (e->week_start == weekday) return;
+    e->week_start = weekday;
+    if (e->pe.cal) ex_calendar_set_week_start(e->pe.cal, weekday);
+}
 void ex_editor_set_display(ExEditor *e, int line_numbers, int indent_guides) {
     line_numbers = line_numbers != 0; indent_guides = indent_guides != 0;
     if (e->line_numbers == line_numbers && e->indent_guides == indent_guides) return;
@@ -2239,6 +2250,7 @@ static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select
     else ex_doc_set_caret(e->pe.fd, tn);
     if (row < (size_t)n && (e->pi[row].type == EX_PROP_DATE || e->pi[row].type == EX_PROP_DATETIME)) {     /* a date: a calendar under the box */
         e->pe.cal = ex_calendar_create();
+        ex_calendar_set_week_start(e->pe.cal, e->week_start);
         e->pe.cal_kind = e->pi[row].type == EX_PROP_DATE ? 1 : 2;
         pe_cal_sync(e);
     }

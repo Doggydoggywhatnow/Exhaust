@@ -147,6 +147,8 @@ int main(void) {
     T("" S "line", EX_FMT_CALLOUT, "> [!note]\n> " S "line");
     T("" S "a\nb" E "", EX_FMT_CALLOUT, "> [!note]\n> " S "" "a\n> b");
     T("" S "", EX_FMT_TABLE, "| " S "| |\n|---|---|\n| | |");
+    T("ab" S "cd", EX_FMT_TABLE, "ab\n| " S "| |\n|---|---|\n| | |\ncd");               /* in the middle of a line: the table and the rest are on lines of their own (ISSUES 134) */
+    T("" S "cd", EX_FMT_TABLE, "| " S "| |\n|---|---|\n| | |\ncd");
     T("Hello" S "", EX_FMT_FOOTNOTE, "Hello[^1]\n\n[^1]: " S "");
     T("x" S "y\n", EX_FMT_FOOTNOTE, "x[^1]y\n\n[^1]: " S "");
     T("a[^1]b" S "\n\n[^1]: one\n", EX_FMT_FOOTNOTE, "a[^1]b[^2]\n\n[^1]: one\n\n[^2]: " S "");

@@ -444,11 +444,13 @@ static int block_command(ExDoc *d, ExFormat f) {
             const char *tb = "| | |\n|---|---|\n| | |";
             size_t pos = a == b ? a : b, tl = strlen(tb);
             int at_start = pos == x.ls[line_of(&x, pos)];
+            int to_end = b >= line_end(&x, line_of(&x, b));              /* nothing is left on the line after the table: else the rest goes on a line of its own, not into the last row (ISSUES 134) */
             buf = malloc(tl + 3);
             if (!buf) break;
             buf[0] = 0;
             if (!at_start) strcpy(buf, "\n");
             strcat(buf, tb);
+            if (!to_end) strcat(buf, "\n");
             cl_add(&l, a, b - a, buf, strlen(buf));
             after.anchor = after.head = a + (at_start ? 0 : 1) + 2;
             break;

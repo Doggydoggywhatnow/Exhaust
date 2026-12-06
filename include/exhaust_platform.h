@@ -125,6 +125,8 @@ int ex_platform_tz_offset_minutes(void);                  /* minutes east of UTC
 char *ex_clipboard_get_text(void);
 int ex_clipboard_set_text(const char *utf8);
 int ex_clipboard_has_text(void);
+/* Is there anything a paste could use: text, formatted text (`text/html`) or a picture (`image/png`, `image/jpeg`, `image/webp`, `image/bmp`)? Reads none of it. */
+int ex_clipboard_has_paste(void);
 /* A picture on the clipboard, as the system offers it: image/png, then image/jpeg, image/webp and image/bmp. Returns malloc'ed bytes and the file
  * extension (".png"); NULL if there is none. Interface thread. */
 unsigned char *ex_clipboard_get_image(size_t *len, char ext[8]);

@@ -181,6 +181,61 @@ edge_a=$(python3 -I "$work/left_edge.py" "$work/tab_a.ppm" 2>/dev/null); edge_b=
 if [ "$(cat "$vault/N.md" | head -c 1 | od -An -c | tr -d ' ')" = '\t' ] && [ -n "$edge_a" ] && [ "$edge_a" -gt 0 ] && [ "$edge_b" -ge $((edge_a + 12)) ]; then echo "ok: Tab at the start of a line moves the text to the right ($edge_a to $edge_b px)"; else echo "FAILED: Tab at the start of a line did not move the text ($edge_a to $edge_b px; first byte of the file: $(head -c 1 "$vault/N.md" | od -An -c))"; fail=1; fi
 reset_state
 
+# Tables from the right-click menu (ISSUES 134): a right click in a note offers Insert table (the clipboard is empty, so no Paste), and choosing it writes the table into the note
+vault="$work/menu_table"; rm -rf "$vault"; mkdir -p "$vault"
+printf '# Notes\n\nSome words here.\n' > "$vault/N.md"
+reset_state
+printf 'wait 1500\nmove 700 213\nrdown 700 213\nwait 500\nkey down\nkey enter\nwait 2500\nquit\n' > "$work/menu_table.script"
+EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/menu_table.script" $lim "$exe" "$vault" >"$work/menu_table.log" 2>&1
+if grep -q '^|---|---|$' "$vault/N.md" && grep -q '^Some words here.$' "$vault/N.md" && grep -q '^# Notes$' "$vault/N.md"; then echo "ok: the right-click menu's Insert table writes a table into the note"; else echo "FAILED: the right-click menu's Insert table (the note: $(tr '\n' '~' < "$vault/N.md"))"; fail=1; fi
+reset_state
+
+# The right-click menu of a tab (ISSUES 44): it is the pane's menu, with Move to right sidebar; the tab ends up in the right sidebar's group and the main pane has none
+vault="$work/tab_menu"; rm -rf "$vault"; mkdir -p "$vault"
+printf '# Notes\n\nSome words here.\n' > "$vault/N.md"
+reset_state
+printf 'wait 1500\nmove 328 15\nrdown 328 15\nwait 600\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey enter\nwait 1200\nquit\n' > "$work/tab_menu.script"
+EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/tab_menu.script" $lim "$exe" "$vault" >"$work/tab_menu.log" 2>&1
+cat > "$work/side_tab.py" <<'PY'
+import sys,re
+t=open(sys.argv[1],encoding='utf-8').read()
+secs={}; cur=None
+for l in t.splitlines():
+    m=re.match(r'\[(.+)\]$',l)
+    if m: cur=m.group(1); secs[cur]={}; continue
+    if cur and '=' in l:
+        k,v=l.split('=',1); secs[cur][k.strip()]=v.strip()
+rg=secs.get('layout',{}).get('right_group','')
+print(1 if rg and secs.get('group.'+rg,{}).get('tabs','')!='' and all(v.get('tabs','')=='' for k,v in secs.items() if k.startswith('group.') and k!='group.'+rg) else 0)
+PY
+if [ "$(python3 -I "$work/side_tab.py" "$(find "$work" -name session.ini | head -1)" 2>/dev/null)" = 1 ]; then echo "ok: a right click on a tab opens the pane's menu, and Move to right sidebar moves the tab there"; else echo "FAILED: the right-click menu of a tab (Move to right sidebar)"; fail=1; fi
+reset_state
+
+# Show the title bar of tabs (ISSUES 41: its wiring in the real program had no test): with [interface] show_tab_title_bar = false the back arrow under the tabs is not drawn
+cat > "$work/arrow_px.py" <<'PY'
+import sys
+d=open(sys.argv[1],'rb').read()
+parts=d.split(b'\n',3)
+w,h=map(int,parts[1].split()); px=parts[3]
+n=0
+for y in range(42,60):
+    for x in range(318,336):
+        r,g,b=px[(y*w+x)*3:(y*w+x)*3+3]
+        if r>110 and g>110 and b>130: n+=1
+print(n)
+PY
+for tb in true false; do
+    vault="$work/titlebar_$tb"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"
+    printf '# Notes\n\nSome words here.\n' > "$vault/N.md"
+    printf '[interface]\nshow_tab_title_bar = %s\n' "$tb" > "$vault/.exhaust/settings.ini"
+    reset_state
+    printf 'wait 1500\nshot %s/titlebar_%s.ppm\nquit\n' "$work" "$tb" > "$work/titlebar_$tb.script"
+    EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/titlebar_$tb.script" $lim "$exe" "$vault" >"$work/titlebar_$tb.log" 2>&1
+done
+px_on=$(python3 -I "$work/arrow_px.py" "$work/titlebar_true.ppm" 2>/dev/null); px_off=$(python3 -I "$work/arrow_px.py" "$work/titlebar_false.ppm" 2>/dev/null)
+if [ -n "$px_on" ] && [ -n "$px_off" ] && [ "$px_on" -gt 8 ] && [ "$px_off" -eq 0 ]; then echo "ok: show_tab_title_bar = false hides the header under the tabs ($px_on pixels of the arrows with it, $px_off without)"; else echo "FAILED: show_tab_title_bar (arrow pixels with the bar $px_on, without $px_off)"; fail=1; fi
+reset_state
+
 # The settings fill the pane and hide its tabs (ISSUES 133): with the settings open the pane has no tab strip (the note's tab, "N", is not drawn above the settings), and the
 # Close settings button at the top of the list of pages closes the tab, so the session has no settings tab and the strip is drawn again
 vault="$work/settings_pane"; rm -rf "$vault"; mkdir -p "$vault"

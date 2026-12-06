@@ -1,4 +1,5 @@
 /* title_scroll: a header widget that is a child of an editor (the inline title) scrolls with the text, so each pane has its own (ISSUES 11). */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -120,6 +121,23 @@ int main(void) {
         ed->text_max = 300.0f;                                        /* a readable column: the title is not at the page's left edge */
         ex_ui_layout(ui, root, 600, 400);
         CHECK(title->x > ed->x + 40.0f);
+        {   /* line numbers move the text right, and the title above it with them (ISSUES 87); the column is as wide as the text is big */
+            float x_off, w_off, col_16 = title->w;
+            ex_editor_set_mode(ed->editor, EX_EDITOR_LIVE);
+            ex_ui_layout(ui, root, 600, 400);
+            x_off = title->x; w_off = title->w;
+            ex_editor_set_display(ed->editor, 1, 0);
+            ex_ui_layout(ui, root, 600, 400);
+            ex_ui_layout(ui, root, 600, 400);
+            CHECK(ex_editor_numbers_inset(ed->editor, r) > 8);
+            CHECK(title->x > x_off + 8.0f && title->w < w_off - 8.0f && fabsf((title->x - x_off) - (float)ex_editor_numbers_inset(ed->editor, r)) < 1.0f);
+            ex_editor_set_display(ed->editor, 0, 0);
+            ex_ui_layout(ui, root, 600, 400);
+            CHECK(title->x == x_off && title->w == w_off);
+            ex_editor_set_mode(ed->editor, EX_EDITOR_PLAIN);
+            ex_ui_layout(ui, root, 600, 400);
+            (void)col_16;
+        }
         ex_ui_set_focus(ui, title);
         ex_renderer_clear(r, ex_theme_color(&theme, EX_COLOR_BACKGROUND));
         ex_ui_draw(ui, root, 1);
