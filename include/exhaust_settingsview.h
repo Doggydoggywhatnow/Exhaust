@@ -62,6 +62,9 @@ typedef struct ExSettingsHost {
      * done(arg, 1) after yes, done(arg, 0) otherwise. Both may be NULL: the page then only has the master switch. */
     ExPlugins *plugins;
     void (*confirm)(void *user, const char *title, const char *message, const char *yes, void (*done)(void *arg, int yes), void *arg);
+    /* The Close button at the top of the list of pages (ISSUES 133: the settings fill the pane and the pane's tabs are hidden, so the screen brings its own way out).
+     * The application closes the settings tab; it may free the screen. May be NULL: no button. */
+    void (*close)(void *user);
 } ExSettingsHost;
 
 typedef struct ExSettingsView ExSettingsView;

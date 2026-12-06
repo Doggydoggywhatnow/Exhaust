@@ -879,11 +879,21 @@ static void settings_changed(void *u, const char *section, const char *key) {
 }
 static const ExTheme *current_theme_cb(void *u);
 
+/* The Close settings button (ISSUES 133): closes the settings tab (the settings hide the tabs of their pane, so the screen has its own way out). */
+static void settings_close(void *u) {
+    App *a = u;
+    size_t i;
+    for (i = 0; i < ex_ws_tab_count(a->ws); i++) {
+        const ExTab *tab = ex_ws_tab(a->ws, ex_ws_tab_at(a->ws, i));
+        if (tab && tab->view && !strcmp(tab->view, "settings")) { ex_ws_close_tab(a->ws, tab->id); return; }
+    }
+}
+
 static ExWidget *make_settings(App *a) {
     ExSettingsHost h;
     ExSettingsView *sv;
     memset(&h, 0, sizeof h);
-    h.user = a; h.choose = settings_choose; h.changed = settings_changed; h.version = exhaust_version(); h.set_feature = settings_set_feature; h.hotkeys = a->hotkeys; h.capture = settings_capture; h.themes = a->themes; h.current_theme = current_theme_cb; h.action = settings_action; h.plugins = a->plugins; h.confirm = settings_confirm;
+    h.user = a; h.choose = settings_choose; h.changed = settings_changed; h.version = exhaust_version(); h.set_feature = settings_set_feature; h.hotkeys = a->hotkeys; h.capture = settings_capture; h.themes = a->themes; h.current_theme = current_theme_cb; h.action = settings_action; h.plugins = a->plugins; h.confirm = settings_confirm; h.close = settings_close;
     sv = ex_settingsview_create(a->ui, a->settings, &h);
     return sv ? ex_settingsview_widget(sv) : info_label(a, "The settings cannot be shown.");
 }

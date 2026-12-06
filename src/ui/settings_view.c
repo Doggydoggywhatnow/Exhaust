@@ -15,7 +15,7 @@ struct ExSettingsView {
     ExSettings *settings;
     ExSettingsHost host;
     ExWidget *root, *nav_col, *search_f, *scroll, *col;
-    ExWidget *page_btn[32], *nav_list;
+    ExWidget *page_btn[32], *nav_list, *close_btn;
     ExDoc *search_doc;
     unsigned long search_ver;
     char page[32];                   /* the page shown (also while a search shows rows of every page) */
@@ -1147,6 +1147,12 @@ void ex_settingsview_tick(ExSettingsView *sv) {
 
 static void tick_cb(ExWidget *w, void *u) { (void)w; ex_settingsview_tick(u); }
 
+static void on_close(ExWidget *w, void *u) {
+    ExSettingsView *sv = u;
+    (void)w;
+    if (sv->host.close) sv->host.close(sv->host.user);          /* may free this screen: nothing of it is used after */
+}
+
 static void on_page(ExWidget *w, void *u) {
     ExSettingsView *sv = u;
     size_t i;
@@ -1185,6 +1191,13 @@ ExSettingsView *ex_settingsview_create(ExUi *ui, ExSettings *settings, const ExS
     search_label->text_token = EX_COLOR_TEXT_MUTED; search_label->text_scale = 0.85f;
     sv->search_f->bg_token = EX_COLOR_BACKGROUND; sv->search_f->border_token = EX_COLOR_BORDER; sv->search_f->radius_token = EX_SIZE_RADIUS;
     sv->search_f->height = ex_size_token(EX_SIZE_TAB_HEIGHT, 1.0f); sv->search_f->width = ex_size_grow(); sv->search_f->no_wheel = 1;
+    if (sv->host.close) {
+        sv->close_btn = ex_widget_button(ui, "Close settings", on_close, sv);
+        if (sv->close_btn) {
+            sv->close_btn->menu_item = 1; sv->close_btn->width = ex_size_grow(); sv->close_btn->bg_token = EX_COLOR_SURFACE; sv->close_btn->border_token = -1; sv->close_btn->icon = EX_ICON_ARROW_LEFT;
+            ex_widget_add(sv->nav_col, sv->close_btn);
+        }
+    }
     ex_widget_add(sv->nav_col, search_label); ex_widget_add(sv->nav_col, sv->search_f);
     {   /* the list of pages scrolls when the window is short */
         ExWidget *nav_scroll = ex_widget_scrollbox(ui, "Settings page list");

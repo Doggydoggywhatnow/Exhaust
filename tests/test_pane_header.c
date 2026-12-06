@@ -227,7 +227,42 @@ static void header(void) {
     ex_panes_set_header_visible(panes, 1);
     ex_ui_layout(ui, win, 1000, 600);
     CHECK(!ex_panes_header(panes, ga)->hidden && ex_panes_header(panes, ga)->h > 0);
-    (void)tg;
+
+    /* ISSUES 133: a pane whose active tab is the settings fills with it: no tab strip and no header, and they come back when the tab is gone or another is active */
+    {
+        ExWidget *cg = ex_panes_content(panes, tg), *cs;
+        ExId ts;
+        float top_with;
+        ex_ui_layout(ui, win, 1000, 600);
+        cg = ex_panes_content(panes, tg);
+        CHECK(cg && cg->parent && cg->parent->parent && cg->y > cg->parent->parent->y + 10.0f);                 /* a graph has a strip and a header above it */
+        top_with = cg->y - cg->parent->parent->y;
+        ts = ex_ws_new_tab(ws, gb, "", "settings");
+        CHECK(ex_ws_group_active(ws, gb) == ts);
+        ex_panes_update(panes);
+        ex_ui_layout(ui, win, 1000, 600);
+        ex_panes_update(panes);
+        ex_ui_layout(ui, win, 1000, 600);
+        cs = ex_panes_content(panes, ts);
+        CHECK(cs && cs->parent && cs->parent->parent && cs->y - cs->parent->parent->y < 3.0f);                  /* the settings start at the top of the pane */
+        CHECK(ex_panes_header(panes, gb)->hidden && ex_panes_header(panes, gb)->h == 0.0f);
+        CHECK(!ex_panes_header(panes, ga)->hidden && ex_panes_content(panes, ta)->y - ex_panes_content(panes, ta)->parent->parent->y > 10.0f);   /* the other pane is as it was */
+        ex_ws_activate(ws, tg);                                                    /* another tab in the pane: the strip is back */
+        ex_panes_update(panes);
+        ex_ui_layout(ui, win, 1000, 600);
+        cg = ex_panes_content(panes, tg);
+        CHECK(cg && cg->y - cg->parent->parent->y > top_with - 1.5f && !ex_panes_header(panes, gb)->hidden);
+        ex_ws_activate(ws, ts);
+        ex_panes_update(panes);
+        ex_ui_layout(ui, win, 1000, 600);
+        cs = ex_panes_content(panes, ts);
+        CHECK(cs && cs->y - cs->parent->parent->y < 3.0f);
+        ex_ws_close_tab(ws, ts);                                                   /* closed: the pane shows the graph again, with its strip */
+        ex_panes_update(panes);
+        ex_ui_layout(ui, win, 1000, 600);
+        cg = ex_panes_content(panes, tg);
+        CHECK(cg && cg->y - cg->parent->parent->y > top_with - 1.5f && !ex_panes_header(panes, gb)->hidden);
+    }
 
     ex_ui_release(ui, win);
     ex_widget_remove(win, ex_panes_root(panes));                                   /* the panes free their own root */

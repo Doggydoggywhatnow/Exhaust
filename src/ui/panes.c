@@ -246,8 +246,10 @@ static void sync_headers(ExPanes *p) {
         GroupWidgets *gw = &p->groups[i];
         const ExTab *t = ex_ws_tab(p->ws, ex_ws_group_active(p->ws, gw->group));
         char title[300] = "";
+        int full = t && t->view && !strcmp(t->view, "settings");                          /* the settings fill the pane: no tabs and no header (ISSUES 133) */
+        if (gw->strip) gw->strip->hidden = full;
         if (!gw->hdr) continue;
-        gw->hdr->hidden = !p->header_visible;
+        gw->hdr->hidden = full || !p->header_visible;
         if (t) ex_panes_tab_title(t, title, sizeof title);
         if (!gw->title->name || strcmp(gw->title->name, title[0] ? title : "No tab")) set_name(gw->title, title[0] ? title : "No tab");   /* the screen reader gets the whole title */
         {                                                                                  /* what is drawn is cut to the room it had at the last layout, with an ellipsis */

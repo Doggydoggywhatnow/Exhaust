@@ -181,6 +181,27 @@ edge_a=$(python3 -I "$work/left_edge.py" "$work/tab_a.ppm" 2>/dev/null); edge_b=
 if [ "$(cat "$vault/N.md" | head -c 1 | od -An -c | tr -d ' ')" = '\t' ] && [ -n "$edge_a" ] && [ "$edge_a" -gt 0 ] && [ "$edge_b" -ge $((edge_a + 12)) ]; then echo "ok: Tab at the start of a line moves the text to the right ($edge_a to $edge_b px)"; else echo "FAILED: Tab at the start of a line did not move the text ($edge_a to $edge_b px; first byte of the file: $(head -c 1 "$vault/N.md" | od -An -c))"; fail=1; fi
 reset_state
 
+# The settings fill the pane and hide its tabs (ISSUES 133): with the settings open the pane has no tab strip (the note's tab, "N", is not drawn above the settings), and the
+# Close settings button at the top of the list of pages closes the tab, so the session has no settings tab and the strip is drawn again
+vault="$work/settings_pane"; rm -rf "$vault"; mkdir -p "$vault"
+printf '# Hello\n\ntext\n' > "$vault/N.md"
+reset_state
+printf 'wait 1500\nshot %s/sp_a.ppm\nkey mod+comma\nwait 1200\nshot %s/sp_b.ppm\nmove 400 25\ndown 400 25\nup 400 25\nwait 800\nshot %s/sp_c.ppm\nquit\n' "$work" "$work" "$work" > "$work/settings_pane.script"
+EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/settings_pane.script" $lim "$exe" "$vault" >"$work/settings_pane.log" 2>&1
+cat > "$work/strip_rows.py" <<'PY'
+import sys
+# 1 if the top of the middle pane (x 700, y 4) is the colour of the page and not the tab strip's: the strip of a pane is a darker band along its top, so it is 0 with a
+# note open and 1 when the settings fill the pane (the pixel is the colour of the page 36 px lower)
+d=open(sys.argv[1],'rb').read()
+parts=d.split(b'\n',3)
+w,h=map(int,parts[1].split()); px=parts[3]
+def at(x,y): return px[(y*w+x)*3:(y*w+x)*3+3]
+print(1 if at(700,4)==at(700,40) else 0)
+PY
+flat_a=$(python3 -I "$work/strip_rows.py" "$work/sp_a.ppm" 2>/dev/null); flat_b=$(python3 -I "$work/strip_rows.py" "$work/sp_b.ppm" 2>/dev/null); flat_c=$(python3 -I "$work/strip_rows.py" "$work/sp_c.ppm" 2>/dev/null)
+if [ "$flat_a" = 0 ] && [ "$flat_b" = 1 ] && [ "$flat_c" = 0 ] && ! grep -q '^path = $' "$(find "$work" -name session.ini | head -1)"; then echo "ok: the settings fill the pane without its tab strip, and Close settings closes the tab and brings the strip back"; else echo "FAILED: the settings pane (strip before $flat_a, with the settings $flat_b, after closing $flat_c)"; fail=1; fi
+reset_state
+
 # A report of a sanitizer in the program's own output fails the script (ISSUES 126). The program's output goes to a log file and only what ends up on disk is checked above, so
 # a heap-use-after-free in the real program (found by ASan in a rename's frame) passed this test in every CI run. A build without a sanitizer prints none of these lines.
 if grep -E 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$work"/*.log 2>/dev/null | head -5 | grep -q .; then
