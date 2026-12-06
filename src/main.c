@@ -2738,8 +2738,9 @@ static void cmd_tbl_move_row_up(void *u) { table_cmd(u, EX_TBL_MOVE_ROW_UP); }
 static int can_tbl_move_row_up(void *u) { return table_can(u, EX_TBL_MOVE_ROW_UP); }
 static void cmd_fmt_insert_footnote(void *u) { format_cmd(u, EX_FMT_FOOTNOTE); }
 static void cmd_fmt_insert_markdown_link(void *u) { format_cmd(u, EX_FMT_MD_LINK); }
-static void cmd_fmt_add_internal_link(void *u) { format_cmd(u, EX_FMT_INTERNAL_LINK); }
-static void cmd_fmt_add_embed(void *u) { format_cmd(u, EX_FMT_EMBED); }
+/* Add internal link and Add embed write what [files] use_wikilinks asks: [[ ]] and ![[ ]], or [ ]() and ![ ]() (ISSUES 119 d). */
+static void cmd_fmt_add_internal_link(void *u) { App *a = u; format_cmd(a, ex_settings_get_bool(a->settings, "files", "use_wikilinks") ? EX_FMT_INTERNAL_LINK : EX_FMT_MD_LINK); }
+static void cmd_fmt_add_embed(void *u) { App *a = u; format_cmd(a, ex_settings_get_bool(a->settings, "files", "use_wikilinks") ? EX_FMT_EMBED : EX_FMT_MD_EMBED); }
 static void cmd_fmt_add_tag(void *u) { format_cmd(u, EX_FMT_TAG); }
 static void cmd_fmt_clear_formatting(void *u) { format_cmd(u, EX_FMT_CLEAR); }
 static void cmd_cursor_above(void *u) { App *a = u; if (a->editor && a->editor->editor) ex_editor_perform(a->editor->editor, a->r, EX_ACT_ADD_CURSOR_ABOVE, 0); }

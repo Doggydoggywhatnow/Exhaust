@@ -157,6 +157,8 @@ int main(void) {
     T("" S "", EX_FMT_INTERNAL_LINK, "[[" S "]]");
     T("" S "Page" E "", EX_FMT_INTERNAL_LINK, "[[" S "Page" E "]]");
     T("" S "", EX_FMT_EMBED, "![[" S "]]");
+    T("" S "", EX_FMT_MD_EMBED, "![" S "]()");                                       /* use_wikilinks off: Add embed writes a Markdown embed */
+    T("" S "pic" E "", EX_FMT_MD_EMBED, "![" S "pic" E "]()");
     T("" S "", EX_FMT_TAG, "#" S "");
     T("" S "**b** and ==h== `c`" E "", EX_FMT_CLEAR, "" S "" "b and h c" E "");
     T("# " S "head", EX_FMT_CLEAR, "" S "head" E "");

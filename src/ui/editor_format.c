@@ -644,6 +644,7 @@ int ex_doc_format(ExDoc *d, ExFormat f, const ExFormatOptions *opt) {
     case EX_FMT_MD_LINK: return surround(d, "[", "]()", 1);
     case EX_FMT_INTERNAL_LINK: return surround(d, "[[", "]]", 2);
     case EX_FMT_EMBED: return surround(d, "![[", "]]", 3);
+    case EX_FMT_MD_EMBED: return surround(d, "![", "]()", 2);
     case EX_FMT_TAG: return surround(d, "#", "", 1);
     case EX_FMT_CLEAR: return clear_formatting(d);
     default: return 0;
