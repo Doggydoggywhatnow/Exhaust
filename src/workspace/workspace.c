@@ -669,6 +669,7 @@ int ex_ws_set_tab_path(ExWorkspace *ws, ExId tid, const char *path, const char *
     t->scroll_y = 0;
     free(t->folds); free(t->callouts);                              /* another file: its folds are not these (W9) */
     t->folds = dup_str(""); t->callouts = dup_str("");
+    t->reading_scroll = 0;
     touch_layout(ws);
     return 0;
 }
@@ -723,6 +724,15 @@ int ex_ws_set_tab_view_state(ExWorkspace *ws, ExId tid, const char *folds, const
     if (f && strcmp(f, t->folds ? t->folds : "") != 0) { free(t->folds); t->folds = f; f = NULL; touch(ws); }
     if (c && strcmp(c, t->callouts ? t->callouts : "") != 0) { free(t->callouts); t->callouts = c; c = NULL; touch(ws); }
     free(f); free(c);
+    return 0;
+}
+
+int ex_ws_set_tab_reading_scroll(ExWorkspace *ws, ExId tid, float y) {
+    ExTab *t = tab(ws, tid);
+    if (!t) return -1;
+    if (!(y == y) || y < 0) y = 0;
+    if (y > 1e9f) y = 1e9f;
+    if (t->reading_scroll != y) { t->reading_scroll = y; touch(ws); }
     return 0;
 }
 
@@ -996,6 +1006,7 @@ char *ex_ws_serialize(const ExWorkspace *ws, size_t *len) {
         ex_ini_set(ini, sec, "scroll_y", buf);
         if (t->folds && t->folds[0]) ex_ini_set(ini, sec, "folds", t->folds);                 /* (W9) written only when there are some */
         if (t->callouts && t->callouts[0]) ex_ini_set(ini, sec, "callouts", t->callouts);
+        if (t->reading_scroll > 0) { snprintf(buf, sizeof buf, "%.1f", t->reading_scroll); ex_ini_set(ini, sec, "reading_scroll", buf); }     /* (ISSUES 120 i) written only when the page is scrolled */
     }
     if (ws->search && ws->search[0]) ex_ini_set(ini, "search", "text", ws->search);
     for (i = 0; i < ex_ini_section_count(ws->extra); i++) {   /* what this version does not know */
@@ -1209,6 +1220,9 @@ int ex_ws_deserialize(ExWorkspace *ws, const char *text, size_t len) {
         }
         t->folds = clean_list(ex_ini_get(ini, name, "folds"), 1, 1000);              /* (W9) a file written by hand or damaged: only whole numbers and state words stay */
         t->callouts = clean_list(ex_ini_get(ini, name, "callouts"), 0, 256);
+        {   double rs = ex_ini_get_float(ini, name, "reading_scroll", 0);
+            t->reading_scroll = !(rs == rs) || rs < 0 ? 0.0f : rs > 1e9 ? 1e9f : (float)rs;       /* NaN, infinity and negative values are 0 or the end of the range */
+        }
         if (!t->folds) t->folds = dup_str("");
         if (!t->callouts) t->callouts = dup_str("");
         if (tid > max_tab) max_tab = tid;

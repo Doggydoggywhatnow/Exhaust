@@ -41,6 +41,7 @@ struct ExReadingView {
     char *plain;
     float vx, vy, vw, vh, scroll;
     float scroll_pend;                 /* pixels of a wheel turn still to scroll */
+    float want_scroll;                 /* a scroll position to go to once the page has been laid out and has room to scroll (a restored session; 0: none) */
     int sb_drag; float sb_grab;        /* the scroll bar thumb is being dragged */
     float col_x, col_w;          /* where a header widget goes so that its text lines up with the page's (set by layout) */
     float head;                  /* height of a header widget (the inline title) above the first block: it scrolls with the page */
@@ -313,6 +314,7 @@ void ex_readingview_set_page_scale(ExReadingView *v, float f) { if (v && f > 0 &
 void ex_readingview_scroll(ExReadingView *v, float dy) { v->scroll += dy; clamp_scroll(v); }
 void ex_readingview_scroll_smooth(ExReadingView *v, float dy) { v->scroll_pend += dy; ex_ui_request_frame(); }
 void ex_readingview_set_scroll(ExReadingView *v, float y) { v->scroll = y; clamp_scroll(v); }
+void ex_readingview_restore_scroll(ExReadingView *v, float y) { if (v) { v->want_scroll = y > 0 && y == y ? y : 0; v->dirty = 1; } }
 
 void ex_readingview_key(ExReadingView *v, ExKey key) {
     float page = v->vh * 0.9f, line = 40.0f;
@@ -893,6 +895,7 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
     v->laid_fgen = ex_fontlib_generation(ex_renderer_fonts(r));
     v->dirty = v->math_pending || v->dg_pending;
     if (v->dirty) ex_ui_request_frame();     /* equations and diagrams left for the next frame: lay out again then */
+    if (v->want_scroll > 0 && v->vh > 0 && v->content_h > v->vh) { v->scroll = v->want_scroll; v->want_scroll = 0; v->scroll_pend = 0; }    /* the position of the last session, once there is room for it */
     clamp_scroll(v);
     find_after_layout(v);                    /* the text of the page as drawn, for a find that is open (W9) */
 }

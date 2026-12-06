@@ -366,9 +366,36 @@ static void test_view_state(void) {
         CHECK(ex_ws_tab(re, 2)->folds[0] == 0 && ex_ws_tab(re, 2)->callouts[0] == 0 && ex_ws_tab(re, 3)->folds[0] == 0 && ex_ws_tab(re, 3)->callouts[0] == 0);   /* an old file has none */
     }
 
+    /* ISSUES 120 (i): where the reading view is scrolled to is kept apart from the editor's scroll, written only when above 0, read back, cleaned, and not inherited by another file */
+    {
+        unsigned long rv;
+        CHECK(ex_ws_tab(ws, a)->reading_scroll == 0);
+        text = ex_ws_serialize(ws, &len);
+        CHECK(text && strstr(text, "reading_scroll") == NULL);                                                              /* a new tab writes none */
+        free(text);
+        CHECK(ex_ws_set_tab_reading_scroll(ws, 9999, 5) == -1);
+        rv = ex_ws_revision(ws);
+        CHECK(ex_ws_set_tab_reading_scroll(ws, a, 1234.5f) == 0 && ex_ws_tab(ws, a)->reading_scroll == 1234.5f && ex_ws_revision(ws) > rv);
+        rv = ex_ws_revision(ws);
+        CHECK(ex_ws_set_tab_reading_scroll(ws, a, 1234.5f) == 0 && ex_ws_revision(ws) == rv);                               /* the same value is no change */
+        CHECK(ex_ws_tab(ws, a)->scroll_y == 0);                                                                             /* the editor's scroll is another field */
+        text = ex_ws_serialize(ws, &len);
+        CHECK(text && strstr(text, "reading_scroll = 1234.5"));
+        CHECK(ex_ws_deserialize(re, text, len) == 0 && fabsf(ex_ws_tab(re, a)->reading_scroll - 1234.5f) < 0.1f && ex_ws_tab(re, b)->reading_scroll == 0);
+        free(text);
+        {
+            const char *bad = "[session]\nversion = 1\n[tab.1]\npath = a.md\nview = note\nmode = live\nreading_scroll = -40\n[tab.2]\npath = b.md\nview = note\nmode = live\nreading_scroll = nan\n"
+                              "[tab.3]\npath = c.md\nview = note\nmode = live\nreading_scroll = 1e30\n[tab.4]\npath = d.md\nview = note\nmode = live\nreading_scroll = abc\n";
+            CHECK(ex_ws_deserialize(re, bad, strlen(bad)) == 0);
+            CHECK(ex_ws_tab(re, 1)->reading_scroll == 0 && ex_ws_tab(re, 2)->reading_scroll == 0 && ex_ws_tab(re, 3)->reading_scroll == 1e9f && ex_ws_tab(re, 4)->reading_scroll == 0);
+        }
+        CHECK(ex_ws_set_tab_reading_scroll(ws, a, -3) == 0 && ex_ws_tab(ws, a)->reading_scroll == 0);                       /* a negative position is the top */
+        ex_ws_set_tab_reading_scroll(ws, a, 77);
+    }
+
     /* another file in the same tab: its folds are not these */
     CHECK(ex_ws_set_tab_path(ws, a, "other.md", "note") == 0);
-    CHECK(ex_ws_tab(ws, a)->folds[0] == 0 && ex_ws_tab(ws, a)->callouts[0] == 0);
+    CHECK(ex_ws_tab(ws, a)->folds[0] == 0 && ex_ws_tab(ws, a)->callouts[0] == 0 && ex_ws_tab(ws, a)->reading_scroll == 0);
     ex_ws_close_tab(ws, a);
     ex_ws_close_tab(ws, b);
     ex_ws_free(ws); ex_ws_free(re);

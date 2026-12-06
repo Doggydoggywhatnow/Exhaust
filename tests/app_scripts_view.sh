@@ -290,6 +290,25 @@ tip_on=${lit_on#* }; tip_off=${lit_off#* }
 if [ "${lit_away%% *}" = 0 ] && [ "${lit_on%% *}" = 1 ] && [ "${lit_off%% *}" = 1 ] && [ -n "$tip_on" ] && [ "$tip_on" -gt 200 ] && [ "$tip_off" = 0 ]; then echo "ok: a ribbon button under the pointer is lit, and its tooltip appears unless show_tooltips is false ($tip_on pixels of the box on, $tip_off off)"; else echo "FAILED: hover or tooltip setting (lit away/on/off: $lit_away / $lit_on / $lit_off)"; fail=1; fi
 reset_state
 
+# Reading mode keeps its scroll position (ISSUES 120 i): a long note is scrolled with the wheel in reading mode, the session records it as the tab's reading_scroll, and after a
+# restart (the state is not reset between the two runs) the page is at the same place, so the session written at its end holds about the same number
+vault="$work/reading_scroll"; rm -rf "$vault"; mkdir -p "$vault/.exhaust"
+printf '[editor]\ndefault_view = reading\n' > "$vault/.exhaust/settings.ini"
+python3 -I -c "
+print('# Long note\n')
+for i in range(1,160): print('Paragraph %d: some words to fill the line and a few more words after them.\n' % i)
+" > "$vault/Long.md"
+reset_state
+printf 'wait 1500\nwheel 700 400 -15\nwait 400\nwheel 700 400 -15\nwait 400\nwheel 700 400 -15\nwait 1500\nquit\n' > "$work/rscroll_a.script"
+EXHAUST_OPEN=Long.md EXHAUST_SCRIPT="$work/rscroll_a.script" $lim "$exe" "$vault" >"$work/rscroll_a.log" 2>&1
+sess=$(find "$work" -name session.ini | head -1)
+first=$(sed -n 's/^reading_scroll = \([0-9.]*\).*/\1/p' "$sess" 2>/dev/null | head -1)
+printf 'wait 2000\nquit\n' > "$work/rscroll_b.script"
+EXHAUST_OPEN=Long.md EXHAUST_SCRIPT="$work/rscroll_b.script" $lim "$exe" "$vault" >"$work/rscroll_b.log" 2>&1
+second=$(sed -n 's/^reading_scroll = \([0-9.]*\).*/\1/p' "$(find "$work" -name session.ini | head -1)" 2>/dev/null | head -1)
+if [ -n "$first" ] && [ -n "$second" ] && python3 -I -c "import sys; a=float('$first'); b=float('$second'); sys.exit(0 if a > 100 and abs(a-b) < 20 else 1)"; then echo "ok: reading mode keeps its scroll position across a restart ($first, then $second)"; else echo "FAILED: reading scroll (first '$first', after the restart '$second')"; fail=1; fi
+reset_state
+
 # A report of a sanitizer in the program's own output fails the script (ISSUES 126). The program's output goes to a log file and only what ends up on disk is checked above, so
 # a heap-use-after-free in the real program (found by ASan in a rename's frame) passed this test in every CI run. A build without a sanitizer prints none of these lines.
 if grep -E 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$work"/*.log 2>/dev/null | head -5 | grep -q .; then

@@ -105,6 +105,26 @@ int main(int argc, char **argv) {
     ex_readingview_scroll(v, 1e6f);
     ex_readingview_draw(v, g_r, &g_theme, 16.0f);
     CHECK(ex_readingview_scroll_y(v) <= ex_readingview_content_height(v));   /* nor far below the end */
+    {   /* ISSUES 120 (i): a scroll position of the last session is applied after the first layout that has room for it, never before, and once */
+        ExReadingView *rv = ex_readingview_create(text, len);
+        ex_readingview_restore_scroll(rv, 300.0f);
+        CHECK(ex_readingview_scroll_y(rv) == 0.0f);                       /* nothing is scrolled before there is a layout */
+        ex_readingview_set_viewport(rv, 0, 0, 800, 500);
+        ex_renderer_clear(g_r, ex_theme_color(&g_theme, EX_COLOR_BACKGROUND));
+        ex_readingview_draw(rv, g_r, &g_theme, 16.0f);
+        CHECK(ex_readingview_scroll_y(rv) == 300.0f);
+        ex_readingview_scroll(rv, -100.0f);
+        ex_readingview_draw(rv, g_r, &g_theme, 16.0f);
+        CHECK(ex_readingview_scroll_y(rv) == 200.0f);                     /* it does not pull the page back on the next layout */
+        ex_readingview_restore_scroll(rv, 1e7f);                          /* a position past the end is the end */
+        ex_readingview_draw(rv, g_r, &g_theme, 16.0f);
+        CHECK(ex_readingview_scroll_y(rv) > 200.0f && ex_readingview_scroll_y(rv) <= ex_readingview_content_height(rv));
+        ex_readingview_restore_scroll(rv, -5.0f);
+        ex_readingview_set_scroll(rv, 40.0f);
+        ex_readingview_draw(rv, g_r, &g_theme, 16.0f);
+        CHECK(ex_readingview_scroll_y(rv) == 40.0f);                      /* a negative or empty request does nothing */
+        ex_readingview_free(rv);
+    }
     plain = ex_readingview_plain_text(v);
     CHECK(plain != NULL && strstr(plain, "**") == NULL);
     free(plain);

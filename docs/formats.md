@@ -618,6 +618,7 @@ Rules:
 | `[tab.<id>]` `scroll_y` | float (pixels at 100% zoom, one decimal) | `0` | 0.1.0 |
 | `[tab.<id>]` `folds` | list of whole numbers, separated by spaces | empty | 0.1.0 (W9). The header lines (counted from 0, as `cursor_line`) of the headings and list items that are folded in the tab's editor. At most 1000 numbers; a number that names no foldable header when the editor is made is ignored. See *View state that stays (W9)*. |
 | `[tab.<id>]` `callouts` | list of words, separated by spaces | empty | 0.1.0 (W9). The fold state the reader gave callouts in the tab's reading view: a word is `c` (shut) or `o` (open) and 16 lower-case hexadecimal digits, the callout's key. At most 256, the newest last. See *View state that stays (W9)*. |
+| `[tab.<id>]` `reading_scroll` | float (pixels at 100% zoom, one decimal) | `0` (not written) | 0.1.0 (ISSUES 120 i). Where the tab's **reading view** was scrolled to: the editor's `scroll_y` is another place (a mode switch must not carry one into the other). Applied once, after the first layout of the page that has room to scroll (a page whose height is not known yet cannot be scrolled); a number that is not finite or is negative is 0, and one past the end is clamped to the end. Written only when above 0. |
 | `[graph]` `open` | bool | the last state | 0.1.0; 5a: that a graph tab is open (as a tab with view `graph`); pan and zoom are not saved |
 | `[graph]` `local_depth` | int 1 to 5 | `1` | 0.1.0 (5c). How many links away from the open note the local graph reaches (a link either way counts). Used by tabs with view `localgraph`; the local graph also uses the filters, groups, forces and display options above. |
 | `[tab.<id>]` `view` = `localgraph` | string | | 0.1.0 (5c). The local graph tab (`graph-view.open-local-graph`): the open note and the notes within `local_depth` links of it, following whichever note is open in another tab. `path` is empty. |
@@ -1284,7 +1285,7 @@ Not built: equations and diagrams drawn inline in a paragraph, a find match or a
 
 *Where the pieces are.* `ex_readingview_set_find` and its companions (`src/ui/reading_view.c`; the find bar's reading branch is in `src/ui/findbar.c`), `ex_editor_folded_lines` and `ex_editor_set_folded_lines` (`src/ui/editor.c`), `ex_reading_callout_state` and `ex_reading_set_callout_state` (the view's list of toggled callouts), `ExTab.folds` and `ExTab.callouts` with `ex_ws_set_tab_view_state` (`src/workspace/workspace.c`).
 
-*Not built:* find across the closed callouts of a page (they would have to open), find in the text of a picture's alt, an equation or a diagram, replace in reading mode, a saved scroll position for reading mode (ISSUES), and find in the pages of the slides.
+*Not built:* find across the closed callouts of a page (they would have to open), find in the text of a picture's alt, an equation or a diagram, replace in reading mode, a saved scroll position for reading mode is built (`reading_scroll`, ISSUES 120 i: where a page is scrolled to comes back after a restart, as far as the page can scroll when it is laid out; a page whose pictures or diagrams are still loading may open a little short), and find in the pages of the slides.
 
 ## Fonts (W7)
 

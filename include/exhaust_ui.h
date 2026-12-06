@@ -166,6 +166,8 @@ int ex_reading_internal_link_at(ExWidget *w, float x, float y, char *target, siz
 void ex_reading_scroll(ExWidget *w, float dy);
 float ex_reading_scroll_y(const ExWidget *w);
 void ex_reading_set_scroll(ExWidget *w, float y);
+/* Goes to y once the page has been laid out and has room to scroll (the scroll of a restored session: the height is not known before the first layout); 0 or less: nothing. */
+void ex_reading_restore_scroll(ExWidget *w, float y);
 /* The text and the width of the page grow by this factor (1 = as usual): the slides use it (6e-iii). */
 /* A widget that has more to make (the equations and diagrams of a page, a layout that is not finished) asks for another frame; the main loop takes the request once a loop and draws without waiting for an event. */
 void ex_ui_request_frame(void);

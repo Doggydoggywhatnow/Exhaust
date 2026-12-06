@@ -1994,6 +1994,7 @@ static ExWidget *make_content(ExPanes *p, const ExTab *t, void *user) {
             make_title(a, rv, t->id);
             ex_reading_set_link_handler(rv, on_reading_link, a);
             ex_reading_set_callout_state(rv, t->callouts);                      /* the callouts the reader toggled last time (W9) */
+            ex_reading_restore_scroll(rv, t->reading_scroll);                   /* and where the page was scrolled to (ISSUES 120 i) */
             { ExReadingMedia rm; memset(&rm, 0, sizeof rm); rm.user = a; rm.images = a->icache; rm.resolve = embed_resolve; rm.audio_state = embed_audio_state; ex_reading_set_media(rv, &rm); }
             if (a->panels) ex_panels_expand_queries(a->panels, t->path, txt, tl);
             if (!note_for_tab(a, t->id)) remember_tab_note(a, t->id, n);
@@ -3877,6 +3878,7 @@ static void capture_tab_state(App *a) {
             const ExTab *rt = ex_ws_tab(a->ws, t);
             char *st = rt && rt->view && !strcmp(rt->view, "note") ? ex_reading_callout_state(c) : NULL;
             if (st) { ex_ws_set_tab_view_state(a->ws, t, NULL, st); free(st); }
+            if (rt && rt->view && !strcmp(rt->view, "note")) ex_ws_set_tab_reading_scroll(a->ws, t, ex_reading_scroll_y(c));      /* where the page is scrolled to (ISSUES 120 i) */
             continue;
         }
         if (!c || c->type != EX_WIDGET_EDITOR || !c->editor || (c == a->editor && a->diff_doc)) continue;
