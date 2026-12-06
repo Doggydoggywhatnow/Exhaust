@@ -96,7 +96,7 @@ The linking pages describe typing `[[##` to search headings in the whole vault a
 
 ## N5. Help and diagnostics
 
-*Show debug info* (copy a report), the **startup time report** (total, init, vault load, workspace, core plugins) and "notify if startup takes longer than expected". Exhaust has the command id `app.show-debug-info` (unbound), no startup report, and no setting. This one is cheap and **fits Exhaust's own promises**: the AGENTS.md budget is a warm start under 1 second, but the user cannot see their own number. A startup breakdown and a debug-info copy (version, OS, vault size, plugins on) also help every bug report. [code]
+*Show debug info* (copy a report), the **startup time report** (total, init, vault load, workspace, core plugins) and "notify if startup takes longer than expected". Exhaust has the command id `app.show-debug-info` (unbound), no startup report, and the setting `[general] startup_notice` is a **stub**: its row (`src/ui/settings_rows.c` line 19) says "Not in this version" and nothing in `src/` reads it. This one is cheap and **fits Exhaust's own promises**: the AGENTS.md budget is a warm start under 1 second, but the user cannot see their own number. A startup breakdown and a debug-info copy (version, OS, vault size, plugins on) also help every bug report. [code]
 
 ## N6. Bases: toolbar and views
 
@@ -131,7 +131,7 @@ Order: URI first (small, needed by everything), then the CLI over the same IPC, 
 - **N13 Canvas export as image.** Obsidian: PNG of the viewport or the whole canvas, zoom, privacy mode. Exhaust's `canvas.export-as-image` is declared and unbound. I did not check whether a PNG writer is vendored. [code]
 - **N14 *Copy URL for current file*** needs N10. [code]
 - **N15 *Download attachments for current file*** (the clipper leaves external image links; this command downloads them). Network: `*(optional)*` if built. [code]
-- **N16 Properties.** Obsidian has per-property display (Visible / Hidden / Source), a *Format converter* (`alias` to `aliases`, `tag` to `tags`, `cssclass` to `cssclasses`, which would write the user's notes, so it must be an explicit action), and date properties that link to the daily note in live preview. I did not check which of these exist. [docs]
+- **N16 Properties.** **Corrected after reading the code:** `[editor] properties_in_document` is `visible|hidden|source` (so the display choice exists, per note) and the *Format converter* is built and bound (`format-converter.frontmatter-migration`, `tests/test_format_converter.c`). Not checked: whether it covers all three of `alias`, `tag`, `cssclass`; whether a date property links to the daily note in live preview; JSON-style values. [code]
 - **N19 Pop-out windows.** `app.open-current-tab-in-new-window`, `app.move-current-tab-to-new-window`, `app.new-window`, `app.close-window` are declared; I did not check what window code could be reused. [code]
 - **N20 Appearance.** Window frame style (own / native / hidden), translucency, custom app icon, native menus, hardware-acceleration toggle. Mostly platform code in `src/platform/`; none is in the settings table. [docs]
 
