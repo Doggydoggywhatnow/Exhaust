@@ -80,7 +80,9 @@ static void compare_reads(const ExBuffer *b, const Model *m) {
     }
 }
 
-static const char *const NASTY[] = { "", "a", "\n", "\n\n\n", "\0\0", "x\0y", "\xC3\xA9", "\xF0\x9F\x98\x80", "line one\nline two\n", "\r\n", "0123456789abcdefghijklmnopqrstuvwxyz" };
+/* Each string carries its length: strcmp cannot tell "" from "\0\0" (it stops at the first NUL), so the old code read two bytes of the one-byte "" (found under ASan, T3). */
+#define NS(s) { s, sizeof(s) - 1 }
+static const struct { const char *s; size_t n; } NASTY[] = { NS(""), NS("a"), NS("\n"), NS("\n\n\n"), NS("\0\0"), NS("x\0y"), NS("\xC3\xA9"), NS("\xF0\x9F\x98\x80"), NS("line one\nline two\n"), NS("\r\n"), NS("0123456789abcdefghijklmnopqrstuvwxyz") };
 
 static void test_raw_buffer(void) {
     ExBuffer *b = ex_buffer_create(NULL, 0);
@@ -122,8 +124,9 @@ static void test_raw_buffer(void) {
         int kind = (int)hunt_rnd(100);
         hunt_stepf("raw buffer op %ld (kind %d, size %lu)", i, kind, (unsigned long)m.n);
         if (kind < 45 || m.n == 0) {
-            const char *p = NASTY[hunt_rnd(sizeof NASTY / sizeof *NASTY)];
-            size_t l = !strcmp(p, "\0\0") ? 2 : !strcmp(p, "x\0y") ? 3 : strlen(p), at;
+            size_t pick = (size_t)hunt_rnd(sizeof NASTY / sizeof *NASTY);
+            const char *p = NASTY[pick].s;
+            size_t l = NASTY[pick].n, at;
             switch (hunt_rnd(6)) { case 0: at = 0; break; case 1: at = m.n; break; default: at = hunt_rnd_size(m.n + 1); }
             if (m.n > 6000) continue;
             HUNT_EQ_INT(ex_buffer_insert(b, at, p, l), 0);

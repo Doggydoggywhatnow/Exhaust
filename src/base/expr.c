@@ -119,8 +119,10 @@ static void lex(Parser *p) {
             return;
         }
         if (c == '"' || c == '\'') {
-            size_t j = i + 1, o = 0;
-            char *buf = malloc(p->len - i + 8);
+            size_t j = i + 1, o = 0, end = i + 1;
+            char *buf;
+            while (end < p->len && s[end] != (char)c) end += (s[end] == '\\' && end + 1 < p->len) ? 2 : 1;      /* the literal's own length bounds its text: an escape never grows it (a buffer for the rest of the formula made 4 KB for each literal, hunt_expr under ASan) */
+            buf = malloc(end - i + 8);
             if (!buf) { perr(p, i, "out of memory"); t->t = T_EOF; p->pos = p->len; return; }
             while (j < p->len && s[j] != (char)c) {
                 if (s[j] == '\\' && j + 1 < p->len) {
@@ -169,9 +171,15 @@ static void lex(Parser *p) {
             return;
         }
         if (c == '/' && !p->prev_operand) {                                       /* a regular expression */
-            size_t j = i + 1, o = 0;
-            int in_class = 0;
-            char *buf = malloc(p->len - i + 4);
+            size_t j = i + 1, o = 0, end = i + 1;
+            int in_class = 0, cls = 0;
+            char *buf;
+            while (end < p->len && (s[end] != '/' || cls) && s[end] != '\n') {                                   /* the same scan as below, to size the buffer by the literal and not by the rest of the formula */
+                if (s[end] == '\\' && end + 1 < p->len) { end += 2; continue; }
+                if (s[end] == '[') cls = 1; else if (s[end] == ']') cls = 0;
+                end++;
+            }
+            buf = malloc(end - i + 4);
             if (!buf) { perr(p, i, "out of memory"); t->t = T_EOF; p->pos = p->len; return; }
             while (j < p->len && (s[j] != '/' || in_class)) {
                 if (s[j] == '\\' && j + 1 < p->len) { buf[o++] = s[j]; buf[o++] = s[j + 1]; j += 2; continue; }
@@ -228,9 +236,12 @@ static Node *mk(Parser *p, NType t) {
 }
 
 static int add_arg(Node *call, Node *arg) {
-    Node **na = realloc(call->args, (call->nargs + 1) * sizeof *na);
-    if (!na) return -1;
-    call->args = na;
+    size_t n = call->nargs;
+    if (n == 0 || (n & (n - 1)) == 0) {                                      /* the room is the next power of two: growing by one each time copied a 100,000-item list 100,000 times (22 s under ASan) */
+        Node **na = realloc(call->args, (n ? n * 2 : 1) * sizeof *na);
+        if (!na) return -1;
+        call->args = na;
+    }
     call->args[call->nargs++] = arg;
     return 0;
 }

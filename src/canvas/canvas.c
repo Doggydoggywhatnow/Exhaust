@@ -327,7 +327,7 @@ ExCanvas *ex_canvas_parse(const char *text, size_t len, char *err, size_t errcap
         unsigned char *again = c->ne ? calloc(c->ne, 1) : NULL;
         if (c->ne && (!ord || !again)) { free(ord); free(again); ex_canvas_free(c); fail(err, errcap, "out of memory"); return NULL; }
         for (i = 0; i < c->ne; i++) if (!c->edges[i].raw && c->edges[i].id && *c->edges[i].id) { ord[no].id = c->edges[i].id; ord[no].at = i; no++; }
-        qsort(ord, no, sizeof *ord, cmp_edge_id);
+        if (no > 1) qsort(ord, no, sizeof *ord, cmp_edge_id);                                     /* a canvas with no edges has no array, and qsort must not get a null pointer (UBSan) */
         for (i = 1; i < no; i++) if (!strcmp(ord[i - 1].id, ord[i].id)) again[ord[i].at] = 1;       /* sorted by id, then by place: all but the first of an id */
         for (i = 0; i < c->ne; i++) {
             ExCanvasEdge *e = &c->edges[i];

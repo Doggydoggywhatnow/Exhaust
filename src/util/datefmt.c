@@ -1,4 +1,5 @@
 /* Dates: see include/exhaust_datefmt.h. */
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,8 +10,11 @@
 static const char *const MONTHS[12] = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
 static const char *const DAYS[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
 
+#define YEAR_LIMIT ((int64_t)1000000000000000)         /* 10^15 years: days still fit an int64 and a double keeps whole days */
+
 int64_t ex_days_from_civil(int64_t y, int m, int d) {          /* Howard Hinnant's algorithm */
     int64_t era, yoe, doy, doe;
+    if (y > YEAR_LIMIT) y = YEAR_LIMIT; else if (y < -YEAR_LIMIT) y = -YEAR_LIMIT;      /* era * 146097 must fit in 64 bits: a year this far out is a number, not a date (UBSan found 2^60) */
     y -= m <= 2;
     era = (y >= 0 ? y : y - 399) / 400;
     yoe = y - era * 400;
@@ -34,7 +38,7 @@ void ex_civil_from_days(int64_t z, int64_t *y, int *m, int *d) {
 }
 
 static int leap(int64_t y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
-int ex_days_in_month(int64_t y, int m) { static const int dm[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }; return m == 2 && leap(y) ? 29 : dm[(m - 1) % 12]; }
+int ex_days_in_month(int64_t y, int m) { static const int dm[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }; return m == 2 && leap(y) ? 29 : dm[((m - 1) % 12 + 12) % 12]; }   /* a month outside 1 to 12 wraps (0 is 12): C's % of a negative number is negative, and dm[-1] is a read outside the table */
 
 static double floor_div(double a, double b) { return floor(a / b); }
 
@@ -43,11 +47,11 @@ void ex_date_parts(double ms, int tz_min, ExDateParts *p) {
     int64_t y;
     int m, d;
     memset(p, 0, sizeof *p);
-    if (!isfinite(local)) { p->year = 1970; p->month = 1; p->day = 1; return; }
+    if (!isfinite(local) || fabs(local) > 3e25) { p->year = 1970; p->month = 1; p->day = 1; return; }   /* not a date (NaN, infinity, or more than about 10^15 years: the day count must fit an int64) */
     days = floor_div(local, 86400000.0);
     rem = local - days * 86400000.0;
     ex_civil_from_days((int64_t)days, &y, &m, &d);
-    p->year = (int)y; p->month = m; p->day = d;
+    p->year = y > INT_MAX ? INT_MAX : y < INT_MIN ? INT_MIN : (int)y; p->month = m; p->day = d;
     p->hour = (int)(rem / 3600000.0); rem -= p->hour * 3600000.0;
     p->minute = (int)(rem / 60000.0); rem -= p->minute * 60000.0;
     p->second = (int)(rem / 1000.0); rem -= p->second * 1000.0;
@@ -57,7 +61,9 @@ void ex_date_parts(double ms, int tz_min, ExDateParts *p) {
 }
 
 double ex_date_make(int64_t y, int mo, int d, int h, int mi, int s, int ms, int tz_min) {
-    int64_t yy = y + (mo - 1 >= 0 ? (mo - 1) / 12 : -((12 - mo) / 12));
+    int64_t yy;
+    if (y > YEAR_LIMIT) y = YEAR_LIMIT; else if (y < -YEAR_LIMIT) y = -YEAR_LIMIT;
+    yy = y + (mo - 1 >= 0 ? (mo - 1) / 12 : -((12 - mo) / 12));
     int mm = (int)(((mo - 1) % 12 + 12) % 12) + 1;
     double days = (double)ex_days_from_civil(yy, mm, 1) + (double)(d - 1);
     return days * 86400000.0 + (double)h * 3600000.0 + (double)mi * 60000.0 + (double)s * 1000.0 + (double)ms - (double)tz_min * 60000.0;
@@ -104,12 +110,20 @@ static void put(Out *o, const char *s, size_t n) {
     o->n += n;
 }
 static void puts_(Out *o, const char *s) { put(o, s, strlen(s)); }
+/* a double that may be huge, infinite or NaN as a long long: a conversion that does not fit is undefined in C (UBSan), so it saturates */
+static long long to_ll(double v) {
+    if (v != v) return 0;
+    if (v >= 9223372036854775807.0) return LLONG_MAX;
+    if (v <= -9223372036854775808.0) return LLONG_MIN;
+    return (long long)v;
+}
+
 static void put_int(Out *o, long long v, int width, int pad_char) {
     char b[40];
     int neg = v < 0;
     size_t len;
-    if (neg) v = -v;
-    len = (size_t)snprintf(b, sizeof b, "%lld", v);
+    unsigned long long u = neg ? 0ULL - (unsigned long long)v : (unsigned long long)v;     /* -LLONG_MIN does not fit: negate as unsigned */
+    len = (size_t)snprintf(b, sizeof b, "%llu", u);
     if (neg) put(o, "-", 1);
     while (width > 0 && (int)len < width) { put(o, pad_char ? "0" : " ", 1); width--; }
     put(o, b, len);
@@ -213,8 +227,8 @@ static size_t format_into(Out *o, double ms, int tz_min, const char *fmt, int de
         else if (*f == 'Z') { offset(o, tz_min, 1); f += 1; }
         else if (token_is(f, "zz")) { puts_(o, tz_min == 0 ? "UTC" : ""); f += 2; }
         else if (*f == 'z') { puts_(o, tz_min == 0 ? "UTC" : ""); f += 1; }
-        else if (*f == 'X') { put_int(o, (long long)floor(ms / 1000.0), 0, 0); f += 1; }
-        else if (*f == 'x') { put_int(o, (long long)floor(ms), 0, 0); f += 1; }
+        else if (*f == 'X') { put_int(o, to_ll(floor(ms / 1000.0)), 0, 0); f += 1; }
+        else if (*f == 'x') { put_int(o, to_ll(floor(ms)), 0, 0); f += 1; }
         else { put(o, f, 1); f += 1; }
     }
     return o->n;

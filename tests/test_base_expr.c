@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
 
 #include "exhaust_base_expr.h"
 #include "exhaust_datefmt.h"
@@ -126,8 +130,64 @@ static void text(const char *expr, const char *want, int line) {
 }
 #define S(expr, want) text(expr, want, __LINE__)
 
+/* The memory of a long formula follows its length: every text literal used to get a buffer as big as the rest of the formula, so a formula of 100,000 literals
+ * (400 KB) held 400 MB (found by hunt_expr under ASan: 4 GB for a million). Linux only: the peak resident size is in kilobytes there. */
+static void test_literal_memory(void) {
+    {   /* a list literal and a call with 100,000 items cost time in proportion to their length: the argument array grew by one item at a time, which a copying allocator
+         * (ASan's, and any that cannot extend in place) turned into 100,000 copies of a growing array: 22 s there, 0.5 s now; the limit is for the CPU time of the parse */
+        size_t n = 100000, i, pass;
+        for (pass = 0; pass < 2; pass++) {
+            const char *unit = "1,", *pre = pass ? "max(" : "[", *suf = pass ? "1)" : "1]";
+            size_t u = strlen(unit), pl = strlen(pre);
+            char *s = malloc(pl + n * u + 4), err[200];
+            clock_t c0;
+            ExExpr *e;
+            double secs;
+            memcpy(s, pre, pl);
+            for (i = 0; i < n; i++) memcpy(s + pl + i * u, unit, u);
+            strcpy(s + pl + n * u, suf);
+            c0 = clock();
+            e = ex_expr_parse(s, err, sizeof err, NULL);
+            secs = (double)(clock() - c0) / CLOCKS_PER_SEC;
+            CHECK(e != NULL);
+            if (secs > 5.0) fprintf(stderr, "parsing %zu items took %.1f s of CPU time\n", n, secs);
+            CHECK(secs < 5.0);
+            ex_expr_free(e);
+            free(s);
+        }
+    }
+#ifdef __linux__
+    size_t n = 100000, i;
+    char *s = malloc(n * 4 + 8), err[200];
+    struct rusage r0, r1;
+    ExExpr *e;
+    for (i = 0; i < n; i++) memcpy(s + i * 4, "\"a\"+", 4);
+    strcpy(s + n * 4, "\"a\"");
+    getrusage(RUSAGE_SELF, &r0);
+    e = ex_expr_parse(s, err, sizeof err, NULL);
+    getrusage(RUSAGE_SELF, &r1);
+    CHECK(e != NULL);
+    CHECK(r1.ru_maxrss - r0.ru_maxrss < 200 * 1024);     /* kilobytes: about 30 MB now, 400 MB before */
+    ex_expr_free(e);
+    free(s);
+    {   /* and the same for regular expressions, with their escapes and classes */
+        char *rx = malloc(n * 12 + 8);
+        for (i = 0; i < n; i++) memcpy(rx + i * 12, "/[/a]\\//g || ", 12);
+        strcpy(rx + n * 12, "1");
+        getrusage(RUSAGE_SELF, &r0);
+        e = ex_expr_parse(rx, err, sizeof err, NULL);
+        getrusage(RUSAGE_SELF, &r1);
+        CHECK(e != NULL);
+        CHECK(r1.ru_maxrss - r0.ru_maxrss < 200 * 1024);
+        ex_expr_free(e);
+        free(rx);
+    }
+#endif
+}
+
 int main(void) {
     size_t i;
+    test_literal_memory();
     A = ex_arena_new();
     {   /* a chain of formulas c0 = c1 + 1, c1 = c2 + 1 ... c14 = 1: deeper than the limit from c0, fine from c10 */
         size_t k, base = 6;

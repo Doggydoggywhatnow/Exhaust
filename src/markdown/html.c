@@ -185,7 +185,7 @@ int ex_html_url_allowed(const char *url, size_t len) {
     char *d;
     int ok;
     size_t k;
-    if (!memchr(url, '&', len)) return url_ok(url, len);
+    if (len == 0 || !memchr(url, '&', len)) return url_ok(url, len);        /* memchr on a null pointer is undefined even for 0 bytes: an empty address may come as (NULL, 0) */
     /* a character reference may hide a part of the scheme ("jav&#x09;ascript:", "javascript&colon;"): judge the decoded text, and refuse a reference this table does not know before any path */
     d = decode(url, len);
     if (!d) return 0;

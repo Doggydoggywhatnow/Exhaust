@@ -391,6 +391,7 @@ static void test_geometry(void) {
         e = ex_canvas_add_edge(c, (size_t)b, EX_CS_TOP, (size_t)a, EX_CS_BOTTOM);
         HUNT_CHECK(e >= 0 && ex_canvas_edge_ends(c, &c->edges[e], &x1, &y1, &s1, &x2, &y2, &s2) != 0);
         HUNT_CHECKF(s1 == EX_CS_TOP && s2 == EX_CS_BOTTOM && x1 == 550 && y1 == 0 && x2 == 50 && y2 == 50, "sides the file names are kept");
+        free(c->edges[e].from);                                        /* the edge owns its id: the old one was leaked (found under LeakSanitizer, T3) */
         c->edges[e].from = hunt_strdup("not a card");
         HUNT_CHECK(ex_canvas_edge_ends(c, &c->edges[e], &x1, &y1, &s1, &x2, &y2, &s2) == 0);      /* an end that is missing */
         ex_canvas_free(c);

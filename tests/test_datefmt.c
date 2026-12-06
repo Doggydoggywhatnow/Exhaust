@@ -28,6 +28,7 @@ int main(void) {
     CHECK(ex_days_from_civil(1970, 1, 1) == 0 && ex_days_from_civil(2000, 3, 1) == 11017 && ex_days_from_civil(1969, 12, 31) == -1);
     { int64_t z; for (z = -800000; z < 800000; z += 997) { ex_civil_from_days(z, &y, &m, &d); CHECK(ex_days_from_civil(y, m, d) == z); } }
     CHECK(ex_days_in_month(2024, 2) == 29 && ex_days_in_month(2023, 2) == 28 && ex_days_in_month(1900, 2) == 28 && ex_days_in_month(2000, 2) == 29 && ex_days_in_month(2025, 4) == 30);
+    CHECK(ex_days_in_month(2024, 0) == 31 && ex_days_in_month(2024, 13) == 31 && ex_days_in_month(2024, -5) == 31 && ex_days_in_month(2024, 1000) == 30);   /* a month outside 1 to 12 wraps round the table (it read dm[-1] for 0, found by hunt_datefmt under UBSan) */
     ex_date_parts(T0, 0, &p);
     CHECK(p.year == 2025 && p.month == 5 && p.day == 27 && p.hour == 14 && p.minute == 5 && p.second == 9 && p.ms == 123 && p.weekday == 2 && p.yday == 147);
     ex_date_parts(T0, 330, &p);                                                      /* India: 19:35 the same day */

@@ -84,6 +84,7 @@ int main(int argc, char **argv) {
     CHECK(ex_html_tag_from_name("DIV", 3) == EX_HTML_DIV && ex_html_tag_from_name("script", 6) == EX_HTML_TEXT && ex_html_tag_from_name("h7", 2) == EX_HTML_TEXT);
     CHECK(strcmp(ex_html_tag_name(EX_HTML_SUMMARY), "summary") == 0 && ex_html_is_block_tag(EX_HTML_P) && !ex_html_is_block_tag(EX_HTML_B));
     CHECK(ex_html_url_allowed("https://a", 9) && ex_html_url_allowed("relative/x", 10) && !ex_html_url_allowed("javascript:x", 12) && !ex_html_url_allowed("ftp://x", 7));
+    CHECK(ex_html_url_allowed(NULL, 0) == 1 && ex_html_url_allowed("", 0) == 1);   /* an empty address is a relative one; a null pointer with no length is not read (UBSan: memchr(NULL, ..)) */
     {
         const char *src = "<p>a <b>b</b> <a href=\"https://x\">c</a></p>";
         ExHtml *h = ex_html_parse(src, strlen(src));
