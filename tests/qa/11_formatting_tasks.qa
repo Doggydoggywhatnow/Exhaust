@@ -5,7 +5,7 @@ file: Home.md
 | - [ ] buy milk
 script:
 wait-for edit:Home.md 5000
-key ctrl+home
+key mod+home
 key shift+end
 key mod+b
 within 1000 expect-value edit:Home.md "**word**\n- [ ] buy milk\n"

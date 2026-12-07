@@ -6,7 +6,7 @@ file: Home.md
 | Hello.
 script:
 wait-for edit:Home.md 5000
-key ctrl+end
+key mod+end
 type " More words."
 within 1000 expect-value edit:Home.md "# Home\n\nHello.\n More words."
 within 8000 expect-file-is Home.md "# Home\n\nHello.\n More words."
