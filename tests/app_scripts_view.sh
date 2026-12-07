@@ -159,7 +159,7 @@ for y in range(118,138):
 print(n)
 PY
 ra=$(python3 -I "$work/second_row.py" "$work/title_long_a.ppm" 2>/dev/null); rb=$(python3 -I "$work/second_row.py" "$work/title_long_b.ppm" 2>/dev/null); rc=$(python3 -I "$work/second_row.py" "$work/title_long_c.ppm" 2>/dev/null)
-if [ "$ra" = 0 ] && [ -n "$rb" ] && [ "$rb" -gt 50 ] && [ "$rc" = 0 ] && [ -f "$vault/$longname.md" ] && [ "$(ls "$vault" | wc -l)" = 1 ]; then echo "ok: a long note name is one line with an ellipsis, wraps while it is typed in, and is not renamed"; else echo "FAILED: a long title (text pixels under its first row: '$ra', '$rb' while typed in, '$rc'; files: $(ls "$vault"))"; fail=1; fi
+if [ "$ra" = 0 ] && [ -n "$rb" ] && [ "$rb" -gt 50 ] && [ "$rc" = 0 ] && [ -f "$vault/$longname.md" ] && [ "$(ls "$vault" | wc -l | tr -d " ")" = 1 ]; then echo "ok: a long note name is one line with an ellipsis, wraps while it is typed in, and is not renamed"; else echo "FAILED: a long title (text pixels under its first row: '$ra', '$rb' while typed in, '$rc'; files: $(ls "$vault"))"; fail=1; fi
 reset_state
 
 # a name typed in the title is made when the mode changes (ISSUES 29): Ctrl+E swapped the tab's content, freed the title before it ever lost the focus, and the typed name was dropped
