@@ -1,0 +1,86 @@
+diagram 20 43.10 72.35
+rect 0.80 3.20 15.90 14.65 fill=0 stroke=2
+text 2.00 4.40 al=1 sz=1.00 fg=1 b=1 "Customer's mobile device"
+text 2.00 5.50 al=1 sz=0.80 fg=2 b=0 "[Apple IOS or Android]"
+rect 19.20 3.20 18.30 19.45 fill=0 stroke=2
+text 20.40 4.40 al=1 sz=1.00 fg=1 b=1 "Customer's computer"
+text 20.40 5.50 al=1 sz=0.80 fg=2 b=0 "[Microsoft Windows or Apple macOS]"
+rect 20.40 6.80 15.90 14.65 fill=0 stroke=2
+text 21.60 8.00 al=1 sz=1.00 fg=1 b=1 "Web Browser"
+text 21.60 9.10 al=1 sz=0.80 fg=2 b=0 "[Google Chrome, Mozilla Firefox,\n Apple Safari or Microsoft Edge]"
+rect 0.80 25.15 41.50 46.40 fill=0 stroke=2
+text 2.00 26.35 al=1 sz=1.00 fg=1 b=1 "Big Bank plc"
+text 2.00 27.45 al=1 sz=0.80 fg=2 b=0 "[Big Bank plc data center]"
+rect 2.00 28.75 18.30 18.45 fill=0 stroke=2
+text 3.20 29.95 al=1 sz=1.00 fg=1 b=1 "bigbank-api*** x8"
+text 3.20 31.05 al=1 sz=0.80 fg=2 b=0 "[Ubuntu 16.04 LTS]"
+rect 3.20 32.35 15.90 13.65 fill=0 stroke=2
+text 4.40 33.55 al=1 sz=1.00 fg=1 b=1 "Apache Tomcat"
+text 4.40 34.65 al=1 sz=0.80 fg=2 b=0 "[Apache Tomcat 8.x]"
+rect 22.80 28.75 18.30 18.45 fill=0 stroke=2
+text 24.00 29.95 al=1 sz=1.00 fg=1 b=1 "bigbank-web*** x4"
+text 24.00 31.05 al=1 sz=0.80 fg=2 b=0 "[Ubuntu 16.04 LTS]"
+rect 24.00 32.35 15.90 13.65 fill=0 stroke=2
+text 25.20 33.55 al=1 sz=1.00 fg=1 b=1 "Apache Tomcat"
+text 25.20 34.65 al=1 sz=0.80 fg=2 b=0 "[Apache Tomcat 8.x]"
+rect 2.00 49.70 18.30 20.65 fill=0 stroke=2
+text 3.20 50.90 al=1 sz=1.00 fg=1 b=1 "bigbank-db01"
+text 3.20 52.00 al=1 sz=0.80 fg=2 b=0 "[Ubuntu 16.04 LTS]"
+rect 3.20 53.30 15.90 15.85 fill=0 stroke=2
+text 4.40 54.50 al=1 sz=1.00 fg=1 b=1 "Oracle - Primary"
+text 4.40 55.60 al=1 sz=0.80 fg=2 b=0 "[Oracle 12c]"
+rect 22.80 49.70 18.30 20.65 fill=0 stroke=2
+text 24.00 50.90 al=1 sz=1.00 fg=1 b=1 "bigbank-db02"
+text 24.00 52.00 al=1 sz=0.80 fg=2 b=0 "[Ubuntu 16.04 LTS]"
+rect 24.00 53.30 15.90 15.85 fill=0 stroke=2
+text 25.20 54.50 al=1 sz=1.00 fg=1 b=1 "Oracle - Secondary"
+text 25.20 55.60 al=1 sz=0.80 fg=2 b=0 "[Oracle 12c]"
+line fg=8 dash=0 hs=0 he=1: 9.16,16.65 10.78,35.95
+line fg=8 dash=0 hs=0 he=1: 25.25,20.25 14.25,35.95
+line fg=8 dash=0 hs=0 he=1: 31.30,35.95 29.00,20.25
+line fg=8 dash=0 hs=0 he=1: 11.15,44.80 11.15,56.90
+line fg=8 dash=0 hs=0 he=1: 15.32,44.80 26.74,56.90
+line fg=8 dash=0 hs=0 he=1: 17.90,62.42 25.20,62.42
+rect 2.00 6.80 13.50 9.85 fill=16 stroke=16
+text 8.75 8.27 al=0 sz=0.75 fg=12 b=0 "«container»"
+text 8.75 9.66 al=0 sz=1.00 fg=12 b=1 "Mobile App"
+text 8.75 10.99 al=0 sz=0.80 fg=12 b=0 "[Xamarin]"
+text 8.75 12.29 al=0 sz=0.80 fg=12 b=0 "Provides a limited subset of the\nInternet Banking functionality to\ncustomers via their mobile\ndevice."
+rect 21.60 11.40 13.50 8.85 fill=16 stroke=16
+text 28.35 12.87 al=0 sz=0.75 fg=12 b=0 "«container»"
+text 28.35 14.26 al=0 sz=1.00 fg=12 b=1 "Single Page Application"
+text 28.35 15.59 al=0 sz=0.80 fg=12 b=0 "[JavaScript and Angular]"
+text 28.35 16.89 al=0 sz=0.80 fg=12 b=0 "Provides all of the Internet\nBanking functionality to\ncustomers via their web browser."
+rect 4.40 35.95 13.50 8.85 fill=16 stroke=16
+text 11.15 37.42 al=0 sz=0.75 fg=12 b=0 "«container»"
+text 11.15 38.81 al=0 sz=1.00 fg=12 b=1 "API Application"
+text 11.15 40.14 al=0 sz=0.80 fg=12 b=0 "[Java and Spring MVC]"
+text 11.15 41.44 al=0 sz=0.80 fg=12 b=0 "Provides Internet Banking\nfunctionality via a JSON/HTTPS\nAPI."
+rect 25.20 35.95 13.50 8.85 fill=16 stroke=16
+text 31.95 37.42 al=0 sz=0.75 fg=12 b=0 "«container»"
+text 31.95 38.81 al=0 sz=1.00 fg=12 b=1 "Web Application"
+text 31.95 40.14 al=0 sz=0.80 fg=12 b=0 "[Java and Spring MVC]"
+text 31.95 41.44 al=0 sz=0.80 fg=12 b=0 "Delivers the static content and\nthe Internet Banking single page\napplication."
+cylinder 4.40 56.90 13.50 11.05 fill=16 stroke=16
+text 11.15 59.37 al=0 sz=0.75 fg=12 b=0 "«container»"
+text 11.15 60.76 al=0 sz=1.00 fg=12 b=1 "Database"
+text 11.15 62.09 al=0 sz=0.80 fg=12 b=0 "[Relational Database Schema]"
+text 11.15 63.39 al=0 sz=0.80 fg=12 b=0 "Stores user registration\ninformation, hashed\nauthentication credentials,\naccess logs, etc."
+cylinder 25.20 56.90 13.50 11.05 fill=16 stroke=16
+text 31.95 59.37 al=0 sz=0.75 fg=12 b=0 "«container»"
+text 31.95 60.76 al=0 sz=1.00 fg=12 b=1 "Database"
+text 31.95 62.09 al=0 sz=0.80 fg=12 b=0 "[Relational Database Schema]"
+text 31.95 63.39 al=0 sz=0.80 fg=12 b=0 "Stores user registration\ninformation, hashed\nauthentication credentials,\naccess logs, etc."
+rect 6.50 25.20 6.94 2.20 fill=9 stroke=0
+text 9.97 25.80 al=0 sz=0.80 fg=2 b=0 "Makes API calls to\n[json/HTTPS]"
+rect 16.28 24.50 6.94 2.20 fill=9 stroke=0
+text 19.75 25.10 al=0 sz=0.80 fg=2 b=0 "Makes API calls to\n[json/HTTPS]"
+rect 23.09 25.00 14.13 1.20 fill=9 stroke=0
+text 30.15 25.60 al=0 sz=0.80 fg=2 b=0 "Delivers to the customer's web browser"
+rect 6.86 48.50 9.20 2.20 fill=9 stroke=0
+text 11.46 49.10 al=0 sz=0.80 fg=2 b=0 "Reads from and writes to\n[JDBC]"
+rect 13.93 48.50 9.20 2.20 fill=9 stroke=0
+text 18.53 49.10 al=0 sz=0.80 fg=2 b=0 "Reads from and writes to\n[JDBC]"
+rect 18.16 61.20 6.78 1.20 fill=9 stroke=0
+text 21.55 61.80 al=0 sz=0.80 fg=2 b=0 "Replicates data to"
+text 21.55 0.95 al=0 sz=1.20 fg=1 b=1 "Deployment Diagram for Internet Banking System - Live"

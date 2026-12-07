@@ -1,0 +1,73 @@
+diagram 20 65.50 41.80
+rect 0.80 14.60 63.90 26.40 fill=0 stroke=2
+text 2.00 15.80 al=1 sz=1.00 fg=1 b=1 "Internet Banking"
+text 2.00 16.90 al=1 sz=0.80 fg=2 b=0 "[Container]"
+line fg=8 dash=0 hs=0 he=1: 28.80,12.05 36.09,18.20
+line fg=8 dash=0 hs=0 he=1: 19.18,12.05 13.12,18.20
+line fg=8 dash=0 hs=0 he=1: 23.90,12.05 24.40,18.20
+line fg=8 dash=0 hs=0 he=1: 34.00,22.23 15.50,22.52
+line fg=8 dash=0 hs=0 he=1: 8.75,27.05 8.75,30.75
+line fg=8 dash=0 hs=0 he=1: 19.15,27.05 14.47,30.75
+line fg=8 dash=0 hs=1 he=0: 50.00,24.92 15.50,33.58
+line fg=8 dash=0 hs=0 he=1: 14.30,6.99 16.80,7.16
+line fg=8 dash=0 hs=0 he=1: 8.56,30.75 7.69,9.85
+line fg=8 dash=0 hs=0 he=1: 13.80,30.75 34.59,12.10
+rect 0.80 3.20 13.50 6.65 fill=2 stroke=2
+text 7.55 4.67 al=0 sz=0.75 fg=12 b=0 "«external_system»"
+text 7.55 6.06 al=0 sz=1.00 fg=12 b=1 "E-Mail System"
+text 7.55 7.49 al=0 sz=0.80 fg=12 b=0 "The internal Microsoft Exchange\nsystem"
+rect 16.80 3.20 13.50 8.85 fill=5 stroke=5
+ellipse 22.35 3.70 2.40 2.40 fill=7 stroke=0
+text 23.55 6.87 al=0 sz=0.75 fg=12 b=0 "«person»"
+text 23.55 8.26 al=0 sz=1.00 fg=12 b=1 "Customer"
+text 23.55 9.69 al=0 sz=0.80 fg=12 b=0 "A customer of the bank, with\npersonal bank accounts"
+rect 2.00 18.20 13.50 8.85 fill=16 stroke=16
+text 8.75 19.67 al=0 sz=0.75 fg=12 b=0 "«container»"
+text 8.75 21.06 al=0 sz=1.00 fg=12 b=1 "Single-Page App"
+text 8.75 22.39 al=0 sz=0.80 fg=12 b=0 "[JavaScript, Angular]"
+text 8.75 23.69 al=0 sz=0.80 fg=12 b=0 "Provides all the Internet banking\nfunctionality to customers via\ntheir web browser"
+rect 18.00 18.20 13.50 8.85 fill=2 stroke=2
+text 24.75 19.67 al=0 sz=0.75 fg=12 b=0 "«external_container»"
+text 24.75 21.06 al=0 sz=1.00 fg=12 b=1 "Mobile App"
+text 24.75 22.39 al=0 sz=0.80 fg=12 b=0 "[C#, Xamarin]"
+text 24.75 23.69 al=0 sz=0.80 fg=12 b=0 "Provides a limited subset of the\nInternet banking functionality to\ncustomers via their mobile device"
+rect 34.00 18.20 13.50 7.85 fill=16 stroke=16
+text 40.75 19.67 al=0 sz=0.75 fg=12 b=0 "«container»"
+text 40.75 21.06 al=0 sz=1.00 fg=12 b=1 "Web Application"
+text 40.75 22.39 al=0 sz=0.80 fg=12 b=0 "[Java, Spring MVC]"
+text 40.75 23.69 al=0 sz=0.80 fg=12 b=0 "Delivers the static content and\nthe Internet banking SPA"
+cylinder 50.00 18.20 13.50 10.05 fill=16 stroke=16
+text 56.75 20.67 al=0 sz=0.75 fg=12 b=0 "«container»"
+text 56.75 22.06 al=0 sz=1.00 fg=12 b=1 "Database"
+text 56.75 23.39 al=0 sz=0.80 fg=12 b=0 "[SQL Database]"
+text 56.75 24.69 al=0 sz=0.80 fg=12 b=0 "Stores user registration\ninformation, hashed auth\ncredentials, access logs, etc."
+cylinder 2.00 30.75 13.50 9.05 fill=2 stroke=2
+text 8.75 33.22 al=0 sz=0.75 fg=12 b=0 "«external_container»"
+text 8.75 34.61 al=0 sz=1.00 fg=12 b=1 "API Application"
+text 8.75 35.94 al=0 sz=0.80 fg=12 b=0 "[Java, Docker Container]"
+text 8.75 37.24 al=0 sz=0.80 fg=12 b=0 "Provides Internet banking\nfunctionality via API"
+rect 32.80 3.20 13.50 8.90 fill=2 stroke=2
+text 39.55 4.67 al=0 sz=0.75 fg=12 b=0 "«external_system»"
+text 39.55 6.06 al=0 sz=1.00 fg=12 b=1 "Mainframe Banking\nSystem"
+text 39.55 8.74 al=0 sz=0.80 fg=12 b=0 "Stores all of the core banking\ninformation about customers,\naccounts, transactions, etc."
+rect 36.42 17.77 3.31 2.20 fill=9 stroke=0
+text 38.07 18.38 al=0 sz=0.80 fg=2 b=0 "Uses\n[HTTPS]"
+rect 14.50 11.52 3.31 2.20 fill=9 stroke=0
+text 16.15 12.12 al=0 sz=0.80 fg=2 b=0 "Uses\n[HTTPS]"
+rect 23.08 12.65 2.14 1.20 fill=9 stroke=0
+text 24.15 13.25 al=0 sz=0.80 fg=2 b=0 "Uses"
+rect 31.27 21.77 3.22 1.20 fill=9 stroke=0
+text 32.88 22.37 al=0 sz=0.80 fg=2 b=0 "Delivers"
+rect 4.75 27.80 7.99 2.20 fill=9 stroke=0
+text 8.75 28.40 al=0 sz=0.80 fg=2 b=0 "Uses\n[async, JSON/HTTPS]"
+rect 12.82 27.80 7.99 2.20 fill=9 stroke=0
+text 16.81 28.40 al=0 sz=0.80 fg=2 b=0 "Uses\n[async, JSON/HTTPS]"
+rect 28.15 28.15 9.20 2.20 fill=9 stroke=0
+text 32.75 28.75 al=0 sz=0.80 fg=2 b=0 "Reads from and writes to\n[sync, JDBC]"
+rect 9.57 6.48 6.33 1.20 fill=9 stroke=0
+text 12.74 7.08 al=0 sz=0.80 fg=2 b=0 "Sends e-mails to"
+rect 4.35 15.45 7.54 2.20 fill=9 stroke=0
+text 8.12 16.05 al=0 sz=0.80 fg=2 b=0 "Sends e-mails using\n[sync, SMTP]"
+rect 10.73 17.20 9.42 2.20 fill=9 stroke=0
+text 15.44 17.80 al=0 sz=0.80 fg=2 b=0 "Uses\n[sync/async, XML/HTTPS]"
+text 32.75 0.95 al=0 sz=1.20 fg=1 b=1 "Container diagram for Internet Banking System"

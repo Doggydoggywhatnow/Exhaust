@@ -1443,6 +1443,108 @@ static void test_block_radar(void) {
     CHECK(has_error("radar-beta\naxis a, b, c\nmax lots\n"));
 }
 
+/* the box under a text (the last shape before it that holds its anchor) */
+static const ExDItem *box_of(const View *v, const ExDItem *t) {
+    const ExDItem *best = NULL;
+    size_t i;
+    for (i = 0; i < v->n && &v->it[i] != t; i++) if (is_shape(&v->it[i]) && v->it[i].fill != EXD_C_NONE && inside(&v->it[i], t->x, t->y, 0)) best = &v->it[i];
+    return best;
+}
+
+static void test_c4_architecture(void) {
+    ExDiagram *d;
+    View v;
+    size_t i;
+    test_golden("c4_1"); test_golden("c4_2"); test_golden("arch1"); test_golden("arch2");
+    /* C4: kinds in guillemets, names, technology in brackets; a boundary frames what it holds; rows of four; relationships and their styles */
+    d = parse("C4Container\ntitle Shop\nPerson(u, \"User\", \"Buys things\")\nSystem_Ext(pay, Payments)\nContainer_Boundary(b, \"Shop\") {\n  Container(web, \"Web\", \"Go\", \"Serves pages\")\n  ContainerDb(db, \"DB\", \"SQL\")\n}\n"
+              "System(s1, \"S1\")\nSystem(s2, \"S2\")\nSystem(s3, \"S3\")\nRel(u, web, \"Uses\", \"HTTPS\")\nRel_Back(db, web, \"Reads\")\nBiRel(u, pay, \"Pays\")\n"
+              "UpdateElementStyle(s1, $bgColor=\"#884400\")\nUpdateRelStyle(u, web, $lineColor=\"#00aa00\")\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_C4 && !ex_diagram_error(d));
+    CHECK(find_text(&v, "\xC2\xABperson\xC2\xBB") && find_text(&v, "\xC2\xAB" "external_system\xC2\xBB") && find_text(&v, "\xC2\xAB" "container\xC2\xBB"));
+    CHECK(find_text(&v, "User") && find_text(&v, "Buys things") && find_text(&v, "[Go]") && find_text(&v, "Serves pages") && find_text(&v, "Shop") && find_text(&v, "Uses\n[HTTPS]"));
+    {
+        const ExDItem *u = box_of(&v, find_text(&v, "User")), *pay = box_of(&v, find_text(&v, "Payments")), *web = box_of(&v, find_text(&v, "Web")), *db = box_of(&v, find_text(&v, "DB"));
+        const ExDItem *s1 = box_of(&v, find_text(&v, "S1")), *s2 = box_of(&v, find_text(&v, "S2")), *s3 = box_of(&v, find_text(&v, "S3")), *frame = NULL;
+        int uses = 0, reads = 0, pays = 0;
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_RECT && v.it[i].fill == EXD_C_NONE && v.it[i].dash == 1) frame = &v.it[i];
+        CHECK(u && pay && web && db && s1 && s2 && s3 && frame);
+        if (u && pay && web && db && s1 && s2 && s3 && frame) {
+            CHECK(db->kind == EXD_CYLINDER && pay->fill == EXD_C_MUTED && s1->fill >= EXD_C_CUSTOM);
+            CHECK(inside(frame, web->x, web->y, 0) && inside(frame, db->x + db->w, db->y + db->h, 0) && !inside(frame, u->x, u->y, 0));
+            CHECK(fabsf(u->y - s2->y) < 0.01f && s3->y > s2->y + s2->h && frame->y > s3->y);   /* four in a row: u, pay, s1, s2; then s3; then the boundary */
+            for (i = 0; i < v.n; i++) {
+                const ExDItem *l = &v.it[i];
+                float sx, sy, ex, ey;
+                if (l->kind != EXD_LINE || l->npt != 2) continue;
+                sx = v.pts[l->pt0]; sy = v.pts[l->pt0 + 1]; ex = v.pts[l->pt0 + 2]; ey = v.pts[l->pt0 + 3];
+                if (inside(u, sx, sy, 0.05f) && inside(web, ex, ey, 0.05f) && l->head_end == EXD_H_ARROW && !l->head_start && l->stroke >= EXD_C_CUSTOM) uses++;
+                if (inside(db, sx, sy, 0.05f) && inside(web, ex, ey, 0.05f) && l->head_start == EXD_H_ARROW && !l->head_end) reads++;
+                if (inside(u, sx, sy, 0.05f) && inside(pay, ex, ey, 0.05f) && l->head_start == EXD_H_ARROW && l->head_end == EXD_H_ARROW) pays++;
+            }
+            CHECK(uses == 1 && reads == 1 && pays == 1);
+        }
+    }
+    ex_diagram_free(d);
+    d = parse("C4Context\nUpdateLayoutConfig($c4ShapeInRow=\"2\")\nSystem(a, A)\nSystem(b, B)\nSystem(c, C)\n");
+    v = view(d);
+    { const ExDItem *a = box_of(&v, find_text(&v, "A")), *b = box_of(&v, find_text(&v, "B")), *c = box_of(&v, find_text(&v, "C")); CHECK(a && b && c && fabsf(a->y - b->y) < 0.01f && c->y > a->y + a->h && fabsf(c->x - a->x) < 0.01f); }
+    ex_diagram_free(d);
+    CHECK(has_error("C4Context\nSystem(a, A)\nRel(a, b, \"x\")\n"));
+    CHECK(has_error("C4Context\nBoundary(b, B) {\nSystem(a, A)\n"));
+    CHECK(has_error("C4Context\n}\n"));
+    CHECK(has_error("C4Context\nSystem(a, A)\nSystem(a, B)\n"));
+    CHECK(has_error("C4Context\nSpaceship(a, A)\n"));
+    CHECK(has_error("C4Context\nSystem(a, \"A)\n"));
+    /* architecture: the sides place the services; a link leaves by its side (under the title at the bottom); groups frame their services; align */
+    d = parse("architecture-beta\ngroup g(cloud)[Group]\nservice a(server)[A] in g\nservice b(database)[B] in g\nservice c(disk)[C]\nservice e(internet)[E]\njunction j\n"
+              "a:R -- L:b\na:B --> T:c\nc:R -[note]- L:j\nj:R <-- L:e\nalign row c e\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_ARCHITECTURE && !ex_diagram_error(d));
+    {
+        const ExDItem *ta = find_text(&v, "A"), *tc = find_text(&v, "C"), *a = NULL, *b = NULL, *c = NULL, *e = NULL, *frame = NULL, *jn = NULL;
+        int down = 0, back = 0;
+        for (i = 0; i < v.n; i++) {
+            const ExDItem *it = &v.it[i];
+            if (it->kind == EXD_SUBROUTINE) a = it;
+            if (it->kind == EXD_CYLINDER) b = it;
+            if (it->kind == EXD_DOUBLE_CIRCLE) c = it;
+            if (it->kind == EXD_ELLIPSE && it->w > 2.0f) e = it;
+            if (it->kind == EXD_ELLIPSE && it->w < 1.0f) jn = it;
+            if (it->kind == EXD_RECT && it->dash == 1) frame = it;
+        }
+        CHECK(ta && tc && a && b && c && e && jn && frame && find_text(&v, "Group") && find_text(&v, "note"));
+        if (ta && a && b && c && e && jn && frame) {
+            CHECK(fabsf(cy(a) - cy(b)) < 0.01f && b->x > a->x + a->w && fabsf(cx(c) - cx(a)) < 0.01f && c->y > a->y + a->h);
+            CHECK(inside(frame, a->x, a->y, 0) && inside(frame, b->x + b->w, b->y + b->h, 0) && !inside(frame, cx(c), cy(c), 0));
+            CHECK(fabsf(cy(e) - cy(c)) < 0.01f && e->x > jn->x && jn->x > c->x);   /* aligned in a row: c, the junction, e */
+            for (i = 0; i < v.n; i++) {
+                const ExDItem *l = &v.it[i];
+                if (l->kind != EXD_LINE) continue;
+                if (l->head_end == EXD_H_ARROW && fabsf(v.pts[l->pt0] - cx(a)) < 0.01f && v.pts[l->pt0 + 1] > ta->y && fabsf(v.pts[l->pt0 + 2 * (l->npt - 1) + 1] - c->y) < 0.01f) down++;
+                if (l->head_start == EXD_H_ARROW && !l->head_end) back++;
+            }
+            CHECK(down == 1 && back == 1);
+        }
+    }
+    ex_diagram_free(d);
+    d = parse("architecture-beta\nservice a(server)[A]\nservice b(database)[B]\nservice c(disk)[C]\nb:L -- R:a\na:B -- T:c\nalign row b c\n");   /* b's left side faces a: b is on the right */
+    v = view(d);
+    {
+        const ExDItem *a = nth_kind(&v, EXD_SUBROUTINE, 0), *b = nth_kind(&v, EXD_CYLINDER, 0), *c = nth_kind(&v, EXD_DOUBLE_CIRCLE, 0);
+        CHECK(!ex_diagram_error(d) && a && b && c);
+        if (a && b && c) CHECK(b->x > a->x + a->w && fabsf(cy(c) - cy(b)) < 0.01f && c->x > b->x);   /* align row puts c beside b instead of under a */
+    }
+    ex_diagram_free(d);
+    CHECK(has_error("architecture-beta\nservice a(server)[A]\na:R -- L:b\n"));
+    CHECK(has_error("architecture-beta\nservice a(server)[A]\nservice b(server)[B]\na -- b\n"));
+    CHECK(has_error("architecture-beta\nservice a(server)[A] in nowhere\n"));
+    CHECK(has_error("architecture-beta\nservice a(server)[A]\nservice a(server)[B]\n"));
+    CHECK(has_error("architecture-beta\nservice a(server)[A]\nservice b(server)[B]\na{group}:R -- L:b\n"));
+    CHECK(no_error("architecture-beta\ngroup g(cloud)[G]\nservice a(logos:aws-s3)[S3] in g\nservice b(server)[B]\na{group}:R --> L:b\n"));
+}
+
 static void test_more(void) {
     test_syntax();
     test_styles();
@@ -1452,6 +1554,7 @@ static void test_more(void) {
     test_git_xy();
     test_req_sankey_packet_kanban();
     test_block_radar();
+    test_c4_architecture();
     test_gantt_dates();
     test_golden("class1"); test_golden("state1"); test_golden("er1"); test_golden("pie1"); test_golden("gantt1");
     test_class();

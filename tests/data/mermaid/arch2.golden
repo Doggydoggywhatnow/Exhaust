@@ -1,0 +1,19 @@
+diagram 21 27.60 25.06
+line fg=8 dash=0 hs=0 he=0: 4.80,11.80 5.80,11.80 9.15,11.80 12.50,11.80 13.50,11.80
+line fg=8 dash=0 hs=0 he=0: 13.80,6.43 13.80,7.43 13.80,8.96 13.80,10.50 13.80,11.50
+line fg=8 dash=0 hs=0 he=0: 13.80,18.80 13.80,17.80 13.80,15.45 13.80,13.10 13.80,12.10
+line fg=8 dash=0 hs=0 he=0: 14.10,11.80 15.10,11.80 19.30,11.80 23.50,11.80 24.50,11.80
+line fg=8 dash=0 hs=0 he=0: 24.80,6.43 24.80,7.43 24.80,8.96 24.80,10.50 24.80,11.50
+line fg=8 dash=0 hs=0 he=0: 24.80,18.80 24.80,17.80 24.80,15.45 24.80,13.10 24.80,12.10
+double_circle 0.80 9.80 4.00 4.00 fill=3 stroke=4
+text 2.80 14.70 al=0 sz=0.90 fg=1 b=0 "Disk"
+double_circle 11.80 0.80 4.00 4.00 fill=3 stroke=4
+text 13.80 5.70 al=0 sz=0.90 fg=1 b=0 "Disk"
+double_circle 11.80 18.80 4.00 4.00 fill=3 stroke=4
+text 13.80 23.70 al=0 sz=0.90 fg=1 b=0 "Disk"
+ellipse 22.80 0.80 4.00 4.00 fill=3 stroke=4
+text 24.80 5.70 al=0 sz=0.90 fg=1 b=0 "Gateway"
+ellipse 22.80 18.80 4.00 4.00 fill=3 stroke=4
+text 24.80 23.70 al=0 sz=0.90 fg=1 b=0 "Gateway"
+ellipse 13.50 11.50 0.60 0.60 fill=8 stroke=8
+ellipse 24.50 11.50 0.60 0.60 fill=8 stroke=8

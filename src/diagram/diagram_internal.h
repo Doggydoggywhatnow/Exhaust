@@ -99,6 +99,8 @@ int dg_packet(ExDiagram *d, DgLines *L);
 int dg_kanban(ExDiagram *d, DgLines *L);
 int dg_block(ExDiagram *d, DgLines *L);
 int dg_radar(ExDiagram *d, DgLines *L);
+int dg_c4(ExDiagram *d, DgLines *L);
+int dg_architecture(ExDiagram *d, DgLines *L);
 
 /* a layered graph layout shared by the flowchart, the class, the state and the entity-relationship diagrams */
 typedef struct LgNode { float w, h; float x, y; } LgNode;    /* x, y: the centre after the layout */
