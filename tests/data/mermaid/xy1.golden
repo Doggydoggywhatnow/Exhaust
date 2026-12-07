@@ -1,0 +1,49 @@
+diagram 13 37.00 25.36
+line fg=7 dash=0 hs=0 he=0: 6.20,23.16 36.20,23.16
+text 5.70 23.16 al=2 sz=0.80 fg=2 b=0 "4000"
+line fg=7 dash=0 hs=0 he=0: 6.20,18.02 36.20,18.02
+text 5.70 18.02 al=2 sz=0.80 fg=2 b=0 "6000"
+line fg=7 dash=0 hs=0 he=0: 6.20,12.88 36.20,12.88
+text 5.70 12.88 al=2 sz=0.80 fg=2 b=0 "8000"
+line fg=7 dash=0 hs=0 he=0: 6.20,7.73 36.20,7.73
+text 5.70 7.73 al=2 sz=0.80 fg=2 b=0 "10000"
+line fg=4 dash=0 hs=0 he=0: 6.20,5.16 6.20,23.16 36.20,23.16
+text 7.45 24.06 al=0 sz=0.80 fg=1 b=0 "jan"
+text 9.95 24.06 al=0 sz=0.80 fg=1 b=0 "feb"
+text 12.45 24.06 al=0 sz=0.80 fg=1 b=0 "mar"
+text 14.95 24.06 al=0 sz=0.80 fg=1 b=0 "apr"
+text 17.45 24.06 al=0 sz=0.80 fg=1 b=0 "may"
+text 19.95 24.06 al=0 sz=0.80 fg=1 b=0 "jun"
+text 22.45 24.06 al=0 sz=0.80 fg=1 b=0 "jul"
+text 24.95 24.06 al=0 sz=0.80 fg=1 b=0 "aug"
+text 27.45 24.06 al=0 sz=0.80 fg=1 b=0 "sep"
+text 29.95 24.06 al=0 sz=0.80 fg=1 b=0 "oct"
+text 32.45 24.06 al=0 sz=0.80 fg=1 b=0 "nov"
+text 34.95 24.06 al=0 sz=0.80 fg=1 b=0 "dec"
+rect 6.45 20.59 2.00 2.57 fill=16 stroke=16
+rect 8.95 18.02 2.00 5.14 fill=16 stroke=16
+rect 11.45 14.16 2.00 9.00 fill=16 stroke=16
+rect 13.95 12.36 2.00 10.80 fill=16 stroke=16
+rect 16.45 9.02 2.00 14.14 fill=16 stroke=16
+rect 18.95 6.45 2.00 16.71 fill=16 stroke=16
+rect 21.45 5.16 2.00 18.00 fill=16 stroke=16
+rect 23.95 7.22 2.00 15.94 fill=16 stroke=16
+rect 26.45 9.79 2.00 13.37 fill=16 stroke=16
+rect 28.95 11.59 2.00 11.57 fill=16 stroke=16
+rect 31.45 15.45 2.00 7.71 fill=16 stroke=16
+rect 33.95 18.02 2.00 5.14 fill=16 stroke=16
+line fg=17 dash=0 hs=0 he=0: 7.45,20.59 9.95,18.02 12.45,14.16 14.95,12.36 17.45,9.02 19.95,6.45 22.45,5.16 24.95,7.22 27.45,9.79 29.95,11.59 32.45,15.45 34.95,18.02
+ellipse 7.15 20.29 0.60 0.60 fill=17 stroke=17
+ellipse 9.65 17.72 0.60 0.60 fill=17 stroke=17
+ellipse 12.15 13.86 0.60 0.60 fill=17 stroke=17
+ellipse 14.65 12.06 0.60 0.60 fill=17 stroke=17
+ellipse 17.15 8.72 0.60 0.60 fill=17 stroke=17
+ellipse 19.65 6.15 0.60 0.60 fill=17 stroke=17
+ellipse 22.15 4.86 0.60 0.60 fill=17 stroke=17
+ellipse 24.65 6.92 0.60 0.60 fill=17 stroke=17
+ellipse 27.15 9.49 0.60 0.60 fill=17 stroke=17
+ellipse 29.65 11.29 0.60 0.60 fill=17 stroke=17
+ellipse 32.15 15.15 0.60 0.60 fill=17 stroke=17
+ellipse 34.65 17.72 0.60 0.60 fill=17 stroke=17
+text 0.80 3.76 al=1 sz=0.90 fg=1 b=1 "Revenue (in $)"
+text 18.50 0.95 al=0 sz=1.20 fg=1 b=1 "Sales Revenue"

@@ -1037,7 +1037,7 @@ static void test_clusters(void) {
         for (i = 0; i < v.n && a1; i++) {
             uint32_t k;
             if (v.it[i].kind != EXD_LINE) continue;
-            for (k = 0; k < v.it[i].npt; k++) if (inside(a1, v.pts[2 * (v.it[i].pt0 + k)], v.pts[2 * (v.it[i].pt0 + k) + 1], -0.05f)) through++;
+            for (k = 0; k < v.it[i].npt; k++) if (inside(a1, v.pts[v.it[i].pt0 + 2 * k], v.pts[v.it[i].pt0 + 2 * k + 1], -0.05f)) through++;
         }
         CHECK(a1 && through == 0);
     }
@@ -1128,12 +1128,114 @@ static void test_new_kinds(void) {
     CHECK(has_error("quadrantChart\nP: [1.5, 0.2]\n"));
 }
 
+static void test_git_xy(void) {
+    ExDiagram *d;
+    View v;
+    size_t i;
+    test_golden("git1"); test_golden("git2"); test_golden("xy1"); test_golden("xy2");
+    /* git graph: a column for every commit in order, a lane for every branch, a merge is a ring, labels from id and msg, tags */
+    d = parse("gitGraph\ncommit id: \"A\"\nbranch dev\ncommit id: \"B\" tag: \"v1\"\ncheckout main\ncommit id: \"C\" type: HIGHLIGHT\nmerge dev id: \"M\"\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_GITGRAPH && !ex_diagram_error(d));
+    {
+        const ExDItem *a = find_text(&v, "A"), *b = find_text(&v, "B"), *c = find_text(&v, "C"), *m = find_text(&v, "M");
+        const ExDItem *ring = NULL, *square = NULL;
+        CHECK(a && b && c && m && a->x < b->x && b->x < c->x && c->x < m->x);
+        CHECK(a && b && b->y > a->y + 1.0f && fabsf(c->y - a->y) < 0.01f && fabsf(m->y - a->y) < 0.01f);   /* dev below main; C and M on main */
+        for (i = 0; i < v.n; i++) { if (v.it[i].kind == EXD_ELLIPSE && v.it[i].fill == EXD_C_PANEL) ring = &v.it[i]; if (v.it[i].kind == EXD_RECT && v.it[i].w < 1.5f) square = &v.it[i]; }
+        CHECK(ring && m && fabsf(cx(ring) - m->x) < 0.01f);
+        CHECK(square && c && fabsf(cx(square) - c->x) < 0.01f);
+        CHECK(find_text(&v, "v1") && find_text(&v, "main") && find_text(&v, "dev"));
+    }
+    ex_diagram_free(d);
+    d = parse("---\nconfig:\n  gitGraph:\n    mainBranchName: 'trunk'\n---\ngitGraph TB:\ncommit id: \"A\"\ncommit id: \"B\"\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && find_text(&v, "trunk") && !find_text(&v, "main"));
+    CHECK(find_text(&v, "A") && find_text(&v, "B") && find_text(&v, "B")->y > find_text(&v, "A")->y + 1.0f);   /* top to bottom */
+    ex_diagram_free(d);
+    CHECK(has_error("gitGraph\ncommit\ncheckout nope\n"));
+    CHECK(has_error("gitGraph\ncommit\nbranch dev\nbranch dev\n"));
+    CHECK(has_error("gitGraph\ncommit\nmerge main\n"));
+    CHECK(has_error("gitGraph\ncommit\nbranch dev\ncheckout main\nmerge dev\n"));   /* nothing on dev */
+    CHECK(no_error("gitGraph\ncommit id: \"x\"\nbranch dev\ncommit\ncherry-pick id: \"x\"\n"));      /* x is on main, picked onto dev */
+    CHECK(has_error("gitGraph\ncommit id: \"x\"\ncherry-pick id: \"x\"\n"));                            /* on its own branch */
+    CHECK(has_error("gitGraph\ncommit\ncherry-pick id: \"none\"\n"));
+    /* xy chart: bar heights follow the values, a line goes through its points, a horizontal chart grows to the right */
+    d = parse("xychart\nx-axis [a, b, c]\ny-axis \"Y\" 0 --> 10\nbar [2, 4, 8]\nline [8, 4, 2]\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_XYCHART && !ex_diagram_error(d));
+    {
+        const ExDItem *bars[3];
+        int nbar = 0;
+        for (i = 0; i < v.n && nbar < 3; i++) if (v.it[i].kind == EXD_RECT && v.it[i].fill >= EXD_C_CAT && v.it[i].fill < EXD_C_CUSTOM) bars[nbar++] = &v.it[i];
+        CHECK(nbar == 3);
+        if (nbar == 3) { CHECK(fabsf(bars[1]->h - 2.0f * bars[0]->h) < 0.05f && fabsf(bars[2]->h - 4.0f * bars[0]->h) < 0.05f); CHECK(bars[0]->x < bars[1]->x && bars[1]->x < bars[2]->x); }
+        CHECK(find_text(&v, "a") && find_text(&v, "10") && find_text(&v, "Y"));
+    }
+    ex_diagram_free(d);
+    d = parse("xychart horizontal\nx-axis [a, b]\nbar [1, 3]\n");
+    v = view(d);
+    {
+        const ExDItem *bars[2];
+        int nbar = 0;
+        for (i = 0; i < v.n && nbar < 2; i++) if (v.it[i].kind == EXD_RECT && v.it[i].fill >= EXD_C_CAT && v.it[i].fill < EXD_C_CUSTOM) bars[nbar++] = &v.it[i];
+        CHECK(nbar == 2 && fabsf(bars[1]->w - 3.0f * bars[0]->w) < 0.05f && fabsf(bars[0]->x - bars[1]->x) < 0.01f && bars[1]->y > bars[0]->y);
+        CHECK(nbar == 2 && find_text(&v, "a") && find_text(&v, "a")->x < bars[0]->x);   /* the category on the left */
+    }
+    ex_diagram_free(d);
+    /* a line in a horizontal chart ends where the bars do; two bar series share a slot without overlapping */
+    d = parse("xychart horizontal\nx-axis [a, b]\nbar [1, 3]\nline [1, 3]\n");
+    v = view(d);
+    {
+        const ExDItem *bars[2], *ln = NULL;
+        int nbar = 0;
+        for (i = 0; i < v.n; i++) {
+            if (nbar < 2 && v.it[i].kind == EXD_RECT && v.it[i].fill >= EXD_C_CAT && v.it[i].fill < EXD_C_CUSTOM) bars[nbar++] = &v.it[i];
+            if (v.it[i].kind == EXD_LINE && v.it[i].npt == 2 && v.it[i].stroke >= EXD_C_CAT && v.it[i].stroke < EXD_C_CUSTOM) ln = &v.it[i];
+        }
+        CHECK(nbar == 2 && ln);
+        if (nbar == 2 && ln) {
+            int k;
+            for (k = 0; k < 2; k++) {
+                float px = v.pts[ln->pt0 + 2 * k], py = v.pts[ln->pt0 + 2 * k + 1];
+                CHECK(fabsf(px - (bars[k]->x + bars[k]->w)) < 0.05f && fabsf(py - (bars[k]->y + bars[k]->h / 2)) < 0.05f);
+            }
+        }
+    }
+    ex_diagram_free(d);
+    d = parse("xychart\nx-axis [a]\nbar [2]\nbar [3]\n");
+    v = view(d);
+    {
+        const ExDItem *bars[2];
+        int nbar = 0;
+        for (i = 0; i < v.n && nbar < 2; i++) if (v.it[i].kind == EXD_RECT && v.it[i].fill >= EXD_C_CAT && v.it[i].fill < EXD_C_CUSTOM) bars[nbar++] = &v.it[i];
+        CHECK(nbar == 2 && bars[0]->x + bars[0]->w <= bars[1]->x + 0.01f);
+        if (nbar == 2) {
+            ExDiagram *one = parse("xychart\nx-axis [a]\nbar [2]\n");
+            View w = view(one);
+            size_t j;
+            for (j = 0; j < w.n; j++) if (w.it[j].kind == EXD_RECT && w.it[j].fill >= EXD_C_CAT && w.it[j].fill < EXD_C_CUSTOM) break;
+            CHECK(j < w.n && fabsf(bars[0]->w + bars[1]->w - w.it[j].w) < 0.05f);   /* two series share the room one has */
+            ex_diagram_free(one);
+        }
+    }
+    ex_diagram_free(d);
+    CHECK(has_error("xychart\nx-axis [a]\n"));
+    CHECK(has_error("xychart\nbar [1, x]\n"));
+    CHECK(no_error("xychart-beta\nline [25 \"Launch\", 45]\n"));
+    d = parse("xychart\nline [25 \"Launch\", 45]\n");
+    v = view(d);
+    CHECK(find_text(&v, "Launch") != NULL);
+    ex_diagram_free(d);
+}
+
 static void test_more(void) {
     test_syntax();
     test_styles();
     test_titles_curves_links();
     test_clusters();
     test_new_kinds();
+    test_git_xy();
     test_gantt_dates();
     test_golden("class1"); test_golden("state1"); test_golden("er1"); test_golden("pie1"); test_golden("gantt1");
     test_class();

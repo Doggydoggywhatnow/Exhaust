@@ -270,6 +270,60 @@ static void contrast_texts(ExDiagram *d) {
     }
 }
 
+char *dg_config(const ExDiagram *d, const char *key) {
+    size_t kl = strlen(key), i;
+    const char *s = d->cfg;
+    if (!s) return NULL;
+    for (i = 0; i + kl < d->cfglen; i++) {
+        size_t p, e;
+        char q;
+        if (strncmp(s + i, key, kl)) continue;
+        if (i > 0 && (s[i - 1] == '_' || (s[i - 1] >= 'a' && s[i - 1] <= 'z') || (s[i - 1] >= 'A' && s[i - 1] <= 'Z'))) continue;
+        p = i + kl;
+        if (p < d->cfglen && (s[p] == '"' || s[p] == '\'')) p++;
+        while (p < d->cfglen && s[p] == ' ') p++;
+        if (p >= d->cfglen || s[p] != ':') continue;
+        p++;
+        while (p < d->cfglen && s[p] == ' ') p++;
+        q = p < d->cfglen && (s[p] == '"' || s[p] == '\'') ? s[p] : 0;
+        if (q) { e = ++p; while (e < d->cfglen && s[e] != q && s[e] != '\n') e++; }
+        else { e = p; while (e < d->cfglen && s[e] != '\n' && s[e] != ',' && s[e] != '}' && s[e] != '\r') e++; while (e > p && s[e - 1] == ' ') e--; }
+        return dg_strndup(s + p, e - p);
+    }
+    return NULL;
+}
+
+void dg_transpose(ExDiagram *d, size_t from, int flip) {
+    size_t i;
+    for (i = from; i < d->n; i++) {
+        ExDItem *it = &d->items[i];
+        float t;
+        if (it->kind == EXD_LINE) {
+            uint32_t k;
+            for (k = 0; k < it->npt && (size_t)it->pt0 + 2 * k + 1 < d->npts; k++) {
+                float *p = &d->pts[it->pt0 + 2 * k];
+                t = p[0]; p[0] = p[1]; p[1] = flip ? -t : t;
+            }
+            continue;
+        }
+        t = it->x; it->x = it->y; it->y = t;
+        if (it->kind != EXD_TEXT) { t = it->w; it->w = it->h; it->h = t; if (flip) it->y = -(it->y + it->h); }
+        else if (flip) it->y = -it->y;
+    }
+}
+
+void dg_mirror_x(ExDiagram *d, size_t from) {
+    size_t i;
+    for (i = from; i < d->n; i++) {
+        ExDItem *it = &d->items[i];
+        if (it->kind == EXD_LINE) {
+            uint32_t k;
+            for (k = 0; k < it->npt && (size_t)it->pt0 + 2 * k + 1 < d->npts; k++) d->pts[it->pt0 + 2 * k] = -d->pts[it->pt0 + 2 * k];
+        } else if (it->kind == EXD_TEXT) { it->x = -it->x; if (it->align) it->align = (uint8_t)(3 - it->align); }
+        else it->x = -(it->x + it->w);
+    }
+}
+
 void dg_finalize(ExDiagram *d, float pad) {
     float x0, y0, x1, y1, dx, dy;
     size_t i;
@@ -445,6 +499,7 @@ ExDiagram *ex_diagram_parse(ExFont *font, const char *src, size_t len) {
                 }
             continue;
         }
+        d->cfg = src; d->cfglen = (size_t)(line - src);   /* the front matter and directives, for dg_config */
         if (starts_with(line, ln, "flowchart") || starts_with(line, ln, "graph")) { d->kind = EXD_FLOWCHART; dg_flowchart(d, &L, line, ln); }
         else if (starts_with(line, ln, "sequenceDiagram")) { d->kind = EXD_SEQUENCE; dg_sequence(d, &L); }
         else if (starts_with(line, ln, "classDiagram")) { d->kind = EXD_CLASS; dg_class(d, &L); }
@@ -456,9 +511,12 @@ ExDiagram *ex_diagram_parse(ExFont *font, const char *src, size_t len) {
         else if (starts_with(line, ln, "timeline")) { d->kind = EXD_TIMELINE; dg_timeline(d, &L); }
         else if (starts_with(line, ln, "journey")) { d->kind = EXD_JOURNEY; dg_journey(d, &L); }
         else if (starts_with(line, ln, "quadrantChart")) { d->kind = EXD_QUADRANT; dg_quadrant(d, &L); }
+        else if (starts_with(line, ln, "gitGraph") || (ln >= 9 && !strncmp(line, "gitGraph:", 9))) { d->kind = EXD_GITGRAPH; dg_gitgraph(d, &L, line, ln); }
+        else if (starts_with(line, ln, "xychart-beta") || starts_with(line, ln, "xychart")) { d->kind = EXD_XYCHART; dg_xychart(d, &L, line, ln); }
         else dg_fail(d, "unknown diagram type: %.*s", (int)(ln > 30 ? 30 : ln), line);
         break;
     }
+    d->cfg = NULL; d->cfglen = 0;
     if (!d->has_err && d->title && *d->title && !d->titled) add_title(d);
     if (d->has_err) { d->n = 0; d->npts = 0; d->ntext = 0; d->w = d->h = 1.0f; }
     return d;

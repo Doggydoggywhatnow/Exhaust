@@ -1,0 +1,61 @@
+diagram 12 60.71 12.45
+line fg=16 dash=1 hs=0 he=0: 7.35,3.00 58.77,3.00
+round 0.80 2.20 5.75 1.60 fill=16 stroke=16
+text 3.67 3.00 al=0 sz=0.90 fg=12 b=1 "MetroLine1"
+line fg=17 dash=1 hs=0 he=0: 7.35,6.40 58.77,6.40
+round 0.80 5.60 5.75 1.60 fill=17 stroke=17
+text 3.67 6.40 al=0 sz=0.90 fg=12 b=1 "MetroLine2"
+line fg=18 dash=1 hs=0 he=0: 7.35,9.80 58.77,9.80
+round 0.80 9.00 5.75 1.60 fill=18 stroke=18
+text 3.67 9.80 al=0 sz=0.90 fg=12 b=1 "MetroLine3"
+line fg=16 dash=0 hs=0 he=0: 8.15,3.00 11.35,3.00
+line fg=17 dash=0 hs=0 he=0: 11.35,3.00 11.35,3.57 11.35,3.80 11.35,4.08 11.38,4.38 11.42,4.70 11.48,5.02 11.58,5.32 11.72,5.60 11.91,5.83 12.15,6.02 12.42,6.16 12.73,6.26 13.04,6.33 13.36,6.37 13.66,6.39 13.94,6.40 14.17,6.40 14.74,6.40
+line fg=17 dash=0 hs=0 he=0: 14.74,6.40 18.47,6.40
+line fg=17 dash=0 hs=0 he=0: 18.47,6.40 21.69,6.40
+line fg=18 dash=0 hs=0 he=0: 21.69,6.40 21.69,6.97 21.70,7.20 21.70,7.48 21.72,7.78 21.76,8.10 21.82,8.42 21.92,8.72 22.05,9.00 22.23,9.23 22.45,9.42 22.71,9.56 23.00,9.66 23.29,9.73 23.59,9.77 23.88,9.79 24.14,9.80 24.36,9.80 24.89,9.80
+line fg=18 dash=0 hs=0 he=0: 24.89,9.80 28.09,9.80
+line fg=18 dash=0 hs=0 he=0: 28.09,9.80 31.29,9.80
+line fg=16 dash=0 hs=0 he=0: 11.35,3.00 34.49,3.00
+line fg=16 dash=0 hs=0 he=0: 34.49,3.00 37.69,3.00
+line fg=18 dash=0 hs=0 he=0: 31.29,9.80 32.36,9.80 32.81,9.80 33.33,9.78 33.90,9.74 34.49,9.66 35.09,9.52 35.66,9.32 36.18,9.04 36.63,8.67 36.98,8.19 37.24,7.64 37.43,7.03 37.56,6.40 37.64,5.77 37.68,5.16 37.69,4.61 37.69,4.13 37.69,3.00
+line fg=16 dash=0 hs=0 he=0: 37.69,3.00 40.89,3.00
+line fg=16 dash=0 hs=0 he=0: 40.89,3.00 44.35,3.00
+line fg=16 dash=0 hs=0 he=0: 44.35,3.00 47.55,3.00
+line fg=17 dash=0 hs=0 he=0: 21.69,6.40 26.00,6.40 27.80,6.40 29.91,6.39 32.21,6.37 34.62,6.33 37.03,6.26 39.34,6.16 41.44,6.02 43.24,5.83 44.66,5.60 45.73,5.32 46.50,5.02 47.01,4.70 47.32,4.38 47.48,4.08 47.54,3.80 47.55,3.57 47.55,3.00
+line fg=16 dash=0 hs=0 he=0: 47.55,3.00 50.75,3.00
+line fg=16 dash=0 hs=0 he=0: 50.75,3.00 53.95,3.00
+line fg=16 dash=0 hs=0 he=0: 53.95,3.00 57.77,3.00
+ellipse 7.55 2.40 1.20 1.20 fill=16 stroke=16
+text 8.15 4.40 al=0 sz=0.72 fg=2 b=0 "NewYork"
+ellipse 10.75 2.40 1.20 1.20 fill=16 stroke=16
+text 11.35 4.40 al=0 sz=0.72 fg=2 b=0 "Dallas"
+ellipse 14.14 5.80 1.20 1.20 fill=17 stroke=17
+text 14.74 7.80 al=0 sz=0.72 fg=2 b=0 "LosAngeles"
+ellipse 17.87 5.80 1.20 1.20 fill=17 stroke=17
+text 18.47 7.80 al=0 sz=0.72 fg=2 b=0 "Chicago"
+ellipse 21.09 5.80 1.20 1.20 fill=17 stroke=17
+text 21.69 7.80 al=0 sz=0.72 fg=2 b=0 "Houston"
+ellipse 24.29 9.20 1.20 1.20 fill=18 stroke=18
+text 24.89 11.20 al=0 sz=0.72 fg=2 b=0 "Phoenix"
+rect 27.49 9.20 1.20 1.20 fill=18 stroke=4
+text 28.09 11.20 al=0 sz=0.72 fg=2 b=0 "Denver"
+ellipse 30.69 9.20 1.20 1.20 fill=18 stroke=18
+text 31.29 11.20 al=0 sz=0.72 fg=2 b=0 "Boston"
+ellipse 33.89 2.40 1.20 1.20 fill=16 stroke=16
+text 34.49 4.40 al=0 sz=0.72 fg=2 b=0 "Atlanta"
+ellipse 37.09 2.40 1.20 1.20 fill=7 stroke=16
+ellipse 40.29 2.40 1.20 1.20 fill=16 stroke=16
+text 40.89 4.40 al=0 sz=0.72 fg=2 b=0 "Miami"
+ellipse 43.75 2.40 1.20 1.20 fill=16 stroke=16
+text 44.35 4.40 al=0 sz=0.72 fg=2 b=0 "Washington"
+ellipse 46.95 2.40 1.20 1.20 fill=7 stroke=16
+round 44.86 0.80 5.37 1.10 fill=10 stroke=4
+text 47.55 1.35 al=0 sz=0.72 fg=1 b=0 "MY JUNCTION"
+ellipse 50.15 2.40 1.20 1.20 fill=16 stroke=16
+text 50.75 4.40 al=0 sz=0.72 fg=2 b=0 "Boston"
+ellipse 53.35 2.40 1.20 1.20 fill=16 stroke=16
+text 53.95 4.40 al=0 sz=0.72 fg=2 b=0 "Detroit"
+ellipse 57.17 2.40 1.20 1.20 fill=16 stroke=16
+line fg=4 dash=0 hs=0 he=0: 57.41,2.64 58.13,3.36
+line fg=4 dash=0 hs=0 he=0: 57.41,3.36 58.13,2.64
+text 57.77 4.40 al=0 sz=0.72 fg=2 b=0 "SanFrancisco"

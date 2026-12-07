@@ -1,0 +1,27 @@
+diagram 13 35.96 25.36
+line fg=7 dash=0 hs=0 he=0: 5.16,23.16 35.16,23.16
+text 4.66 23.16 al=2 sz=0.80 fg=2 b=0 "0"
+line fg=7 dash=0 hs=0 he=0: 5.16,19.56 35.16,19.56
+text 4.66 19.56 al=2 sz=0.80 fg=2 b=0 "20"
+line fg=7 dash=0 hs=0 he=0: 5.16,15.96 35.16,15.96
+text 4.66 15.96 al=2 sz=0.80 fg=2 b=0 "40"
+line fg=7 dash=0 hs=0 he=0: 5.16,12.36 35.16,12.36
+text 4.66 12.36 al=2 sz=0.80 fg=2 b=0 "60"
+line fg=7 dash=0 hs=0 he=0: 5.16,8.76 35.16,8.76
+text 4.66 8.76 al=2 sz=0.80 fg=2 b=0 "80"
+line fg=7 dash=0 hs=0 he=0: 5.16,5.16 35.16,5.16
+text 4.66 5.16 al=2 sz=0.80 fg=2 b=0 "100"
+line fg=4 dash=0 hs=0 he=0: 5.16,5.16 5.16,23.16 35.16,23.16
+text 8.91 24.06 al=0 sz=0.80 fg=1 b=0 "Q1"
+text 16.41 24.06 al=0 sz=0.80 fg=1 b=0 "Q2"
+text 23.91 24.06 al=0 sz=0.80 fg=1 b=0 "Q3"
+text 31.41 24.06 al=0 sz=0.80 fg=1 b=0 "Q4"
+line fg=16 dash=0 hs=0 he=0: 8.91,18.66 16.41,15.06 23.91,10.20 31.41,6.96
+ellipse 8.61 18.36 0.60 0.60 fill=16 stroke=16
+text 8.91 17.66 al=0 sz=0.75 fg=1 b=0 "Launch"
+ellipse 16.11 14.76 0.60 0.60 fill=16 stroke=16
+ellipse 23.61 9.90 0.60 0.60 fill=16 stroke=16
+ellipse 31.11 6.66 0.60 0.60 fill=16 stroke=16
+text 31.41 5.96 al=0 sz=0.75 fg=1 b=0 "Target Hit"
+text 0.80 3.76 al=1 sz=0.90 fg=1 b=1 "Revenue ($M)"
+text 17.98 0.95 al=0 sz=1.20 fg=1 b=1 "Quarterly Performance"

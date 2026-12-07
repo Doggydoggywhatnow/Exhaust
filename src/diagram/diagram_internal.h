@@ -21,6 +21,7 @@ struct ExDiagram {
     int has_err;
     uint32_t custom[EXD_MAX_CUSTOM]; int ncustom;   /* colors the text gives: role EXD_C_CUSTOM + i */
     struct DgLink { size_t item; char *target; int external; } *links; size_t nlinks;   /* ex_diagram_link: item is the box of the node */
+    const char *cfg; size_t cfglen;   /* while parsing: the text before the type line (front matter, %%{init}%%), for dg_config */
     char *title;   /* the front matter's `title:` (or a type's own `title` line); drawn above the diagram unless the type drew it (titled) */
     int titled;
 };
@@ -49,6 +50,11 @@ char *dg_clean_label(const char *s, size_t n);
 char *dg_strndup(const char *s, size_t n);
 /* moves everything so the content starts at (pad, pad) and sets the size */
 void dg_finalize(ExDiagram *d, float pad);
+/* turns the items from `from` on: x becomes y (a left-to-right layout becomes top-to-bottom); flip: and bottom-to-top */
+void dg_transpose(ExDiagram *d, size_t from, int flip);
+/* a setting of the front matter or an init directive: `key: value` or `'key': 'value'` (the first found, any section), malloc'ed, or NULL */
+char *dg_config(const ExDiagram *d, const char *key);
+void dg_mirror_x(ExDiagram *d, size_t from);   /* x becomes -x (left and right alignment swap) */
 
 /* ---- styles (2026-12-07): `style`, `classDef`, `class`, `:::`, `linkStyle` ---- */
 enum { DGS_FILL = 1, DGS_STROKE = 2, DGS_COLOR = 4, DGS_WIDTH = 8, DGS_DASH = 16, DGS_BOLD = 32, DGS_ITALIC = 64 };
@@ -83,6 +89,8 @@ int dg_mindmap(ExDiagram *d, DgLines *L);
 int dg_timeline(ExDiagram *d, DgLines *L);
 int dg_journey(ExDiagram *d, DgLines *L);
 int dg_quadrant(ExDiagram *d, DgLines *L);
+int dg_gitgraph(ExDiagram *d, DgLines *L, const char *first_line, size_t first_len);
+int dg_xychart(ExDiagram *d, DgLines *L, const char *first_line, size_t first_len);
 
 /* a layered graph layout shared by the flowchart, the class, the state and the entity-relationship diagrams */
 typedef struct LgNode { float w, h; float x, y; } LgNode;    /* x, y: the centre after the layout */
