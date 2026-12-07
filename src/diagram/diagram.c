@@ -174,6 +174,22 @@ void dg_text_size(ExDiagram *d, const char *s, size_t n, float size, float *w, f
     if (h) *h = (float)lines * dg_line_height() * size;
 }
 
+char *dg_wrap(ExDiagram *d, const char *s, float size, float maxw) {
+    size_t n = strlen(s), i = 0, line0 = 0, brk = 0;
+    char *o = dg_strndup(s, n);
+    if (!o) return NULL;
+    for (i = 0; i <= n; i++) {
+        if (i == n || o[i] == ' ' || o[i] == '\n') {
+            float w;
+            dg_text_size(d, o + line0, i - line0, size, &w, NULL);
+            if (w > maxw && brk > line0) { o[brk] = '\n'; line0 = brk + 1; }
+            if (i < n && o[i] == '\n') { line0 = i + 1; brk = line0; }
+            else brk = i;
+        }
+    }
+    return o;
+}
+
 char *dg_clean_label(const char *s, size_t n) {
     char *o = malloc(n + 4);                     /* a numbered character (#9829;, at least 4 bytes of source) is never longer than its source, but keep room */
     size_t i = 0, k = 0;
@@ -237,7 +253,7 @@ static void bounds(ExDiagram *d, float *x0, float *y0, float *x1, float *y1) {
 #define UP(x, y) do { float xx = (x), yy = (y); if (xx < *x0) *x0 = xx; if (xx > *x1) *x1 = xx; if (yy < *y0) *y0 = yy; if (yy > *y1) *y1 = yy; } while (0)
     for (i = 0; i < d->n; i++) {
         const ExDItem *it = &d->items[i];
-        if (it->kind == EXD_LINE) { for (j = 0; j < it->npt; j++) UP(d->pts[it->pt0 + 2 * j], d->pts[it->pt0 + 2 * j + 1]); }
+        if (it->kind == EXD_LINE || it->kind == EXD_BAND) { float hh = it->kind == EXD_BAND ? it->h / 2.0f : 0.0f; for (j = 0; j < it->npt; j++) { UP(d->pts[it->pt0 + 2 * j], d->pts[it->pt0 + 2 * j + 1] - hh); UP(d->pts[it->pt0 + 2 * j], d->pts[it->pt0 + 2 * j + 1] + hh); } }
         else if (it->kind == EXD_TEXT) {
             float w, h;
             dg_text_size(d, d->text + it->text, it->tlen, it->size, &w, &h);
@@ -333,7 +349,7 @@ void dg_finalize(ExDiagram *d, float pad) {
     dx = pad - x0; dy = pad - y0;
     for (i = 0; i < d->n; i++) {
         ExDItem *it = &d->items[i];
-        if (it->kind != EXD_LINE) { it->x += dx; it->y += dy; }
+        if (it->kind != EXD_LINE && it->kind != EXD_BAND) { it->x += dx; it->y += dy; }
     }
     for (i = 0; i < d->npts; i += 2) { d->pts[i] += dx; d->pts[i + 1] += dy; }
     d->w = x1 - x0 + 2.0f * pad;
@@ -430,7 +446,7 @@ void dg_append(ExDiagram *dst, const ExDiagram *src, float dx, float dy) {
         *o = *it;
         if (it->fill >= EXD_C_CUSTOM && it->fill - EXD_C_CUSTOM < src->ncustom) o->fill = (uint8_t)dg_color_role(dst, src->custom[it->fill - EXD_C_CUSTOM]);       /* the colors are the other diagram's own: they go into this one's list */
         if (it->stroke >= EXD_C_CUSTOM && it->stroke - EXD_C_CUSTOM < src->ncustom) o->stroke = (uint8_t)dg_color_role(dst, src->custom[it->stroke - EXD_C_CUSTOM]);
-        if (it->kind == EXD_LINE) {
+        if (it->kind == EXD_LINE || it->kind == EXD_BAND) {
             float *tmp = malloc((size_t)it->npt * 2 * sizeof(float));
             if (!tmp) return;
             for (j = 0; j < it->npt; j++) { tmp[2 * j] = src->pts[it->pt0 + 2 * j] + dx; tmp[2 * j + 1] = src->pts[it->pt0 + 2 * j + 1] + dy; }
@@ -468,7 +484,7 @@ static void add_title(ExDiagram *d) {
     dy = th + 0.9f;
     w = tw + 1.6f;
     if (w > d->w) { dx = (w - d->w) / 2.0f; d->w = w; }
-    for (i = 0; i < d->n; i++) if (d->items[i].kind != EXD_LINE) { d->items[i].x += dx; d->items[i].y += dy; }
+    for (i = 0; i < d->n; i++) if (d->items[i].kind != EXD_LINE && d->items[i].kind != EXD_BAND) { d->items[i].x += dx; d->items[i].y += dy; }
     for (i = 0; i < d->npts; i += 2) { d->pts[i] += dx; d->pts[i + 1] += dy; }
     d->h += dy;
     dg_label(d, d->w / 2.0f, 0.8f + th / 2.0f - 0.6f, d->title, strlen(d->title), 0, 1.2f, EXD_C_TEXT, 1);
@@ -513,6 +529,10 @@ ExDiagram *ex_diagram_parse(ExFont *font, const char *src, size_t len) {
         else if (starts_with(line, ln, "quadrantChart")) { d->kind = EXD_QUADRANT; dg_quadrant(d, &L); }
         else if (starts_with(line, ln, "gitGraph") || (ln >= 9 && !strncmp(line, "gitGraph:", 9))) { d->kind = EXD_GITGRAPH; dg_gitgraph(d, &L, line, ln); }
         else if (starts_with(line, ln, "xychart-beta") || starts_with(line, ln, "xychart")) { d->kind = EXD_XYCHART; dg_xychart(d, &L, line, ln); }
+        else if (starts_with(line, ln, "requirementDiagram")) { d->kind = EXD_REQUIREMENT; dg_requirement(d, &L); }
+        else if (starts_with(line, ln, "sankey-beta") || starts_with(line, ln, "sankey")) { d->kind = EXD_SANKEY; dg_sankey(d, &L); }
+        else if (starts_with(line, ln, "packet-beta") || starts_with(line, ln, "packet")) { d->kind = EXD_PACKET; dg_packet(d, &L); }
+        else if (starts_with(line, ln, "kanban")) { d->kind = EXD_KANBAN; dg_kanban(d, &L); }
         else dg_fail(d, "unknown diagram type: %.*s", (int)(ln > 30 ? 30 : ln), line);
         break;
     }
@@ -562,7 +582,7 @@ ExFont *ex_diagram_font(const ExDiagram *d) { return d ? d->font : NULL; }
 
 /* ---- the golden listing ---- */
 static const char *const kind_names[] = { "rect", "round", "stadium", "diamond", "ellipse", "hexagon", "parallelogram", "parallelogram_alt", "trapezoid", "trapezoid_alt",
-    "cylinder", "subroutine", "flag", "double_circle", "line", "text", "wedge" };
+    "cylinder", "subroutine", "flag", "double_circle", "line", "text", "wedge", "band" };
 
 size_t ex_diagram_dump(const ExDiagram *d, char *buf, size_t cap) {
     size_t o = 0, i, j;
@@ -585,6 +605,10 @@ size_t ex_diagram_dump(const ExDiagram *d, char *buf, size_t cap) {
             PUT("text %.2f %.2f al=%d sz=%.2f fg=%d b=%d \"%s\"\n", it->x, it->y, it->align, it->size > 0 ? it->size : 1.0f, it->stroke, it->bold, txt);
         } else if (it->kind == EXD_WEDGE) {
             PUT("wedge %.2f %.2f r=%.2f %.3f %.3f fill=%d\n", it->x, it->y, it->w, it->a0, it->a1, it->fill);
+        } else if (it->kind == EXD_BAND) {
+            PUT("band h=%.2f fill=%d:", it->h, it->fill);
+            for (j = 0; j < it->npt; j++) PUT(" %.2f,%.2f", d->pts[it->pt0 + 2 * j], d->pts[it->pt0 + 2 * j + 1]);
+            PUT("\n");
         } else {
             PUT("%s %.2f %.2f %.2f %.2f fill=%d stroke=%d\n", kind_names[it->kind], it->x, it->y, it->w, it->h, it->fill, it->stroke);
         }

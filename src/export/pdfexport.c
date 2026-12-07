@@ -747,6 +747,13 @@ static void d_head(Dg *d, int kind, float tx, float ty, float dx, float dy, floa
         break;
     }
     case EXD_H_CIRCLE: { float r0 = 0.28f * d->em; ex_pdfw_ellipse(d->c->doc, px(d->g, tx - dx * r0), py(d->g, ty - dy * r0), r0, r0, &bg, &line, lw); break; }
+    case EXD_H_CIRCLE_PLUS: {
+        float r0 = 0.4f * d->em, mx = tx - dx * r0, my = ty - dy * r0;
+        float a[4] = { mx - dx * r0, my - dy * r0, mx + dx * r0, my + dy * r0 }, b[4] = { mx - pxv * r0, my - pyv * r0, mx + pxv * r0, my + pyv * r0 };
+        ex_pdfw_ellipse(d->c->doc, px(d->g, mx), py(d->g, my), r0, r0, &bg, &line, lw);
+        d_poly(d, a, 2, 0, NULL, &line, lw, 0); d_poly(d, b, 2, 0, NULL, &line, lw, 0);
+        break;
+    }
     case EXD_H_TRIANGLE: {
         float a[6] = { tx, ty, tx - dx * s + pxv * w * 1.2f, ty - dy * s + pyv * w * 1.2f, tx - dx * s - pxv * w * 1.2f, ty - dy * s - pyv * w * 1.2f };
         d_poly(d, a, 3, 1, &bg, &line, lw, 0);
@@ -881,6 +888,22 @@ static void d_wedge(Dg *d, const ExDItem *it) {
     d_poly(d, p, seg + 2, 1, &fill, it->stroke ? &line : NULL, it->width * d->em, 0);
 }
 
+static void d_band(Dg *d, const ExDItem *it) {   /* the outline of the ribbon, in its color half over the page */
+    const float *pts = ex_diagram_points(d->dg, NULL);
+    float *q;
+    ExPdfColor fill = dcol(d, it->fill), bg = tok(d->c, EX_COLOR_BACKGROUND);
+    uint32_t k, n = it->npt;
+    if (n < 2 || !(q = malloc((size_t)n * 4 * sizeof *q))) return;
+    fill.r = (fill.r + bg.r) / 2.0f; fill.g = (fill.g + bg.g) / 2.0f; fill.b = (fill.b + bg.b) / 2.0f;
+    for (k = 0; k < n; k++) {
+        float x = d->x0 + pts[it->pt0 + 2 * k] * d->em, y = d->y0 + pts[it->pt0 + 2 * k + 1] * d->em, hh = it->h * d->em / 2.0f;
+        q[2 * k] = x; q[2 * k + 1] = y - hh;
+        q[2 * (2 * n - 1 - k)] = x; q[2 * (2 * n - 1 - k) + 1] = y + hh;
+    }
+    d_poly(d, q, (int)(2 * n), 1, &fill, NULL, 0, 0);
+    free(q);
+}
+
 static void draw_diagram(Ctx *c, const Pg *g, const Item *it) {
     Dg d;
     size_t n, i;
@@ -891,6 +914,7 @@ static void draw_diagram(Ctx *c, const Pg *g, const Item *it) {
         case EXD_LINE: d_line(&d, it->dg, &di[i]); break;
         case EXD_TEXT: d_text(&d, it->dg, &di[i]); break;
         case EXD_WEDGE: d_wedge(&d, &di[i]); break;
+        case EXD_BAND: d_band(&d, &di[i]); break;
         default: d_shape(&d, &di[i]); break;
         }
     }

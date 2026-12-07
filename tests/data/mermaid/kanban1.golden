@@ -1,0 +1,44 @@
+diagram 17 80.60 17.70
+round 0.80 0.80 12.50 16.10 fill=7 stroke=0
+text 7.05 1.92 al=0 sz=1.00 fg=1 b=1 "Todo"
+round 1.40 3.05 11.30 2.12 fill=3 stroke=4
+text 2.20 4.11 al=1 sz=0.90 fg=1 b=0 "Create Documentation"
+round 1.40 5.68 11.30 3.25 fill=3 stroke=4
+text 2.20 6.74 al=1 sz=0.90 fg=1 b=0 "Create Blog about the\nnew diagram"
+round 14.10 0.80 12.50 16.10 fill=7 stroke=0
+text 20.35 1.92 al=0 sz=1.00 fg=1 b=1 "In progress"
+round 14.70 3.05 11.30 8.88 fill=3 stroke=4
+text 15.50 4.11 al=1 sz=0.90 fg=1 b=0 "Create renderer so that\nit works in all cases. We\nalso add some extra text\nhere for testing\npurposes. And some\nmore just for the extra\nflare."
+round 27.40 0.80 12.50 16.10 fill=7 stroke=0
+text 33.65 1.92 al=0 sz=1.00 fg=1 b=1 "Ready for deploy"
+round 28.00 3.05 11.30 3.33 fill=3 stroke=4
+text 28.80 4.11 al=1 sz=0.90 fg=1 b=0 "Design grammar"
+text 38.70 5.62 al=2 sz=0.75 fg=2 b=0 "knsv"
+round 40.70 0.80 12.50 16.10 fill=7 stroke=0
+text 46.95 1.92 al=0 sz=1.00 fg=1 b=1 "Ready for test"
+round 41.30 3.05 11.30 3.33 fill=3 stroke=4
+rect 41.45 3.35 0.25 2.72 fill=19 stroke=19
+text 42.10 4.11 al=1 sz=0.90 fg=1 b=0 "Create parsing tests"
+text 42.10 5.62 al=1 sz=0.75 fg=13 b=0 "MC-2038"
+text 52.00 5.62 al=2 sz=0.75 fg=2 b=0 "K.Sveidqvist"
+round 41.30 6.88 11.30 3.33 fill=3 stroke=4
+rect 41.45 7.18 0.25 2.72 fill=22 stroke=22
+text 42.10 7.94 al=1 sz=0.90 fg=1 b=0 "last item"
+text 52.00 9.45 al=2 sz=0.75 fg=2 b=0 "knsv"
+round 54.00 0.80 12.50 16.10 fill=7 stroke=0
+text 60.25 1.92 al=0 sz=1.00 fg=1 b=1 "Done"
+round 54.60 3.05 11.30 2.12 fill=3 stroke=4
+text 55.40 4.11 al=1 sz=0.90 fg=1 b=0 "define getData"
+round 54.60 5.68 11.30 6.70 fill=3 stroke=4
+rect 54.75 5.98 0.25 6.10 fill=20 stroke=20
+text 55.40 6.74 al=1 sz=0.90 fg=1 b=0 "Title of diagram is more\nthan 100 chars when\nuser duplicates diagram\nwith 100 char"
+text 55.40 11.62 al=1 sz=0.75 fg=13 b=0 "MC-2036"
+round 54.60 12.88 11.30 3.33 fill=3 stroke=4
+rect 54.75 13.18 0.25 2.72 fill=19 stroke=19
+text 55.40 13.94 al=1 sz=0.90 fg=1 b=0 "Update DB function"
+text 55.40 15.45 al=1 sz=0.75 fg=13 b=0 "MC-2037"
+text 65.30 15.45 al=2 sz=0.75 fg=2 b=0 "knsv"
+round 67.30 0.80 12.50 16.10 fill=7 stroke=0
+text 73.55 1.92 al=0 sz=1.00 fg=1 b=1 "Can't reproduce"
+round 67.90 3.05 11.30 3.25 fill=3 stroke=4
+text 68.70 4.11 al=1 sz=0.90 fg=1 b=0 "Weird flickering in\nFirefox"

@@ -1,7 +1,7 @@
 /* Diagrams (sub-slices 6d-ii and 6d-iii): Mermaid text is parsed and laid out into a list of shapes, lines and texts in units of the font size (em), with
  * no renderer involved, so a layout can be compared with a golden listing (ex_diagram_dump) and drawn at any size. See docs/formats.md (Mermaid).
  * Supported: flowchart and sequence diagrams (6d-ii); class, state, entity-relationship, pie and gantt diagrams (6d-iii); mind maps, timelines, user
- * journeys, quadrant charts, git graphs and XY charts (2026-12-07). UI thread only (the
+ * journeys, quadrant charts, git graphs, XY charts, requirement diagrams, sankey diagrams, packet diagrams and kanban boards (2026-12-07). UI thread only (the
  * font is not shared between threads), but a layout takes a millisecond or two; the reading view makes at most a few new ones in a pass. */
 #ifndef EXHAUST_DIAGRAM_H
 #define EXHAUST_DIAGRAM_H
@@ -15,14 +15,16 @@ extern "C" {
 #endif
 
 typedef enum ExDiagKind { EXD_UNKNOWN = 0, EXD_FLOWCHART, EXD_SEQUENCE, EXD_CLASS, EXD_STATE, EXD_ER, EXD_PIE, EXD_GANTT,
-    EXD_MINDMAP, EXD_TIMELINE, EXD_JOURNEY, EXD_QUADRANT, EXD_GITGRAPH, EXD_XYCHART } ExDiagKind;   /* since 2026-12-07 */
+    EXD_MINDMAP, EXD_TIMELINE, EXD_JOURNEY, EXD_QUADRANT, EXD_GITGRAPH, EXD_XYCHART, EXD_REQUIREMENT, EXD_SANKEY, EXD_PACKET, EXD_KANBAN } ExDiagKind;   /* since 2026-12-07 */
 
 typedef enum ExDItemKind {
     EXD_RECT, EXD_ROUND, EXD_STADIUM, EXD_DIAMOND, EXD_ELLIPSE, EXD_HEXAGON, EXD_PARALLELOGRAM, EXD_PARALLELOGRAM_ALT, EXD_TRAPEZOID, EXD_TRAPEZOID_ALT,
     EXD_CYLINDER, EXD_SUBROUTINE, EXD_FLAG, EXD_DOUBLE_CIRCLE,   /* shapes with a box (x, y, w, h) */
     EXD_LINE,                                                  /* a polyline through pts[pt0 .. pt0+npt) with heads at its ends */
     EXD_TEXT,                                                  /* text (lines separated by \n) anchored at (x, y), y = the middle of the first line */
-    EXD_WEDGE                                                  /* a pie slice: centre (x, y), radius w, from angle a0 to a1 (radians, clockwise from 12 o'clock) */
+    EXD_WEDGE,                                                 /* a pie slice: centre (x, y), radius w, from angle a0 to a1 (radians, clockwise from 12 o'clock) */
+    EXD_BAND                                                   /* a ribbon along the centre line pts[pt0 ..) that is h thick up and down, filled with `fill` at half
+                                                                * opacity (a sankey link; 2026-12-07) */
 } ExDItemKind;
 
 /* Colors are roles; the drawing maps them to theme tokens (CAT + n: the n-th callout color, for pie slices, bars and classes). */
@@ -38,7 +40,8 @@ typedef enum ExDColor {
 typedef enum ExDHead {
     EXD_H_NONE = 0, EXD_H_ARROW, EXD_H_OPEN, EXD_H_CROSS, EXD_H_CIRCLE,
     EXD_H_TRIANGLE, EXD_H_DIAMOND, EXD_H_DIAMOND_FILLED,        /* UML: inheritance, aggregation, composition */
-    EXD_H_ONE, EXD_H_ZERO_ONE, EXD_H_MANY, EXD_H_ONE_MANY, EXD_H_ZERO_MANY, EXD_H_ONLY_ONE   /* entity-relationship cardinality marks */
+    EXD_H_ONE, EXD_H_ZERO_ONE, EXD_H_MANY, EXD_H_ONE_MANY, EXD_H_ZERO_MANY, EXD_H_ONLY_ONE,   /* entity-relationship cardinality marks */
+    EXD_H_CIRCLE_PLUS                 /* a circle with a plus: a requirement that contains another (2026-12-07) */
 } ExDHead;
 
 typedef struct ExDItem {

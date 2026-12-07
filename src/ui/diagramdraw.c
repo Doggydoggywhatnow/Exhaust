@@ -158,6 +158,15 @@ static void head(Dc *c, int kind, float tx, float ty, float dx, float dy, float 
         poly_fill(c, q, m, bg); poly_line(c, q, m, 1, lw, line);
         break;
     }
+    case EXD_H_CIRCLE_PLUS: {
+        float q[48], r0 = 0.4f * c->em, mx = tx - dx * r0, my = ty - dy * r0, a[4], b[4];
+        int m = ellipse_pts(mx, my, r0, r0, q, 16);
+        poly_fill(c, q, m, bg); poly_line(c, q, m, 1, lw, line);
+        a[0] = mx - dx * r0; a[1] = my - dy * r0; a[2] = mx + dx * r0; a[3] = my + dy * r0;
+        b[0] = mx - px * r0; b[1] = my - py * r0; b[2] = mx + px * r0; b[3] = my + py * r0;
+        poly_line(c, a, 2, 0, lw, line); poly_line(c, b, 2, 0, lw, line);
+        break;
+    }
     case EXD_H_TRIANGLE: {
         float a[6] = { tx, ty, tx - dx * s + px * w * 1.2f, ty - dy * s + py * w * 1.2f, tx - dx * s - px * w * 1.2f, ty - dy * s - py * w * 1.2f };
         poly_fill(c, a, 3, bg); poly_line(c, a, 3, 1, lw, line);
@@ -280,6 +289,20 @@ static void wedge_item(Dc *c, const ExDItem *it) {
     if (it->stroke) poly_line(c, p, seg + 2, 1, it->width * c->em, line);
 }
 
+static void band_item(Dc *c, const ExDiagram *d, const ExDItem *it) {   /* quads between neighbouring points: they share their sides, so nothing is drawn twice */
+    const float *p = ex_diagram_points(d, NULL);
+    float hh = it->h * c->em / 2.0f;
+    ExColor fill = col(c, it->fill);
+    uint32_t k;
+    fill.a = (uint8_t)(fill.a / 2);
+    for (k = 0; k + 1 < it->npt; k++) {
+        float x0 = c->x0 + p[it->pt0 + 2 * k] * c->em, y0 = c->y0 + p[it->pt0 + 2 * k + 1] * c->em;
+        float x1 = c->x0 + p[it->pt0 + 2 * k + 2] * c->em, y1 = c->y0 + p[it->pt0 + 2 * k + 3] * c->em;
+        ex_fill_triangle(c->r, x0, y0 - hh, x1, y1 - hh, x1, y1 + hh, fill);
+        ex_fill_triangle(c->r, x0, y0 - hh, x1, y1 + hh, x0, y0 + hh, fill);
+    }
+}
+
 void ex_diagram_draw(ExRenderer *r, const ExTheme *t, const ExDiagram *d, float size, float x, float y) {
     static ExGeom *geom;
     Dc c;
@@ -294,6 +317,7 @@ void ex_diagram_draw(ExRenderer *r, const ExTheme *t, const ExDiagram *d, float 
         case EXD_LINE: line_item(&c, d, &it[i]); break;
         case EXD_TEXT: text_item(&c, d, &it[i]); break;
         case EXD_WEDGE: wedge_item(&c, &it[i]); break;
+        case EXD_BAND: band_item(&c, d, &it[i]); break;
         default: shape(&c, &it[i]); break;
         }
     }

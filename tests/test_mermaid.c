@@ -1229,6 +1229,144 @@ static void test_git_xy(void) {
     ex_diagram_free(d);
 }
 
+static const ExDItem *band_between(const View *v, const ExDItem *a, const ExDItem *b) {   /* the sankey band from box a to box b */
+    size_t i;
+    for (i = 0; i < v->n; i++) {
+        const ExDItem *l = &v->it[i];
+        float x0, y0, x1, y1;
+        if (l->kind != EXD_BAND) continue;
+        x0 = v->pts[l->pt0]; y0 = v->pts[l->pt0 + 1]; x1 = v->pts[l->pt0 + 2 * (l->npt - 1)]; y1 = v->pts[l->pt0 + 2 * (l->npt - 1) + 1];
+        if (fabsf(x0 - (a->x + a->w)) < 0.01f && y0 >= a->y - 0.01f && y0 <= a->y + a->h + 0.01f && fabsf(x1 - b->x) < 0.01f && y1 >= b->y - 0.01f && y1 <= b->y + b->h + 0.01f) return l;
+    }
+    return NULL;
+}
+
+/* the colored box (a sankey node) beside a label */
+static const ExDItem *sankey_node(const View *v, const char *label) {
+    const ExDItem *t = find_text(v, label);
+    size_t i;
+    const ExDItem *best = NULL;
+    float bd = 1e9f;
+    if (!t) return NULL;
+    for (i = 0; i < v->n; i++) {
+        const ExDItem *b = &v->it[i];
+        float dx;
+        if (b->kind != EXD_RECT || b->fill < EXD_C_CAT || b->fill >= EXD_C_CUSTOM) continue;
+        if (t->y < b->y - 1.0f || t->y > b->y + b->h + 1.0f) continue;
+        dx = t->align == 1 ? t->x - (b->x + b->w) : b->x - t->x;
+        if (dx > 0 && dx < bd) { bd = dx; best = b; }
+    }
+    return best;
+}
+
+static void test_req_sankey_packet_kanban(void) {
+    ExDiagram *d;
+    View v;
+    size_t i;
+    test_golden("req1"); test_golden("sankey1"); test_golden("packet1"); test_golden("kanban1");
+    /* requirement: the kind above the name, the fields as Mermaid writes them, contains with a circled plus at the container, the others dashed
+     * arrows to the target with their kind, `<-` turned round */
+    d = parse("requirementDiagram\nrequirement a {\nid: 1\ntext: \"the **text**\"\nrisk: HIGH\nverifymethod: test\n}\nfunctionalRequirement b {\nid: 2\n}\nelement e {\ntype: simulation\ndocref: x/y\n}\na - contains -> b\ne - satisfies -> b\na <- copies - e\nstyle e fill:#ffaa00\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_REQUIREMENT && !ex_diagram_error(d));
+    CHECK(find_text(&v, "\xC2\xABRequirement\xC2\xBB") && find_text(&v, "\xC2\xAB" "Functional Requirement\xC2\xBB") && find_text(&v, "\xC2\xAB" "Element\xC2\xBB"));
+    CHECK(find_text(&v, "Risk: High") && find_text(&v, "Verification: Test") && find_text(&v, "Text: the text") && find_text(&v, "Doc Ref: x/y") && find_text(&v, "Type: simulation"));
+    CHECK(find_text(&v, "\xC2\xAB" "contains\xC2\xBB") && find_text(&v, "\xC2\xAB" "satisfies\xC2\xBB") && find_text(&v, "\xC2\xAB" "copies\xC2\xBB"));
+    {
+        const ExDItem *a = node_box(&v, "a"), *b = node_box(&v, "b"), *e = NULL;
+        int contains = 0, sat = 0, copies = 0;
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_RECT && v.it[i].fill >= EXD_C_CUSTOM) e = &v.it[i];
+        CHECK(a && b && e);
+        for (i = 0; i < v.n && a && b && e; i++) {
+            const ExDItem *l = &v.it[i];
+            float sx, sy, ex, ey;
+            if (l->kind != EXD_LINE || l->npt < 2) continue;
+            sx = v.pts[l->pt0]; sy = v.pts[l->pt0 + 1]; ex = v.pts[l->pt0 + 2 * (l->npt - 1)]; ey = v.pts[l->pt0 + 2 * (l->npt - 1) + 1];
+            if (l->head_start == EXD_H_CIRCLE_PLUS && l->dash == 0 && inside(a, sx, sy, 0.1f) && inside(b, ex, ey, 0.1f)) contains++;
+            if (l->head_end == EXD_H_ARROW && l->dash == 1 && inside(e, sx, sy, 0.1f) && inside(b, ex, ey, 0.1f)) sat++;
+            if (l->head_end == EXD_H_ARROW && l->dash == 1 && inside(e, sx, sy, 0.1f) && inside(a, ex, ey, 0.1f)) copies++;
+        }
+        CHECK(contains == 1 && sat == 1 && copies == 1);
+    }
+    ex_diagram_free(d);
+    CHECK(has_error("requirementDiagram\nrequirement a {\nrisk: huge\n}\n"));
+    CHECK(has_error("requirementDiagram\nrequirement a {\nverifymethod: guess\n}\n"));
+    CHECK(has_error("requirementDiagram\nelement a {\n}\nelement b {\n}\na - likes -> b\n"));
+    CHECK(has_error("requirementDiagram\nrequirement a {\nid: 1\n"));
+    CHECK(has_error("requirementDiagram\nelement a {\n}\nelement a {\n}\n"));
+    CHECK(no_error("requirementDiagram\ndirection LR\nREQUIREMENT a { id: 1 }\nElement b {\nTYPE: x\n}\nb - SATISFIES -> a\n"));
+    /* sankey: columns by the longest path, sinks in the last; a node as tall as its flow; a band as thick as its value, from the source's right side
+     * to the target's left side; quoted fields with "" */
+    d = parse("sankey\nA,B,10\nA,\"C, \"\"q\"\"\",30\nB,D,10\nE,D,5\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_SANKEY && !ex_diagram_error(d));
+    {
+        const ExDItem *a = sankey_node(&v, "A\n40"), *b = sankey_node(&v, "B\n10"), *c = sankey_node(&v, "C, \"q\"\n30"), *dd = sankey_node(&v, "D\n15"), *e = sankey_node(&v, "E\n5");
+        CHECK(a && b && c && dd && e);
+        if (a && b && c && dd && e) {
+            const ExDItem *ab = band_between(&v, a, b), *ac = band_between(&v, a, c), *bd = band_between(&v, b, dd);
+            CHECK(a->x < b->x && b->x < dd->x && fabsf(c->x - dd->x) < 0.01f && fabsf(e->x - a->x) < 0.01f);   /* C and D are sinks: last column; E is a source: first */
+            CHECK(fabsf(a->h - 4.0f * b->h) < 0.02f && fabsf(c->h - 3.0f * b->h) < 0.02f && fabsf(dd->h - 1.5f * b->h) < 0.02f);
+            CHECK(ab && ac && bd && fabsf(ac->h - 3.0f * ab->h) < 0.02f && fabsf(ab->h - b->h) < 0.02f);
+        }
+    }
+    ex_diagram_free(d);
+    d = parse("---\nconfig:\n  sankey:\n    showValues: false\n---\nsankey-beta\nA,B,1.5\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && find_text(&v, "A") && find_text(&v, "B") && count_kind(&v, EXD_BAND) == 1);
+    ex_diagram_free(d);
+    d = parse("sankey\nX,Y,10\nY,Z,4\n");   /* Y takes in more than it gives: as tall as its inflow; the thick band fits inside the drawing */
+    v = view(d);
+    {
+        const ExDItem *x = sankey_node(&v, "X\n10"), *y = sankey_node(&v, "Y\n10");
+        CHECK(x && y && fabsf(x->h - y->h) < 0.02f);
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_BAND) { uint32_t k; for (k = 0; k < v.it[i].npt; k++) CHECK(v.pts[v.it[i].pt0 + 2 * k + 1] - v.it[i].h / 2.0f >= -0.01f); }
+    }
+    ex_diagram_free(d);
+    CHECK(has_error("sankey\nA,B,10\nB,A,5\n"));          /* a circle */
+    CHECK(has_error("sankey\nA,B,ten\n"));
+    CHECK(has_error("sankey\nA,B\n"));
+    CHECK(has_error("sankey\n\"A,B,1\n"));
+    CHECK(has_error("sankey\n"));
+    /* packet: fields in rows of 32 bits, a field across a row's end in two pieces, + continues, the bit numbers above */
+    d = parse("packet-beta\ntitle Head\n0-15: \"Port\"\n+24: \"Long\"\n40: \"Flag\"\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_PACKET && !ex_diagram_error(d));
+    {
+        const ExDItem *port = node_box(&v, "Port"), *flag = node_box(&v, "Flag");
+        int pieces = count_texts(&v, "Long");
+        CHECK(port && flag && pieces == 2 && find_text(&v, "Head"));
+        CHECK(port && flag && fabsf(port->w - 16.0f * (flag->w + 0.1f) + 0.1f) < 0.02f && flag->y > port->y + 1.0f);   /* 16 bits wide; Flag on row 2 */
+        CHECK(find_text(&v, "0") && find_text(&v, "15") && find_text(&v, "31") && find_text(&v, "32") && find_text(&v, "39") && find_text(&v, "40"));
+    }
+    ex_diagram_free(d);
+    d = parse("---\nconfig:\n  packet:\n    showBits: false\n    bitsPerRow: 8\n---\npacket\n0-11: \"A\"\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && count_texts(&v, "A") == 2 && !find_text(&v, "0") && !find_text(&v, "11"));
+    ex_diagram_free(d);
+    CHECK(has_error("packet\n0-7: \"A\"\n9-10: \"B\"\n"));   /* a gap */
+    CHECK(has_error("packet\n4-2: \"A\"\n"));
+    CHECK(has_error("packet\n0-3: A\n"));
+    CHECK(has_error("packet\n"));
+    /* kanban: columns side by side, cards under their column, the ticket and the person, a link from the ticket, a bar for the priority */
+    d = parse("---\nconfig:\n  kanban:\n    ticketBaseUrl: 'https://t.example/browse/#TICKET#'\n---\nkanban\n  todo[To do]\n    a[First card]@{ ticket: T-1, assigned: 'kim', priority: 'Very High' }\n    [Second]\n  Done\n    c[Third]\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_KANBAN && !ex_diagram_error(d));
+    {
+        const ExDItem *todo = find_text(&v, "To do"), *done = find_text(&v, "Done"), *c1 = node_box(&v, "First card"), *c2 = node_box(&v, "Second"), *c3 = node_box(&v, "Third");
+        float x, y, w, h;
+        const char *target = NULL;
+        int ext = 0, bar = 0;
+        CHECK(todo && done && c1 && c2 && c3 && todo->x < done->x && c1->y < c2->y && fabsf(c1->x - c2->x) < 0.01f && c3->x > c2->x + c2->w);
+        CHECK(find_text(&v, "T-1") && find_text(&v, "kim"));
+        CHECK(ex_diagram_link_count(d) == 1 && ex_diagram_link(d, 0, &x, &y, &w, &h, &target, &ext) && ext && target && !strcmp(target, "https://t.example/browse/T-1"));
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_RECT && v.it[i].fill >= EXD_C_CAT && v.it[i].fill < EXD_C_CUSTOM && c1 && inside(c1, cx(&v.it[i]), cy(&v.it[i]), 0)) bar++;
+        CHECK(bar == 1);
+    }
+    ex_diagram_free(d);
+    CHECK(has_error("kanban\n  a[x]\n    b[y]@{ ticket: 1\n"));
+}
+
 static void test_more(void) {
     test_syntax();
     test_styles();
@@ -1236,6 +1374,7 @@ static void test_more(void) {
     test_clusters();
     test_new_kinds();
     test_git_xy();
+    test_req_sankey_packet_kanban();
     test_gantt_dates();
     test_golden("class1"); test_golden("state1"); test_golden("er1"); test_golden("pie1"); test_golden("gantt1");
     test_class();

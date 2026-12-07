@@ -48,6 +48,8 @@ float dg_first_line_y(float cy, const char *s, float size);   /* the anchor of a
 /* a label cleaned for drawing: <br> becomes a line break, other tags go, #quot; #amp; #lt; #gt; are decoded, surrounding quotes go. malloc'ed. */
 char *dg_clean_label(const char *s, size_t n);
 char *dg_strndup(const char *s, size_t n);
+/* the text with line breaks put at spaces so no line is wider than maxw em at this size (a longer word stays whole). malloc'ed. */
+char *dg_wrap(ExDiagram *d, const char *s, float size, float maxw);
 /* moves everything so the content starts at (pad, pad) and sets the size */
 void dg_finalize(ExDiagram *d, float pad);
 /* turns the items from `from` on: x becomes y (a left-to-right layout becomes top-to-bottom); flip: and bottom-to-top */
@@ -91,6 +93,10 @@ int dg_journey(ExDiagram *d, DgLines *L);
 int dg_quadrant(ExDiagram *d, DgLines *L);
 int dg_gitgraph(ExDiagram *d, DgLines *L, const char *first_line, size_t first_len);
 int dg_xychart(ExDiagram *d, DgLines *L, const char *first_line, size_t first_len);
+int dg_requirement(ExDiagram *d, DgLines *L);
+int dg_sankey(ExDiagram *d, DgLines *L);
+int dg_packet(ExDiagram *d, DgLines *L);
+int dg_kanban(ExDiagram *d, DgLines *L);
 
 /* a layered graph layout shared by the flowchart, the class, the state and the entity-relationship diagrams */
 typedef struct LgNode { float w, h; float x, y; } LgNode;    /* x, y: the centre after the layout */

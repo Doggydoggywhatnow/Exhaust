@@ -1,0 +1,68 @@
+diagram 16 65.50 29.17
+rect 0.80 3.98 31.90 2.00 fill=3 stroke=4
+text 16.75 4.98 al=0 sz=0.75 fg=1 b=0 "Source Port"
+text 0.90 3.58 al=1 sz=0.60 fg=2 b=0 "0"
+text 32.60 3.58 al=2 sz=0.60 fg=2 b=0 "15"
+rect 32.80 3.98 31.90 2.00 fill=3 stroke=4
+text 48.75 4.98 al=0 sz=0.75 fg=1 b=0 "Destination Port"
+text 32.90 3.58 al=1 sz=0.60 fg=2 b=0 "16"
+text 64.60 3.58 al=2 sz=0.60 fg=2 b=0 "31"
+rect 0.80 7.18 63.90 2.00 fill=3 stroke=4
+text 32.75 8.18 al=0 sz=0.75 fg=1 b=0 "Sequence Number"
+text 0.90 6.78 al=1 sz=0.60 fg=2 b=0 "32"
+text 64.60 6.78 al=2 sz=0.60 fg=2 b=0 "63"
+rect 0.80 10.38 63.90 2.00 fill=3 stroke=4
+text 32.75 11.38 al=0 sz=0.75 fg=1 b=0 "Acknowledgment Number"
+text 0.90 9.98 al=1 sz=0.60 fg=2 b=0 "64"
+text 64.60 9.98 al=2 sz=0.60 fg=2 b=0 "95"
+rect 0.80 13.58 7.90 2.00 fill=3 stroke=4
+text 4.75 14.58 al=0 sz=0.75 fg=1 b=0 "Data Offset"
+text 0.90 13.18 al=1 sz=0.60 fg=2 b=0 "96"
+text 8.60 13.18 al=2 sz=0.60 fg=2 b=0 "99"
+rect 8.80 13.58 11.90 2.00 fill=3 stroke=4
+text 14.75 14.58 al=0 sz=0.75 fg=1 b=0 "Reserved"
+text 8.90 13.18 al=1 sz=0.60 fg=2 b=0 "100"
+text 20.60 13.18 al=2 sz=0.60 fg=2 b=0 "105"
+rect 20.80 13.58 1.90 2.00 fill=3 stroke=4
+text 21.75 14.58 al=0 sz=0.75 fg=1 b=0 "URG"
+text 21.75 13.18 al=0 sz=0.60 fg=2 b=0 "106"
+rect 22.80 13.58 1.90 2.00 fill=3 stroke=4
+text 23.75 14.58 al=0 sz=0.75 fg=1 b=0 "ACK"
+text 23.75 13.18 al=0 sz=0.60 fg=2 b=0 "107"
+rect 24.80 13.58 1.90 2.00 fill=3 stroke=4
+text 25.75 14.58 al=0 sz=0.75 fg=1 b=0 "PSH"
+text 25.75 13.18 al=0 sz=0.60 fg=2 b=0 "108"
+rect 26.80 13.58 1.90 2.00 fill=3 stroke=4
+text 27.75 14.58 al=0 sz=0.75 fg=1 b=0 "RST"
+text 27.75 13.18 al=0 sz=0.60 fg=2 b=0 "109"
+rect 28.80 13.58 1.90 2.00 fill=3 stroke=4
+text 29.75 14.58 al=0 sz=0.75 fg=1 b=0 "SYN"
+text 29.75 13.18 al=0 sz=0.60 fg=2 b=0 "110"
+rect 30.80 13.58 1.90 2.00 fill=3 stroke=4
+text 31.75 14.58 al=0 sz=0.75 fg=1 b=0 "FIN"
+text 31.75 13.18 al=0 sz=0.60 fg=2 b=0 "111"
+rect 32.80 13.58 31.90 2.00 fill=3 stroke=4
+text 48.75 14.58 al=0 sz=0.75 fg=1 b=0 "Window"
+text 32.90 13.18 al=1 sz=0.60 fg=2 b=0 "112"
+text 64.60 13.18 al=2 sz=0.60 fg=2 b=0 "127"
+rect 0.80 16.77 31.90 2.00 fill=3 stroke=4
+text 16.75 17.77 al=0 sz=0.75 fg=1 b=0 "Checksum"
+text 0.90 16.38 al=1 sz=0.60 fg=2 b=0 "128"
+text 32.60 16.38 al=2 sz=0.60 fg=2 b=0 "143"
+rect 32.80 16.77 31.90 2.00 fill=3 stroke=4
+text 48.75 17.77 al=0 sz=0.75 fg=1 b=0 "Urgent Pointer"
+text 32.90 16.38 al=1 sz=0.60 fg=2 b=0 "144"
+text 64.60 16.38 al=2 sz=0.60 fg=2 b=0 "159"
+rect 0.80 19.97 63.90 2.00 fill=3 stroke=4
+text 32.75 20.97 al=0 sz=0.75 fg=1 b=0 "(Options and Padding)"
+text 0.90 19.57 al=1 sz=0.60 fg=2 b=0 "160"
+text 64.60 19.57 al=2 sz=0.60 fg=2 b=0 "191"
+rect 0.80 23.17 63.90 2.00 fill=3 stroke=4
+text 32.75 24.17 al=0 sz=0.75 fg=1 b=0 "Data (variable length)"
+text 0.90 22.77 al=1 sz=0.60 fg=2 b=0 "192"
+text 64.60 22.77 al=2 sz=0.60 fg=2 b=0 "223"
+rect 0.80 26.37 63.90 2.00 fill=3 stroke=4
+text 32.75 27.37 al=0 sz=0.75 fg=1 b=0 "Data (variable length)"
+text 0.90 25.97 al=1 sz=0.60 fg=2 b=0 "224"
+text 64.60 25.97 al=2 sz=0.60 fg=2 b=0 "255"
+text 32.75 0.95 al=0 sz=1.20 fg=1 b=1 "TCP Packet"
