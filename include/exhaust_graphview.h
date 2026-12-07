@@ -94,7 +94,8 @@ typedef struct ExGraphViewStats {
 } ExGraphViewStats;
 void ex_graphview_stats(const ExWidget *w, ExGraphViewStats *out);
 int ex_graphview_node_at(ExWidget *w, float x, float y);                  /* the node under a window position, or -1 */
-int ex_graphview_node_screen(ExWidget *w, int node, float *x, float *y);  /* 0 if it is off the view */
+int ex_graphview_node_screen(ExWidget *w, int node, float *x, float *y);
+int ex_graphview_node_named(ExWidget *w, const char *name);                /* the node whose label is name, or -1 (the QA scripts find nodes by it) */  /* 0 if it is off the view */
 void ex_graphview_select(ExWidget *w, int node);
 /* The path of the node the pointer is over (a note's path, or the name of an unresolved node) and its kind, or NULL. For the page preview. */
 const char *ex_graphview_hover_path(const ExWidget *w, int *kind);

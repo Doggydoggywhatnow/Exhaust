@@ -1,0 +1,21 @@
+title: on a canvas a click selects one card, Shift and a click adds another, a plain click goes back to one (ISSUES 57: modifiers through the real event loop)
+open: Board.canvas
+file: Home.md
+| Home
+file: Board.canvas
+| {"nodes":[{"id":"a","type":"text","text":"First card","x":0,"y":0,"width":200,"height":80},{"id":"b","type":"text","text":"Second card","x":300,"y":0,"width":200,"height":80}],"edges":[]}
+script:
+within 5000 expect-view canvas
+wait 800
+expect-value-has "group:Board.canvas" "Canvas with 2 cards"
+click-item "group:Board.canvas" "First card"
+within 2000 expect-value-has "group:Board.canvas" "1 card and 0 edges selected"
+hold shift
+click-item "group:Board.canvas" "Second card"
+release
+within 2000 expect-value-has "group:Board.canvas" "2 cards and 0 edges selected"
+# a second click on the same card within the double-click time would open it for editing: wait longer than that
+wait 800
+click-item "group:Board.canvas" "Second card"
+within 2000 expect-value-has "group:Board.canvas" "1 card and 0 edges selected"
+expect-file-has Board.canvas "\"First card\""

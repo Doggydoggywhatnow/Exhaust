@@ -1,0 +1,24 @@
+title: every group a screen reader meets on the settings pages has a name; layout boxes and drawn lines are not in the tree (ISSUES 147)
+open: Home.md
+file: Home.md
+| Home
+script:
+wait-for edit:Home.md 5000
+click Settings
+within 2000 expect button:Editor
+expect-count "group:" 0
+expect group:Dates
+click button:Editor
+within 2000 expect "button:Fold lists: on"
+expect-count "group:" 0
+click button:Appearance
+wait 300
+expect-count "group:" 0
+click button:Hotkeys
+wait 300
+expect-count "group:" 0
+expect "group:Add alias"
+expect "label:Add alias"
+click button:Plugins
+wait 300
+expect-count "group:" 0

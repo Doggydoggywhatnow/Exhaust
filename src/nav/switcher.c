@@ -7,6 +7,7 @@
 #include "exhaust_vault.h"
 #include "sqlite3.h"
 #include "../index/index_internal.h"
+#include "../index/store_internal.h"
 
 typedef struct Entry { char *path, *label; int via_alias, is_note, is_path; } Entry;
 struct ExSwitcher { Entry *v; size_t n, cap; char **paths; size_t npaths; };
@@ -44,6 +45,24 @@ void ex_switcher_free(ExSwitcher *s) {
 }
 
 size_t ex_switcher_size(const ExSwitcher *s) { return s->n; }
+
+/* The note an alias names (ISSUES 119 a): the same key the index compares (`ex_link_target_key`: case and NFC), the first by path. */
+const char *ex_switcher_alias(const ExSwitcher *s, const char *target) {
+    char *key, *k;
+    const char *found = NULL;
+    size_t i;
+    if (!s || !target || !target[0] || strchr(target, '/')) return NULL;
+    key = ex_link_target_key(target);
+    if (!key) return NULL;
+    for (i = 0; i < s->n && !found; i++) {
+        if (!s->v[i].via_alias || !s->v[i].is_note) continue;
+        k = ex_link_target_key(s->v[i].label);
+        if (k && !strcmp(k, key)) found = s->v[i].path;
+        free(k);
+    }
+    free(key);
+    return found;
+}
 
 static int cmp_item(const void *a, const void *b) {
     const ExSwitchItem *x = a, *y = b;

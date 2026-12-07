@@ -294,6 +294,34 @@ static void proceed_rename(ExPanels *p, int update) {
     finish_rename(p, NULL);
 }
 
+/* A move made already by someone else (a plugin's vault.rename, ISSUES 77): the links to the moved notes are rewritten on the service thread as after Exhaust's own
+ * rename. moves are the notes that moved (copied); is_dir says a folder moved. -1 while another rename is still being finished (its links are not touched then). */
+int ex_panels_follow_moves(ExPanels *p, const ExMove *moves, size_t n, int is_dir) {
+    size_t i;
+    if (!p || p->npending) return -1;                                   /* the moves of a rename still in flight are held until its links are written */
+    p->pending_moves = n ? calloc(n, sizeof *p->pending_moves) : NULL;
+    if (n && !p->pending_moves) return -1;
+    for (i = 0; i < n; i++) { p->pending_moves[i].from = dup_s(moves[i].from); p->pending_moves[i].to = dup_s(moves[i].to); }
+    p->npending = n;
+    p->rename_is_dir = is_dir;
+    for (i = 0; i < n; i++) ex_panels_files_moved(p, moves[i].from, moves[i].to);
+    if (p->index_ready && n) {
+        QJob *j = qjob_new(QJ_REWRITE, p->req_rewrite = ++p->next_req);
+        if (j) {
+            j->moves = calloc(n, sizeof *j->moves);
+            if (j->moves) {
+                for (i = 0; i < n; i++) { j->moves[i].from = dup_s(moves[i].from); j->moves[i].to = dup_s(moves[i].to); }
+                j->nmoves = n;
+                send_job(p, j);
+                return 0;
+            }
+            free(j);
+        }
+    }
+    finish_rename(p, NULL);
+    return 0;
+}
+
 static void confirm_done(ExPanels *p, int button, void *arg) {
     (void)arg;
     if (button == 1) proceed_rename(p, 1);
@@ -748,6 +776,13 @@ size_t ex_panels_suggest_props(void *panels, int kind, const char *name, const c
     if (kind == 1) return ex_propsuggest_values(p->psug, name, query, skip, nskip, out, max);
     if (kind == 2 && max) { int t = ex_propsuggest_type(p->psug, name); if (t < 0) return 0; memset(&out[0], 0, sizeof out[0]); out[0].type = t; return 1; }
     return 0;
+}
+
+int ex_panels_alias_path(ExPanels *p, const char *target, char *out, size_t cap) {
+    const char *path = p && p->snapshot ? ex_switcher_alias(p->snapshot, target) : NULL;
+    if (!path || !cap) return 0;
+    snprintf(out, cap, "%s", path);
+    return 1;
 }
 
 size_t ex_panels_suggest_links(void *panels, const char *query, ExLinkSuggestion *out, size_t max) {

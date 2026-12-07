@@ -1,0 +1,44 @@
+title: the graph through the real event loop: Ctrl+G, Ctrl+hover preview, right-click menu, a click opens the note, two graphs side by side, the light theme (ISSUES 33)
+open: Home.md
+file: Home.md
+| Home links [[Alpha]] and [[Missing]]
+file: Alpha.md
+| Alpha body text for the preview
+script:
+wait-for edit:Home.md 5000
+key mod+g
+within 3000 expect-view graph
+within 3000 expect-value-has "group:Graph view" "links."
+wait 2000
+expect-drawn "group:Graph view"
+# hover alone shows no preview; with Ctrl (Cmd on a Mac) held it does
+hover-item "group:Graph view" Alpha
+wait 600
+expect-not "group:Page preview"
+hold mod
+hover-item "group:Graph view" Alpha
+within 3000 expect-value-has "label:Page preview" "Alpha body text"
+release
+hover-item "group:Graph view" Home
+wait 300
+rclick-item "group:Graph view" Missing
+within 2000 expect button:~Create
+key escape
+within 2000 expect-not button:~Create
+click-item "group:Graph view" Alpha
+within 3000 expect-path Alpha.md
+key mod+g
+within 3000 expect-view graph
+click "Pane menu"
+within 2000 expect "button:Open to the right"
+click "button:Open to the right"
+within 3000 expect-count "group:Graph view" 2
+wait 1500
+expect-drawn "group:Graph view"
+expect-drawn "group:Graph view#2"
+# the light theme with both graphs open
+click "Switch between light and dark"
+wait 800
+expect-drawn "group:Graph view"
+expect-drawn "group:Graph view#2"
+wait 1000

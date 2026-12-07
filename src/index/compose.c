@@ -9,10 +9,49 @@
 #include "exhaust_templates.h"
 
 /* ---- headings ---- */
+/* The text of a heading into `heading`: the lines of a setext heading joined by one space (ISSUES 70). */
+static void heading_copy(const char *t, size_t a, size_t b, char *heading, size_t cap) {
+    size_t o = 0;
+    if (!heading || !cap) return;
+    for (; a < b && o + 1 < cap; a++) {
+        char ch = t[a];
+        if (ch == '\r' || ch == '\n') {
+            while (o && (heading[o - 1] == ' ' || heading[o - 1] == '\t')) o--;
+            if (o) heading[o++] = ' ';
+            while (a + 1 < b && (t[a + 1] == ' ' || t[a + 1] == '\t' || t[a + 1] == '\r' || t[a + 1] == '\n')) a++;
+            continue;
+        }
+        heading[o++] = ch;
+    }
+    heading[o] = 0;
+}
+
+/* A line that cannot be part of a paragraph a setext underline turns into a heading: a list item, a quote, a table row. */
+static int not_paragraph(const char *t, size_t i, size_t le) {
+    size_t d = i;
+    if (i >= le) return 1;
+    if (t[i] == '>' || t[i] == '|') return 1;
+    if ((t[i] == '-' || t[i] == '*' || t[i] == '+') && (i + 1 == le || t[i + 1] == ' ' || t[i + 1] == '\t' || t[i + 1] == '\r')) return 1;
+    while (d < le && d - i < 9 && t[d] >= '0' && t[d] <= '9') d++;
+    if (d > i && d < le && (t[d] == '.' || t[d] == ')') && (d + 1 == le || t[d + 1] == ' ' || t[d + 1] == '\t' || t[d + 1] == '\r')) return 1;
+    return 0;
+}
+
+/* `===` (level 1) or `---` (level 2) and nothing else but spaces: 0 when the line is not one. */
+static size_t setext_level(const char *t, size_t i, size_t le) {
+    char ch = i < le ? t[i] : 0;
+    size_t k = i;
+    if (ch != '=' && ch != '-') return 0;
+    while (k < le && t[k] == ch) k++;
+    while (k < le && (t[k] == ' ' || t[k] == '\t' || t[k] == '\r')) k++;
+    return k == le ? (ch == '=' ? 1 : 2) : 0;
+}
+
 int ex_compose_heading_span(const char *t, size_t n, size_t at, size_t *start, size_t *end, char *heading, size_t cap) {
     size_t p = 0, front_end = 0, i0, i1, after;
     size_t cur_start = 0, cur_level = 0, cur_text0 = 0, cur_text1 = 0;
-    int have = 0, fence = 0;
+    size_t para_start = 0, para_end = 0;      /* the paragraph so far (its first line's start, the end of its last line), for a setext heading */
+    int have = 0, fence = 0, para = 0;
     char fence_ch = 0;
     size_t fence_len = 0;
     if (ex_tpl_front(t, n, &i0, &i1, &after)) front_end = after;
@@ -21,42 +60,63 @@ int ex_compose_heading_span(const char *t, size_t n, size_t at, size_t *start, s
     while (p < n) {
         size_t le = p, i;
         size_t ls = p;
+        size_t hstart = 0, level = 0, x0 = 0, x1 = 0;
         while (le < n && t[le] != '\n') le++;
         i = p;
         while (i < le && i - p < 4 && t[i] == ' ') i++;
-        if (i - p < 4) {
-            if (i + 2 < le && (t[i] == '`' || t[i] == '~') && t[i + 1] == t[i] && t[i + 2] == t[i]) {   /* a fence opens or closes */
+        if (fence) {
+            if (i - p < 4 && i + 2 < le && t[i] == fence_ch) {
                 size_t k = i;
                 while (k < le && t[k] == t[i]) k++;
-                if (!fence) { fence = 1; fence_ch = t[i]; fence_len = k - i; }
-                else if (t[i] == fence_ch && k - i >= fence_len) fence = 0;
-            } else if (!fence && i < le && t[i] == '#') {
-                size_t h = i, level;
+                if (k - i >= fence_len) fence = 0;
+            }
+        } else if (i - p < 4 && i + 2 < le && (t[i] == '`' || t[i] == '~') && t[i + 1] == t[i] && t[i + 2] == t[i]) {   /* a fence opens */
+            size_t k = i;
+            while (k < le && t[k] == t[i]) k++;
+            fence = 1; fence_ch = t[i]; fence_len = k - i; para = 0;
+        } else {
+            size_t b = i;
+            while (b < le && (t[b] == ' ' || t[b] == '\t' || t[b] == '\r')) b++;
+            if (b == le) para = 0;                                                       /* a blank line */
+            else if (i - p < 4 && t[i] == '#') {
+                size_t h = i;
                 while (h < le && t[h] == '#') h++;
-                level = h - i;
-                if (level <= 6 && (h == le || t[h] == ' ' || t[h] == '\t' || t[h] == '\r')) {
-                    size_t x0 = h, x1 = le;
+                if (h - i <= 6 && (h == le || t[h] == ' ' || t[h] == '\t' || t[h] == '\r')) {
+                    level = h - i; hstart = ls;
+                    x0 = h; x1 = le;
                     while (x0 < x1 && (t[x0] == ' ' || t[x0] == '\t')) x0++;
                     while (x1 > x0 && (t[x1 - 1] == ' ' || t[x1 - 1] == '\t' || t[x1 - 1] == '\r')) x1--;
                     while (x1 > x0 && t[x1 - 1] == '#') { x1--; }
                     while (x1 > x0 && (t[x1 - 1] == ' ' || t[x1 - 1] == '\t')) x1--;
-                    if (have && ls > at) {     /* the next heading after the cursor: it ends the section if it is not deeper */
-                        if (level <= cur_level) {
-                            *start = cur_start; *end = ls;
-                            if (heading && cap) { size_t l = cur_text1 - cur_text0; if (l >= cap) l = cap - 1; memcpy(heading, t + cur_text0, l); heading[l] = 0; }
-                            return 0;
-                        }
-                    } else if (ls <= at) {     /* a heading at or before the cursor: the nearest one governs; a shallower or equal one replaces a deeper one only by being later */
-                        cur_start = ls; cur_level = level; cur_text0 = x0; cur_text1 = x1; have = 1;
-                    }
+                    para = 0;
+                } else { if (!para) para_start = ls; para = 1; para_end = le; }
+            } else if (para && i - p < 4 && setext_level(t, i, le)) {                   /* `Title` then `===` or `---` (ISSUES 70) */
+                level = setext_level(t, i, le); hstart = para_start;
+                x0 = para_start; x1 = para_end;
+                while (x0 < x1 && (t[x0] == ' ' || t[x0] == '\t')) x0++;
+                while (x1 > x0 && (t[x1 - 1] == ' ' || t[x1 - 1] == '\t' || t[x1 - 1] == '\r')) x1--;
+                para = 0;
+            } else if (para || (i - p < 4 && !not_paragraph(t, i, le))) {             /* a paragraph's line (a line indented 4 continues one) */
+                if (!para) para_start = ls;
+                para = 1; para_end = le;
+            } else para = 0;
+        }
+        if (level) {
+            if (have && hstart > at) {     /* the next heading after the cursor: it ends the section if it is not deeper */
+                if (level <= cur_level) {
+                    *start = cur_start; *end = hstart;
+                    heading_copy(t, cur_text0, cur_text1, heading, cap);
+                    return 0;
                 }
+            } else if (hstart <= at) {     /* a heading at or before the cursor: the nearest one governs; a shallower or equal one replaces a deeper one only by being later */
+                cur_start = hstart; cur_level = level; cur_text0 = x0; cur_text1 = x1; have = 1;
             }
         }
         p = le < n ? le + 1 : le;
     }
     if (!have) return -1;
     *start = cur_start; *end = n;
-    if (heading && cap) { size_t l = cur_text1 - cur_text0; if (l >= cap) l = cap - 1; memcpy(heading, t + cur_text0, l); heading[l] = 0; }
+    heading_copy(t, cur_text0, cur_text1, heading, cap);
     return 0;
 }
 

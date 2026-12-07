@@ -27,6 +27,38 @@ static void sb_put(Sb *b, const char *s, size_t n) {
 }
 static void sb_str(Sb *b, const char *s) { sb_put(b, s, strlen(s)); }
 
+/* The offsets after `date` or `time` in a variable (ISSUES 69): `+1d`, `-2w`, `+1M-1d`; units y M w d h m s as Moment
+ * writes them. Returns 1 when the whole text is offsets; with out, *out is `ms` moved by them (calendar units for y M w d). */
+static int offset_of(const char *t, size_t n, double ms, int tz_min, double *out) {
+    size_t i = 0;
+    if (!n) return 0;
+    while (i < n) {
+        int sign, digits = 0;
+        long v = 0;
+        if (t[i] != '+' && t[i] != '-') return 0;
+        sign = t[i++] == '-' ? -1 : 1;
+        while (i < n && t[i] >= '0' && t[i] <= '9') { if (++digits > 6) return 0; v = v * 10 + (t[i++] - '0'); }
+        if (!digits || i >= n) return 0;
+        v *= sign;
+        switch (t[i++]) {
+        case 'y': ms = ex_date_add_months(ms, tz_min, (int64_t)v * 12); break;
+        case 'M': ms = ex_date_add_months(ms, tz_min, v); break;
+        case 'w': case 'd': {
+            ExDateParts p;
+            ex_date_parts(ms, tz_min, &p);
+            ms = ex_date_make(p.year, p.month, p.day + (int)v * (t[i - 1] == 'w' ? 7 : 1), p.hour, p.minute, p.second, p.ms, tz_min);
+            break;
+        }
+        case 'h': ms += (double)v * 3600000.0; break;
+        case 'm': ms += (double)v * 60000.0; break;
+        case 's': ms += (double)v * 1000.0; break;
+        default: return 0;
+        }
+    }
+    if (out) *out = ms;
+    return 1;
+}
+
 /* ---- variables ---- */
 char *ex_tpl_expand(const char *tpl, size_t len, const ExTplContext *c, size_t *out_len) {
     Sb o = {0};
@@ -54,12 +86,14 @@ char *ex_tpl_expand(const char *tpl, size_t len, const ExTplContext *c, size_t *
                 else if (nl == 7 && !strncmp(name, "content", 7) && !fmt) { if (c && c->content) sb_str(&o, c->content); }
                 else if (nl == 9 && !strncmp(name, "fromTitle", 9) && !fmt) { if (c && c->from_title) sb_str(&o, c->from_title); }
                 else if (nl == 8 && !strncmp(name, "newTitle", 8) && !fmt) { if (c && c->new_title) sb_str(&o, c->new_title); }
-                else if ((nl == 4 && !strncmp(name, "date", 4)) || (nl == 4 && !strncmp(name, "time", 4))) {
+                else if (nl >= 4 && (!strncmp(name, "date", 4) || !strncmp(name, "time", 4)) && (nl == 4 || offset_of(name + 4, nl - 4, 0.0, 0, NULL))) {
                     char f[200], out[400];
                     int is_date = name[0] == 'd';
+                    double when = c ? (!is_date && c->use_time_ms ? c->time_ms : c->now_ms) : 0.0;
+                    if (nl > 4) offset_of(name + 4, nl - 4, when, c ? c->tz_min : 0, &when);
                     if (fmt) { fl = fl < sizeof f - 1 ? fl : sizeof f - 1; memcpy(f, fmt, fl); f[fl] = 0; { size_t s0 = 0; while (f[s0] == ' ') s0++; memmove(f, f + s0, strlen(f + s0) + 1); } }
                     else snprintf(f, sizeof f, "%s", is_date ? df : tf);
-                    ex_date_format(out, sizeof out, c ? (!is_date && c->use_time_ms ? c->time_ms : c->now_ms) : 0.0, c ? c->tz_min : 0, f);
+                    ex_date_format(out, sizeof out, when, c ? c->tz_min : 0, f);
                     sb_str(&o, out);
                 } else done = 0;
                 if (done) { i = j + 2; continue; }

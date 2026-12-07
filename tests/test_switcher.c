@@ -52,6 +52,9 @@ static void test_switcher(void) {
     CHECK(n >= 1 && !strcmp(items[0].path, "Beta.md") && items[0].via_alias && !strcmp(items[0].label, "Bee"));
     n = ex_switcher_query(sw, "second one", NULL, 0, 20, items);
     CHECK(n >= 1 && !strcmp(items[0].path, "Beta.md") && items[0].via_alias);
+    CHECK(ex_switcher_alias(sw, "THE SECOND ONE") && !strcmp(ex_switcher_alias(sw, "THE SECOND ONE"), "Beta.md"));   /* a click on [[an alias]] (ISSUES 119 a) */
+    CHECK(ex_switcher_alias(sw, "Bee.md") && !strcmp(ex_switcher_alias(sw, "Bee.md"), "Beta.md"));
+    CHECK(!ex_switcher_alias(sw, "Be") && !ex_switcher_alias(sw, "Beta") && !ex_switcher_alias(sw, "x/Bee"));
     n = ex_switcher_query(sw, "ideas", NULL, 0, 20, items);
     CHECK(n == 1 && !strcmp(items[0].path, "archive/Old ideas.md") && !items[0].via_alias);
     n = ex_switcher_query(sw, "archive", NULL, 0, 20, items);                  /* the folder: the path matches */

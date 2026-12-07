@@ -36,6 +36,7 @@ typedef struct ExPluginHost {
     int (*open_pane)(void *user, const char *title, const char *markdown);        /* a tab with read-only text; 0 on success */
     int (*rename)(void *user, const char *from, const char *to);                  /* vault.rename; 0 on success */
     void (*changed)(void *user);                                                  /* the list of plugins or a state changed */
+    char *(*active_path)(void *user);                                             /* editor.path: the active tab's file from the vault (malloc'ed), NULL for none (ISSUES 79) */
 } ExPluginHost;
 
 typedef struct ExPlugins ExPlugins;

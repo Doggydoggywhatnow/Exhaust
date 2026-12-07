@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include "exhaust_commands.h"
 #include "exhaust_graphopts.h"
+#include "exhaust_rename.h"
 #include "exhaust_ui.h"
 #include "exhaust_workspace.h"
 
@@ -127,6 +128,8 @@ void ex_panels_local_graph(ExPanels *p, int wanted, const char *center);
 void ex_panels_graph_options(ExPanels *p, const ExGraphOptions *o);
 void ex_panels_search_for(ExPanels *p, const char *query);          /* opens Search with this text and runs it */
 void ex_panels_rename_file(ExPanels *p, const char *path);
+/* Deletes a file or folder the way the explorer menu's Delete does: asks first when files.confirm_delete is on, then by files.trash_mode (ISSUES 144). */
+void ex_panels_delete_file(ExPanels *p, const char *path);
 /* Merges the note `from` into the note `into` (6e-ii): open notes are saved, then on the service thread the text of `from` is added to `into` (their properties merged,
  * with the composer's template `tpl` of `tpl_len` bytes when not NULL) and every link to `from` is made to point at `into`; when that has gone well `from` is deleted
  * (by files.trash_mode) and `into` is opened. The status bar says how it went. */
@@ -138,6 +141,9 @@ void ex_panels_merge_notes(ExPanels *p, const char *from, const char *into, cons
 /* Renames a note to new_name (no folder, no extension) in its own folder, through the link-safe flow; the link question is asked as
  * for any rename. Returns 0 if it was started, -1 (with a message in the status line) if the name is not valid or is taken. */
 int ex_panels_rename_to(ExPanels *p, const char *path, const char *new_name);
+/* Notes that someone else moved already (a plugin's vault.rename, ISSUES 77): the links to them are rewritten on the service thread, as after Exhaust's own
+ * rename. moves are copied; is_dir: a folder moved. -1 while another rename is still being finished. */
+int ex_panels_follow_moves(ExPanels *p, const ExMove *moves, size_t n, int is_dir);
 void ex_panels_move_file_prompt(ExPanels *p, const char *path);    /* asks for the folder, then for the links */
 void ex_panels_file_menu(ExPanels *p, const char *path);           /* the menu of a file or folder ("" the vault) at a default place */
 void ex_panels_file_menu_at(ExPanels *p, const char *path, float x, float y);
@@ -192,6 +198,8 @@ void ex_panels_history_open(ExPanels *p, const char *dir, const char *rel);
 void ex_panels_history_clear(ExPanels *p, const char *dir);
 /* The suggestions for [[ typed in the editor: fills out, returns the count. */
 struct ExLinkSuggestion;
+/* The note that has `target` (a wikilink's name) as an alias, from the switcher's snapshot in memory; 1 when found (ISSUES 119 a). */
+int ex_panels_alias_path(ExPanels *p, const char *target, char *out, size_t cap);
 size_t ex_panels_suggest_links(void *panels, const char *query, struct ExLinkSuggestion *out, size_t max);
 /* The suggestions of a property's box (W6e): kind 0 the names the vault uses, 1 the values of `name`, 2 the type of `name` (as ExEditorPropSuggestFn in exhaust_editor.h). */
 struct ExPropHit;

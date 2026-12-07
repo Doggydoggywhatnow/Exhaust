@@ -1,0 +1,18 @@
+title: a click on [[an alias]] opens the note that has the alias (ISSUES 119 a)
+open: Home.md
+file: Home.md
+| Intro line.
+|
+| [[The Second One]] is an alias.
+file: Beta.md
+| ---
+| aliases: [The second one]
+| ---
+| Beta body
+script:
+wait-for edit:Home.md 5000
+wait 1500
+click-text edit:Home.md "Second"
+within 2000 expect-path Beta.md
+expect-file-is Home.md "Intro line.\n\n[[The Second One]] is an alias.\n"
+expect-no-file "The Second One.md"

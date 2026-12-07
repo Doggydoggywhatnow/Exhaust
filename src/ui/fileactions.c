@@ -234,6 +234,7 @@ void ex_panels_unresolved_menu_at(ExPanels *p, const char *name, float x, float 
 }
 
 void ex_panels_file_menu(ExPanels *p, const char *path) { ex_panels_file_menu_at(p, path, 120.0f, 120.0f); }
+void ex_panels_delete_file(ExPanels *p, const char *path) { if (p && path && path[0]) do_delete(p, path); }
 
 /* The context menu: a right click at window position (x, y). Returns 1 if it opened one. */
 int ex_panels_context_menu(ExPanels *p, ExWidget *root, float x, float y) {

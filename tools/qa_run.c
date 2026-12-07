@@ -107,6 +107,17 @@ static int load_scenario(const char *file, const char *vault, Scenario *sc) {
             make_parents(full);
             write_all(full, "", 0);                       /* a file with no lines is an empty file */
         }
+        else if (!SDL_strncmp(line, "notes:", 6)) {      /* notes: N: N notes in folders of 100, Gen/F<k>/Note <i>.md, each linking to the next two and to note 0 (a big vault) */
+            int count = SDL_atoi(line + 6), i;
+            if (count < 1 || count > 100000) { SDL_snprintf(sc->err, sizeof sc->err, "line %d: notes: takes 1 to 100000", line_no); ok = 0; break; }
+            for (i = 0; i < count; i++) {
+                char full[2048], body[400];
+                int blen2 = SDL_snprintf(body, sizeof body, "# Note %d\n\nLinks to [[Note %d]], [[Note %d]] and [[Note 0]]. Words for search: alpha beta gamma %d.\n", i, (i + 1) % count, (i + 2) % count, i);
+                SDL_snprintf(full, sizeof full, "%s/Gen/F%d/Note %d.md", vault, i / 100, i);
+                make_parents(full);
+                write_all(full, body, (size_t)blen2);
+            }
+        }
         else if (!SDL_strncmp(line, "dir:", 4)) { char full[2048]; SDL_snprintf(full, sizeof full, "%s/%s", vault, line + 4 + (line[4] == ' ')); SDL_CreateDirectory(full); }
         else if (!SDL_strcmp(line, "script:")) in_script = 1;
         else if (line[0] == '#' || line[0] == 0) {}
@@ -146,6 +157,7 @@ static int run_one(const Opts *o, const char *file, const char *work_root, int i
     size_t log_len = 0;
     SDL_memset(&sc, 0, sizeof sc);
     SDL_snprintf(dir, sizeof dir, "%s/%02d-%s", work_root, index, base_name(file));
+    rm_tree(dir);                                                       /* a folder kept by an earlier --keep run: its session and settings must not leak into this one */
     SDL_CreateDirectory(dir);
     SDL_snprintf(vault, sizeof vault, "%s/vault", dir);
     if (!load_scenario(file, vault, &sc)) { printf("FAILED %s: %s\n", base_name(file), sc.err); return 0; }

@@ -30,7 +30,7 @@
 #define MAX_PLUGINS 64
 
 enum { MSG_REQ = 1, MSG_CHANGED = 2 };
-enum { R_EDITOR_GET = 1, R_EDITOR_REPLACE, R_NOTICE, R_OPEN_PANE, R_RENAME, R_CMD_ADD, R_CMD_RUN, R_CMDS_REMOVE };
+enum { R_EDITOR_GET = 1, R_EDITOR_REPLACE, R_NOTICE, R_OPEN_PANE, R_RENAME, R_CMD_ADD, R_CMD_RUN, R_CMDS_REMOVE, R_ACTIVE_PATH };
 enum { J_SCAN = 1, J_ENABLE, J_CMD, J_EVENT, J_STOP };
 
 typedef struct Req {
@@ -406,6 +406,19 @@ static int l_editor_text(lua_State *L) {
     free_req(r);
     return 1;
 }
+/* exhaust.editor.path(): the file of the active tab (a note, a canvas, a base, a picture...), whatever view shows it; nil when none (ISSUES 79). */
+static int l_editor_path(lua_State *L) {
+    Plug *p = plug_of(L);
+    Req *r;
+    need(L, "editor.read");
+    r = calloc(1, sizeof *r);
+    if (!r) return luaL_error(L, "not enough memory");
+    r->kind = R_ACTIVE_PATH;
+    if (call_ui(p, r) != 0) return luaL_error(L, "the application did not answer");    /* the request is the interface thread's to free now */
+    if (r->text) lua_pushstring(L, r->text); else lua_pushnil(L);
+    free_req(r);
+    return 1;
+}
 static int l_editor_selection(lua_State *L) {
     int ok; Req *r;
     need(L, "editor.read");
@@ -627,7 +640,7 @@ static void make_api(lua_State *L) {
     setfn(L, "version", l_version);
     lua_newtable(L); setfn(L, "register", l_commands_register); setfn(L, "run", l_commands_run); lua_setfield(L, -2, "commands");
     lua_newtable(L); setfn(L, "read", l_vault_read); setfn(L, "list", l_vault_list); setfn(L, "exists", l_vault_exists); setfn(L, "write", l_vault_write); setfn(L, "rename", l_vault_rename); lua_setfield(L, -2, "vault");
-    lua_newtable(L); setfn(L, "text", l_editor_text); setfn(L, "selection", l_editor_selection); setfn(L, "cursor", l_editor_cursor);
+    lua_newtable(L); setfn(L, "text", l_editor_text); setfn(L, "selection", l_editor_selection); setfn(L, "cursor", l_editor_cursor); setfn(L, "path", l_editor_path);
     setfn(L, "replace_selection", l_editor_replace_selection); setfn(L, "set_text", l_editor_set_text); lua_setfield(L, -2, "editor");
     lua_newtable(L); setfn(L, "notice", l_ui_notice); setfn(L, "add_pane", l_add_pane); lua_setfield(L, -2, "ui");
     lua_newtable(L); setfn(L, "get", l_settings_get); setfn(L, "set", l_settings_set); lua_setfield(L, -2, "settings");
@@ -1014,6 +1027,7 @@ static void process_req(ExPlugins *P, Req *r) {
     case R_EDITOR_REPLACE: r->rc = P->host.editor_replace ? P->host.editor_replace(P->host.user, r->text ? r->text : "", r->len, r->i1) : -1; break;
     case R_NOTICE: if (P->host.notice) P->host.notice(P->host.user, r->s1 ? r->s1 : ""); r->rc = 0; break;
     case R_OPEN_PANE: r->rc = P->host.open_pane ? P->host.open_pane(P->host.user, r->s1 ? r->s1 : "", r->text ? r->text : "") : -1; break;
+    case R_ACTIVE_PATH: r->text = P->host.active_path ? P->host.active_path(P->host.user) : NULL; r->rc = 0; break;
     case R_RENAME: r->rc = P->host.rename ? P->host.rename(P->host.user, r->s1, r->s2) : -1; break;
     case R_CMD_ADD: {
         char id[260], name[300];

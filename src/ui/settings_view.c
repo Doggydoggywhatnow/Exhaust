@@ -385,12 +385,13 @@ static ExWidget *build_row(ExSettingsView *sv, const ExSettingsRow *r) {
     return row;
 }
 
-static ExWidget *card(ExSettingsView *sv) {
-    ExWidget *b = ex_widget_box(sv->ui, 1, "");
+static ExWidget *card_named(ExSettingsView *sv, const char *name) {
+    ExWidget *b = ex_widget_box(sv->ui, 1, name ? name : "");
     if (!b) return NULL;
     b->width = ex_size_grow(); b->bg_token = EX_COLOR_SURFACE; b->radius_token = EX_SIZE_RADIUS_LARGE; b->pad_x = 1.5f; b->pad_y = 0.5f; b->gap = 0.0f;
     return b;
 }
+static ExWidget *card(ExSettingsView *sv) { return card_named(sv, ""); }
 
 static ExWidget *divider(ExSettingsView *sv) {
     ExWidget *d = ex_widget_box(sv->ui, 0, "");
@@ -1037,7 +1038,7 @@ static void rebuild(ExSettingsView *sv) {
             if (sv->query[0]) snprintf(title, sizeof title, "%s: %s", page_name_of(r->page), r->group); else snprintf(title, sizeof title, "%s", r->group);
             h = label(sv, title, EX_COLOR_TEXT, 1.15f, 1);
             if (h) { h->pad_y = 0.0f; ex_widget_add(sv->col, h); }
-            cd = card(sv);
+            cd = card_named(sv, title);                                                /* a screen reader names the card by its heading (ISSUES 147) */
             if (cd) ex_widget_add(sv->col, cd);
             group = r->group; page = r->page; first_in_card = 1;
         }

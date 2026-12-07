@@ -14,6 +14,15 @@ static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 static void wait_state(ExMpv *m, ExMpvState want, int ms) { int i; for (i = 0; i < ms && ex_mpv_state(m) != want; i++) SDL_Delay(1); }
+/* Waits (bounded) for the position to be in [lo, hi]: a loaded runner delivers mpv's events late, so the test waits for what it
+ * asserts instead of a fixed time (ISSUES 111). The checks after it are unchanged. */
+static void wait_pos(ExMpv *m, double lo, double hi, int ms) { int i; for (i = 0; i < ms && !(ex_mpv_position(m) >= lo && ex_mpv_position(m) <= hi); i++) SDL_Delay(1); }
+/* Waits (bounded) until the position has not moved for 60 ms: the last position event before a pause has arrived. */
+static void wait_still(ExMpv *m, int ms) {
+    int i, same = 0;
+    double last = ex_mpv_position(m);
+    for (i = 0; i < ms && same < 60; i++) { SDL_Delay(1); if (ex_mpv_position(m) == last) same++; else { same = 0; last = ex_mpv_position(m); } }
+}
 
 int main(int argc, char **argv) {
     char err[300] = "";
@@ -55,6 +64,8 @@ int main(int argc, char **argv) {
 
     ex_mpv_play(m);
     SDL_Delay(300);
+    wait_state(m, EX_MPV_PLAYING, 3000);
+    wait_pos(m, 0.15001, 100.0, 3000);
     CHECK(ex_mpv_state(m) == EX_MPV_PLAYING && ex_mpv_position(m) > 0.15);
     s0 = serial;
     {   /* a frame is never torn: every pixel of it has the same red value */
@@ -72,6 +83,8 @@ int main(int argc, char **argv) {
     }
     ex_mpv_pause(m);
     SDL_Delay(120);
+    wait_state(m, EX_MPV_PAUSED, 3000);                                                       /* the pause reaches the player late on a loaded runner (ISSUES 111) */
+    wait_still(m, 3000);
     {
         double p1 = ex_mpv_position(m);
         unsigned long f1, f2;
@@ -83,6 +96,7 @@ int main(int argc, char **argv) {
     }
     ex_mpv_seek(m, 1.5);
     SDL_Delay(150);
+    wait_pos(m, 1.45001, 1.59999, 3000);
     CHECK(ex_mpv_position(m) > 1.45 && ex_mpv_position(m) < 1.6);
     ex_mpv_play(m);
     wait_state(m, EX_MPV_ENDED, 8000);

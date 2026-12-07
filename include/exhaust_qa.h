@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-enum { EX_QA_MOUSE_MOVE, EX_QA_MOUSE_DOWN, EX_QA_MOUSE_UP, EX_QA_MOUSE_RDOWN, EX_QA_MOUSE_RUP };
+enum { EX_QA_MOUSE_MOVE, EX_QA_MOUSE_DOWN, EX_QA_MOUSE_UP, EX_QA_MOUSE_RDOWN, EX_QA_MOUSE_RUP, EX_QA_MOUSE_WHEEL };   /* WHEEL: clicks is the notches (below 0 down) */
 
 /* What the module needs from the application. Every callback may be NULL (the commands that need it then fail with a message). */
 typedef struct ExQaHost {
@@ -37,6 +37,7 @@ typedef struct ExQaHost {
     int (*color)(void *user, const char *token, uint8_t rgb[3]);               /* a colour token of the current theme: 1 if known */
     double (*max_frame_ms)(void *user, int reset);                             /* the slowest frame since the last reset */
     int (*text_point)(void *user, uint64_t widget, size_t offset, float *x, float *y);   /* where the text at a byte offset of an editor is drawn (its middle height): 1, or 0 */
+    int (*item_point)(void *user, uint64_t widget, const char *name, float *x, float *y); /* the middle of a thing a view draws by name (a graph's node, a canvas's card): 1, or 0 */
 } ExQaHost;
 
 typedef struct ExQa ExQa;

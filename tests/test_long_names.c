@@ -39,6 +39,8 @@ static ExPanels *g_p;
 static ExUi *g_ui;
 static char g_active[260];
 
+static const ExTheme *long_current_theme(void *user) { (void)user; return g_ui ? ex_ui_theme(g_ui) : NULL; }
+
 static void put(const char *rel, const char *text) {
     char p[800], *d, *s;
     snprintf(p, sizeof p, V "/%s", rel);
@@ -533,6 +535,7 @@ int main(void) {
             ExSettingsHost sh;
             ExPluginHost ph;
             ExPlugins *plugs;
+            ExThemes *themes;
             ExSettingsView *sv;
             ExWidget *sbox = ex_widget_box(g_ui, 1, "settings box");
             size_t pg, ln;
@@ -549,8 +552,21 @@ int main(void) {
             plugs = ex_plugins_create(V, NULL, &ph, NULL, NULL);
             ex_plugins_rescan(plugs);
             for (ln = 0; ln < 200 && ex_plugins_busy(plugs); ln++) SDL_Delay(5);             /* a test may wait (tools/check_ui_blocking.sh looks at src/ui) */
+            {   /* the Theme page (7d) with a theme and a snippet whose names are very long (ISSUES 49: the page was walked with no themes at all) */
+                char th[600], name[300];
+                snprintf(th, sizeof th, "[theme]\nname = %.200s\nbase = dark\n[colors]\naccent = #8167eb\n", longtext);
+                snprintf(name, sizeof name, ".exhaust/themes/%.60s.theme", longtext);
+                put(name, th);
+                snprintf(name, sizeof name, ".exhaust/snippets/%.60s.style", longtext);
+                put(name, "@tokens {\n  colors.link: #123456;\n}\n");
+            }
+            themes = ex_themes_create(V "/.exhaust", NULL);
+            for (ln = 0; ln < 400 && themes && (ex_themes_count(themes) < 1 || ex_themes_snippet_count(themes) < 1); ln++) SDL_Delay(5);
+            CHECK(themes && ex_themes_count(themes) >= 1 && ex_themes_snippet_count(themes) >= 1);
             memset(&sh, 0, sizeof sh);
             sh.plugins = plugs;
+            sh.themes = themes;
+            sh.current_theme = long_current_theme;
             sv = ss ? ex_settingsview_create(g_ui, ss, &sh) : NULL;
             CHECK(sv != NULL);
             if (sv) {
@@ -585,6 +601,7 @@ int main(void) {
             ex_ui_release(g_ui, sbox);
             ex_widget_free(sbox);
             ex_plugins_free(plugs);
+            ex_themes_free(themes);
             ex_settings_close(ss);
         }
         ex_findbar_free(fb);

@@ -104,6 +104,20 @@ static void test_headings(void) {
     CHECK(ex_compose_heading_span("text\n# H\nbody\n", 14, 1, &s, &e, h, sizeof h) == -1);         /* before the first heading */
     CHECK(ex_compose_heading_span("# H #\nbody\n", 11, 7, &s, &e, h, sizeof h) == 0 && !strcmp(h, "H"));    /* closing hashes */
     CHECK(ex_compose_heading_span("#\nx\n", 4, 2, &s, &e, h, sizeof h) == 0 && !strcmp(h, ""));
+    {   /* setext headings (ISSUES 70): `===` is level 1, `---` level 2, the paragraph above is the text */
+        static const char st[] = "Intro\n\nBig Title\n=========\na\n\nTwo line\nsub title  \n---\nb\n\n### Deep\nc\n\n- item\n---\nd\n\nOther\n===\ne\n";
+        at = strstr(st, "\na\n") - st + 1;
+        CHECK(ex_compose_heading_span(st, strlen(st), at, &s, &e, h, sizeof h) == 0 && !strcmp(h, "Big Title") && s == (size_t)(strstr(st, "Big Title") - st) && e == (size_t)(strstr(st, "Other") - st));
+        at = strstr(st, "Big Title") - st + 2;                                         /* the caret on the heading's own text */
+        CHECK(ex_compose_heading_span(st, strlen(st), at, &s, &e, h, sizeof h) == 0 && !strcmp(h, "Big Title"));
+        at = strstr(st, "\nb\n") - st + 1;
+        CHECK(ex_compose_heading_span(st, strlen(st), at, &s, &e, h, sizeof h) == 0 && !strcmp(h, "Two line sub title") && s == (size_t)(strstr(st, "Two line") - st) && e == (size_t)(strstr(st, "Other") - st));
+        at = strstr(st, "\nd\n") - st + 1;                                           /* `---` under a list item is a rule, not a heading: still Deep */
+        CHECK(ex_compose_heading_span(st, strlen(st), at, &s, &e, h, sizeof h) == 0 && !strcmp(h, "Deep"));
+        CHECK(ex_compose_heading_span(st, strlen(st), 1, &s, &e, h, sizeof h) == -1);  /* before the first heading */
+        CHECK(ex_compose_heading_span("x\r\n===\r\nbody\r\n", 14, 10, &s, &e, h, sizeof h) == 0 && !strcmp(h, "x") && s == 0);
+        CHECK(ex_compose_heading_span("```\nx\n===\n```\nbody\n", 19, 15, &s, &e, h, sizeof h) == -1);   /* inside a fence */
+    }
     {
         char n[100];
         ex_compose_suggest_name("  # My *big*: idea / part|2  \nsecond line", 40, n, sizeof n);

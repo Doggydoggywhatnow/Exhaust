@@ -1,0 +1,50 @@
+title: the commands that follow the link at the cursor open it here, in a new tab and to the right, and Delete current file asks first (ISSUES 144)
+open: Home.md
+file: Home.md
+| Intro line.
+|
+| See [[Alpha]] here.
+file: Alpha.md
+| Alpha body
+file: Doomed.md
+| Delete me
+script:
+wait-for edit:Home.md 5000
+key down
+key down
+key right
+key right
+key right
+key right
+key right
+key right
+command app.follow-link-under-cursor
+within 2000 expect-path Alpha.md
+click "Navigate back"
+within 2000 expect-path Home.md
+click edit:Home.md
+key mod+home
+key down
+key down
+key right
+key right
+key right
+key right
+key right
+key right
+command app.open-link-under-cursor-to-the-right
+within 2000 expect-path Alpha.md
+within 2000 expect-count edit:Home.md 1
+within 2000 expect-count edit:Alpha.md 1
+expect-file-is Home.md "Intro line.\n\nSee [[Alpha]] here.\n"
+dclick tree-item:Doomed.md
+within 2000 expect-path Doomed.md
+command app.delete-current-file
+within 2000 expect button:Cancel
+click button:Cancel
+within 2000 expect-not button:Cancel
+expect-file Doomed.md
+command app.delete-current-file
+within 2000 expect button:Cancel
+click button:Delete
+within 3000 expect-no-file Doomed.md

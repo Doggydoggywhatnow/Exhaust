@@ -1,0 +1,36 @@
+title: a plugin's exhaust.vault.rename rewrites the links to the file it renamed, as a rename in the explorer does (ISSUES 77)
+open: Home.md
+file: Home.md
+| See [[Alpha]] and [the note](Alpha.md).
+file: Alpha.md
+| Alpha body
+file: .exhaust/settings.ini
+| [plugins]
+| allow = true
+file: .exhaust/plugins.ini
+| [plugin.mover]
+| enabled = true
+| approved = commands.register,vault.write
+| version = 1.0.0
+file: .exhaust/plugins/mover/manifest.ini
+| [plugin]
+| id = mover
+| name = Mover
+| version = 1.0.0
+| api = 1
+| author = QA
+| description = Renames Alpha to Beta
+| permissions = commands.register, vault.write
+file: .exhaust/plugins/mover/main.lua
+| exhaust.commands.register('go', 'Rename Alpha', function()
+|   exhaust.vault.rename('Alpha.md', 'Beta.md')
+| end)
+script:
+wait-for edit:Home.md 5000
+wait 1500
+command plugin.mover.go
+within 5000 expect-file Beta.md
+expect-no-file Alpha.md
+within 5000 expect-file-has Home.md "[[Beta]]"
+expect-file-has Home.md "(Beta.md)"
+expect-file-lacks Home.md "Alpha"

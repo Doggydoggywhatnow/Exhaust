@@ -366,6 +366,18 @@ int ex_graphview_node_at(ExWidget *w, float x, float y) {
     return best;
 }
 
+int ex_graphview_node_named(ExWidget *w, const char *name) {
+    View *v = view_of(w);
+    size_t i, n = name ? strlen(name) : 0;
+    if (!v || !v->m->g || !n) return -1;
+    for (i = 0; i < v->m->g->n; i++) {
+        size_t len = 0;
+        const char *l = ex_graph_label(&v->m->g->nodes[i], &len);
+        if (l && len == n && !memcmp(l, name, n)) return (int)i;
+    }
+    return -1;
+}
+
 int ex_graphview_node_screen(ExWidget *w, int node, float *x, float *y) {
     View *v = view_of(w);
     float sx, sy;

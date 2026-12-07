@@ -377,6 +377,16 @@ static int check(ExQa *q, const char *line) {
         id = find(q, a[1], &count);
         return id ? EX_QA_DONE : not_found(q, a[1]);
     }
+    if ((!strcmp(a[0], "expect-onscreen") || !strcmp(a[0], "expect-offscreen")) && n >= 2) {   /* inside the window and every box above it (not scrolled away), or not */
+        float x, y;
+        int on;
+        id = find(q, a[1], &count);
+        if (!id) return not_found(q, a[1]);
+        on = center_of(q, id, &x, &y) > 0;
+        if (on == (a[0][7] == 'o' && a[0][8] == 'n')) return EX_QA_DONE;
+        describe(q, id, desc, sizeof desc);
+        return fail(q, "%s is %s (%s)", a[1], on ? "on screen" : "not on screen", desc);
+    }
     if (!strcmp(a[0], "expect-not") && n >= 2) {
         id = find(q, a[1], &count);
         if (!id) return EX_QA_DONE;
@@ -511,7 +521,30 @@ int ex_qa_step(ExQa *q, const char *line, int line_no, uint64_t now, uint64_t *n
         if (n < 2) return fail(q, "%s needs a target", a[0]);
         return click_step(q, a[0], a[1], line_no, now, next);
     }
-    if ((!strcmp(a[0], "click-text") || !strcmp(a[0], "rclick-text") || !strcmp(a[0], "dclick-text")) && n >= 3) {   /* click-text TARGET TEXT [N]: on the N-th place the text shows in a note */
+    if ((!strcmp(a[0], "click-item") || !strcmp(a[0], "rclick-item") || !strcmp(a[0], "dclick-item") || !strcmp(a[0], "hover-item")) && n >= 3) {
+        /* click-item TARGET NAME: on a thing a view draws that has no widget of its own (a node of the graph, a card of a canvas), found by its name */
+        new_state(q, line_no, now);
+        if (q->phase == 0) {
+            int count = 0;
+            uint64_t id = find(q, a[1], &count);
+            ExA11yInfo in;
+            float x, y;
+            if (!id) { end_state(q); return not_found(q, a[1]); }
+            ex_a11y_get(q->tree, id, &in);
+            if (!q->h.item_point || !q->h.item_point(q->h.user, id, a[2], &x, &y)) { end_state(q); return fail(q, "%s draws nothing named \"%s\" on screen", a[1], a[2]); }
+            if (x < in.x || y < in.y || x >= in.x + in.w || y >= in.y + in.h) { end_state(q); return fail(q, "\"%s\" is outside %s (at %.0f, %.0f)", a[2], a[1], x, y); }
+            q->px = x; q->py = y; q->node = id;
+            q->h.mouse(q->h.user, EX_QA_MOUSE_MOVE, x, y, 0);
+            if (a[0][0] == 'h') { end_state(q); *next = now + 30; return EX_QA_DONE; }      /* hover-item, hover-text: the pointer stays there */
+            q->phase = 1; *next = now + 30;
+            return EX_QA_AGAIN;
+        }
+        {
+            const char *verb = a[0][0] == 'r' ? "rclick" : a[0][0] == 'd' ? "dclick" : a[0][0] == 'h' ? "hover" : "click";
+            return click_step(q, verb, a[1], line_no, now, next);
+        }
+    }
+    if ((!strcmp(a[0], "click-text") || !strcmp(a[0], "rclick-text") || !strcmp(a[0], "dclick-text") || !strcmp(a[0], "hover-text")) && n >= 3) {   /* click-text TARGET TEXT [N]: on the N-th place the text shows in a note */
         new_state(q, line_no, now);
         if (q->phase == 0) {
             int count = 0, nth = n >= 4 ? atoi(a[3]) : 1, i;
@@ -528,13 +561,27 @@ int ex_qa_step(ExQa *q, const char *line, int line_no, uint64_t now, uint64_t *n
             if ((root && (x < 0 || y < 0 || x >= root->w || y >= root->h)) || x < in.x || y < in.y || x >= in.x + in.w || y >= in.y + in.h) { end_state(q); return fail(q, "the text \"%s\" is not on screen (at %.0f, %.0f)", a[2], x, y); }
             q->px = x; q->py = y; q->node = id;
             q->h.mouse(q->h.user, EX_QA_MOUSE_MOVE, x, y, 0);
+            if (a[0][0] == 'h') { end_state(q); *next = now + 30; return EX_QA_DONE; }      /* hover-item, hover-text: the pointer stays there */
             q->phase = 1; *next = now + 30;
             return EX_QA_AGAIN;
         }
         {   /* the rest of the click is the same as for a widget */
-            const char *verb = a[0][0] == 'r' ? "rclick" : a[0][0] == 'd' ? "dclick" : "click";
+            const char *verb = a[0][0] == 'r' ? "rclick" : a[0][0] == 'd' ? "dclick" : a[0][0] == 'h' ? "hover" : "click";
             return click_step(q, verb, a[1], line_no, now, next);
         }
+    }
+    if (!strcmp(a[0], "wheel") && n >= 3 && strchr("-+0123456789", a[2][0]) && a[1][0] && !strchr("0123456789", a[1][0])) {
+        /* wheel TARGET DY: the pointer to the middle of the target, then DY notches of the wheel (below 0 scrolls down) */
+        int count = 0, c;
+        float x, y;
+        uint64_t id = find(q, a[1], &count);
+        if (!id) return not_found(q, a[1]);
+        c = center_of(q, id, &x, &y);
+        if (c <= 0) return fail(q, "%s is not on screen to turn the wheel over", a[1]);
+        q->h.mouse(q->h.user, EX_QA_MOUSE_MOVE, x, y, 0);
+        q->h.mouse(q->h.user, EX_QA_MOUSE_WHEEL, x, y, atoi(a[2]));
+        *next = now + 150;
+        return EX_QA_DONE;
     }
     if ((!strcmp(a[0], "press") || !strcmp(a[0], "focus-on")) && n >= 2) {   /* the screen reader's way: press a button or row, or move the focus */
         int count = 0;

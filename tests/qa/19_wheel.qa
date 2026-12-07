@@ -1,0 +1,300 @@
+title: the mouse wheel scrolls every view that can be longer than its room: the note, reading mode, the file tree, search results, a settings page, the hotkeys list, the command palette (ISSUES 30)
+open: Home.md
+file: Home.md
+| Line 1 of a long note with the word pelican
+| Line 2 of a long note with the word pelican
+| Line 3 of a long note with the word pelican
+| Line 4 of a long note with the word pelican
+| Line 5 of a long note with the word pelican
+| Line 6 of a long note with the word pelican
+| Line 7 of a long note with the word pelican
+| Line 8 of a long note with the word pelican
+| Line 9 of a long note with the word pelican
+| Line 10 of a long note with the word pelican
+| Line 11 of a long note with the word pelican
+| Line 12 of a long note with the word pelican
+| Line 13 of a long note with the word pelican
+| Line 14 of a long note with the word pelican
+| Line 15 of a long note with the word pelican
+| Line 16 of a long note with the word pelican
+| Line 17 of a long note with the word pelican
+| Line 18 of a long note with the word pelican
+| Line 19 of a long note with the word pelican
+| Line 20 of a long note with the word pelican
+| Line 21 of a long note with the word pelican
+| Line 22 of a long note with the word pelican
+| Line 23 of a long note with the word pelican
+| Line 24 of a long note with the word pelican
+| Line 25 of a long note with the word pelican
+| Line 26 of a long note with the word pelican
+| Line 27 of a long note with the word pelican
+| Line 28 of a long note with the word pelican
+| Line 29 of a long note with the word pelican
+| Line 30 of a long note with the word pelican
+| Line 31 of a long note with the word pelican
+| Line 32 of a long note with the word pelican
+| Line 33 of a long note with the word pelican
+| Line 34 of a long note with the word pelican
+| Line 35 of a long note with the word pelican
+| Line 36 of a long note with the word pelican
+| Line 37 of a long note with the word pelican
+| Line 38 of a long note with the word pelican
+| Line 39 of a long note with the word pelican
+| Line 40 of a long note with the word pelican
+| Line 41 of a long note with the word pelican
+| Line 42 of a long note with the word pelican
+| Line 43 of a long note with the word pelican
+| Line 44 of a long note with the word pelican
+| Line 45 of a long note with the word pelican
+| Line 46 of a long note with the word pelican
+| Line 47 of a long note with the word pelican
+| Line 48 of a long note with the word pelican
+| Line 49 of a long note with the word pelican
+| Line 50 of a long note with the word pelican
+| Line 51 of a long note with the word pelican
+| Line 52 of a long note with the word pelican
+| Line 53 of a long note with the word pelican
+| Line 54 of a long note with the word pelican
+| Line 55 of a long note with the word pelican
+| Line 56 of a long note with the word pelican
+| Line 57 of a long note with the word pelican
+| Line 58 of a long note with the word pelican
+| Line 59 of a long note with the word pelican
+| Line 60 of a long note with the word pelican
+| Line 61 of a long note with the word pelican
+| Line 62 of a long note with the word pelican
+| Line 63 of a long note with the word pelican
+| Line 64 of a long note with the word pelican
+| Line 65 of a long note with the word pelican
+| Line 66 of a long note with the word pelican
+| Line 67 of a long note with the word pelican
+| Line 68 of a long note with the word pelican
+| Line 69 of a long note with the word pelican
+| Line 70 of a long note with the word pelican
+| Line 71 of a long note with the word pelican
+| Line 72 of a long note with the word pelican
+| Line 73 of a long note with the word pelican
+| Line 74 of a long note with the word pelican
+| Line 75 of a long note with the word pelican
+| Line 76 of a long note with the word pelican
+| Line 77 of a long note with the word pelican
+| Line 78 of a long note with the word pelican
+| Line 79 of a long note with the word pelican
+| Line 80 of a long note with the word pelican
+| Line 81 of a long note with the word pelican
+| Line 82 of a long note with the word pelican
+| Line 83 of a long note with the word pelican
+| Line 84 of a long note with the word pelican
+| Line 85 of a long note with the word pelican
+| Line 86 of a long note with the word pelican
+| Line 87 of a long note with the word pelican
+| Line 88 of a long note with the word pelican
+| Line 89 of a long note with the word pelican
+| Line 90 of a long note with the word pelican
+| Line 91 of a long note with the word pelican
+| Line 92 of a long note with the word pelican
+| Line 93 of a long note with the word pelican
+| Line 94 of a long note with the word pelican
+| Line 95 of a long note with the word pelican
+| Line 96 of a long note with the word pelican
+| Line 97 of a long note with the word pelican
+| Line 98 of a long note with the word pelican
+| Line 99 of a long note with the word pelican
+| Line 100 of a long note with the word pelican
+| Line 101 of a long note with the word pelican
+| Line 102 of a long note with the word pelican
+| Line 103 of a long note with the word pelican
+| Line 104 of a long note with the word pelican
+| Line 105 of a long note with the word pelican
+| Line 106 of a long note with the word pelican
+| Line 107 of a long note with the word pelican
+| Line 108 of a long note with the word pelican
+| Line 109 of a long note with the word pelican
+| Line 110 of a long note with the word pelican
+| Line 111 of a long note with the word pelican
+| Line 112 of a long note with the word pelican
+| Line 113 of a long note with the word pelican
+| Line 114 of a long note with the word pelican
+| Line 115 of a long note with the word pelican
+| Line 116 of a long note with the word pelican
+| Line 117 of a long note with the word pelican
+| Line 118 of a long note with the word pelican
+| Line 119 of a long note with the word pelican
+| Line 120 of a long note with the word pelican
+file: Folder/Note 01.md
+| pelican 1
+file: Folder/Note 02.md
+| pelican 2
+file: Folder/Note 03.md
+| pelican 3
+file: Folder/Note 04.md
+| pelican 4
+file: Folder/Note 05.md
+| pelican 5
+file: Folder/Note 06.md
+| pelican 6
+file: Folder/Note 07.md
+| pelican 7
+file: Folder/Note 08.md
+| pelican 8
+file: Folder/Note 09.md
+| pelican 9
+file: Folder/Note 10.md
+| pelican 10
+file: Folder/Note 11.md
+| pelican 11
+file: Folder/Note 12.md
+| pelican 12
+file: Folder/Note 13.md
+| pelican 13
+file: Folder/Note 14.md
+| pelican 14
+file: Folder/Note 15.md
+| pelican 15
+file: Folder/Note 16.md
+| pelican 16
+file: Folder/Note 17.md
+| pelican 17
+file: Folder/Note 18.md
+| pelican 18
+file: Folder/Note 19.md
+| pelican 19
+file: Folder/Note 20.md
+| pelican 20
+file: Folder/Note 21.md
+| pelican 21
+file: Folder/Note 22.md
+| pelican 22
+file: Folder/Note 23.md
+| pelican 23
+file: Folder/Note 24.md
+| pelican 24
+file: Folder/Note 25.md
+| pelican 25
+file: Folder/Note 26.md
+| pelican 26
+file: Folder/Note 27.md
+| pelican 27
+file: Folder/Note 28.md
+| pelican 28
+file: Folder/Note 29.md
+| pelican 29
+file: Folder/Note 30.md
+| pelican 30
+file: Folder/Note 31.md
+| pelican 31
+file: Folder/Note 32.md
+| pelican 32
+file: Folder/Note 33.md
+| pelican 33
+file: Folder/Note 34.md
+| pelican 34
+file: Folder/Note 35.md
+| pelican 35
+file: Folder/Note 36.md
+| pelican 36
+file: Folder/Note 37.md
+| pelican 37
+file: Folder/Note 38.md
+| pelican 38
+file: Folder/Note 39.md
+| pelican 39
+file: Folder/Note 40.md
+| pelican 40
+file: Folder/Note 41.md
+| pelican 41
+file: Folder/Note 42.md
+| pelican 42
+file: Folder/Note 43.md
+| pelican 43
+file: Folder/Note 44.md
+| pelican 44
+file: Folder/Note 45.md
+| pelican 45
+file: Folder/Note 46.md
+| pelican 46
+file: Folder/Note 47.md
+| pelican 47
+file: Folder/Note 48.md
+| pelican 48
+file: Folder/Note 49.md
+| pelican 49
+file: Folder/Note 50.md
+| pelican 50
+file: Folder/Note 51.md
+| pelican 51
+file: Folder/Note 52.md
+| pelican 52
+file: Folder/Note 53.md
+| pelican 53
+file: Folder/Note 54.md
+| pelican 54
+file: Folder/Note 55.md
+| pelican 55
+file: Folder/Note 56.md
+| pelican 56
+file: Folder/Note 57.md
+| pelican 57
+file: Folder/Note 58.md
+| pelican 58
+file: Folder/Note 59.md
+| pelican 59
+file: Folder/Note 60.md
+| pelican 60
+script:
+wait-for edit:Home.md 5000
+# the note
+within 3000 expect-onscreen "Note title"
+wheel edit:Home.md -15
+within 2000 expect-offscreen "Note title"
+wheel edit:Home.md 30
+within 2000 expect-onscreen "Note title"
+# reading mode
+key mod+e
+within 2000 expect-mode reading
+within 2000 expect-onscreen "Note title"
+wheel "label:Home.md" -15
+within 2000 expect-offscreen "Note title"
+key mod+e
+# the file tree
+dclick tree-item:Folder
+within 2000 expect "tree-item:Note 01.md"
+within 2000 expect-onscreen "tree-item:Note 01.md"
+wheel tree -20
+within 2000 expect-offscreen "tree-item:Note 01.md"
+within 2000 expect-onscreen "tree-item:Note 60.md"
+# search results
+click button:Search
+within 2000 expect-focus edit:Search
+type "pelican"
+within 5000 expect-count "list:Search results" 1
+within 5000 expect list-item:~Line 1 of
+within 2000 expect-onscreen "list-item:~Line 1 of"
+wheel "list:Search results" -40
+within 2000 expect-offscreen "list-item:~Line 1 of"
+# a settings page and the hotkeys list
+click Settings
+within 2000 expect button:Editor
+click button:Hotkeys
+within 2000 expect "group:Add alias"
+within 2000 expect-onscreen "group:Add alias"
+wheel "group:Add alias" -20
+# the list builds only the rows near the window: a row scrolled far away leaves the tree
+within 2000 expect-not "group:Add alias"
+click button:Editor
+within 2000 expect "button:Fold lists: on"
+within 2000 expect-onscreen "button:Default view for new tabs: Editing"
+within 2000 expect-offscreen "button:Fold lists: on"
+wheel "group:Settings page" -60
+within 2000 expect-offscreen "button:Default view for new tabs: Editing"
+wheel "group:Settings page" 60
+within 2000 expect-onscreen "button:Default view for new tabs: Editing"
+click "Close settings"
+# the command palette
+key mod+p
+within 2000 expect-focus "edit:Type a command"
+within 2000 expect-onscreen "list-item:Add alias"
+wheel list:Commands -10
+within 2000 expect-offscreen "list-item:Add alias"
+key escape
+within 2000 expect-not list:Commands

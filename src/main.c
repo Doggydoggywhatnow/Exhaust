@@ -203,7 +203,9 @@ typedef struct App {
     int blink_on;
     char attach_note[700];                                                  /* the note the command Insert attachment was given in: the files are linked there (W8) */
     float font_wheel;                                                       /* the part of a notch of Ctrl and the wheel not yet turned into a step of the font size (W7) */
+    int link_where;                                                         /* where the next followed link opens: LINK_HERE, LINK_TAB, LINK_RIGHT or LINK_WINDOW (ISSUES 144) */
 } App;
+enum { LINK_HERE = 0, LINK_TAB, LINK_RIGHT, LINK_WINDOW };
 
 static char *dup_text(const char *s) { size_t n = strlen(s); char *p = malloc(n + 1); if (p) memcpy(p, s, n + 1); return p; }
 static void sync_ui(App *a);
@@ -286,7 +288,7 @@ static void relayout_and_draw(App *a) {
 /* ---- a developer's aid: EXHAUST_SCRIPT=file feeds scripted input to the real program (see tools/run_script.sh) ----
  * One command a line: wait MS | move X Y | down X Y | up X Y | rdown X Y | text STRING | key enter|escape|down|tab | shot FILE.ppm | quit.
  * The commands become SDL events, so they take the same path as a person's input. */
-typedef struct Script { char *text; char *next; Uint64 until; int button_down; int active; int window; char *pending; int line_no; int qa_mode; } Script;     /* pending: a QA line that waits (wait-for, within, the steps of a click) */     /* window: 0 the main window, n the n-th pop-out (7g) */
+typedef struct Script { char *text; char *next; Uint64 until; int button_down; int active; int window; char *pending; int line_no; int qa_mode; SDL_Keymod held; } Script;     /* pending: a QA line that waits (wait-for, within, the steps of a click) */     /* window: 0 the main window, n the n-th pop-out (7g) */
 static Script g_script;
 static ExQa *g_qa;                                                            /* the checks of a QA script (include/exhaust_qa.h, docs/QA.md) */
 static int g_qa_failed;                                                       /* the exit code is 1 when a check failed */
@@ -338,6 +340,7 @@ static void qa_mouse(void *u, int kind, float x, float y, int clicks) {
     SDL_Event e;
     memset(&e, 0, sizeof e);
     if (kind == EX_QA_MOUSE_MOVE) { e.type = SDL_EVENT_MOUSE_MOTION; e.motion.x = x; e.motion.y = y; e.motion.state = g_script.button_down ? SDL_BUTTON_LMASK : 0; }
+    else if (kind == EX_QA_MOUSE_WHEEL) { e.type = SDL_EVENT_MOUSE_WHEEL; e.wheel.mouse_x = x; e.wheel.mouse_y = y; e.wheel.y = (float)clicks; }
     else {
         e.type = kind == EX_QA_MOUSE_DOWN || kind == EX_QA_MOUSE_RDOWN ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
         e.button.button = kind == EX_QA_MOUSE_RDOWN || kind == EX_QA_MOUSE_RUP ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
@@ -380,12 +383,32 @@ static int qa_text_point(void *u, uint64_t id, size_t off, float *x, float *y) {
     *y += h / 2;
     return 1;
 }
+static int qa_item_point(void *u, uint64_t id, const char *name, float *x, float *y) {
+    App *a = u;
+    ExWidget *w = qa_widget(a->root, id);
+    if (!w) return 0;
+    if (w->type == EX_WIDGET_GRAPH) { int node = ex_graphview_node_named(w, name); return node >= 0 && ex_graphview_node_screen(w, node, x, y); }
+    if (w->type == EX_WIDGET_CANVAS) {
+        const ExCanvas *c = ex_canvasview_model(w);
+        size_t i;
+        for (i = 0; c && i < c->n; i++) {
+            const ExCanvasNode *nd = &c->nodes[c->n - 1 - i];                          /* the top card first */
+            const char *what = nd->text ? nd->text : nd->file ? nd->file : nd->url ? nd->url : nd->label;
+            float cx, cy, cw, ch;
+            if (what && (!strcmp(what, name) || (name[0] == '~' && strstr(what, name + 1))) && ex_canvasview_card_rect(w, c->n - 1 - i, &cx, &cy, &cw, &ch)) {
+                *x = cx + cw / 2; *y = cy + ch / 2;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
 static double qa_max_frame(void *u, int reset) { double m = g_frame_max_ms; (void)u; if (reset) g_frame_max_ms = 0; return m; }
 static ExQa *qa_create(App *a) {
     ExQaHost h;
     memset(&h, 0, sizeof h);
     h.user = a; h.ui = qa_ui; h.root = qa_root; h.overlay = qa_overlay; h.mouse = qa_mouse; h.text = qa_text; h.command = qa_command; h.tab = qa_tab; h.vault = qa_vault;
-    h.pixels = qa_pixels; h.color = qa_color; h.max_frame_ms = qa_max_frame; h.text_point = qa_text_point;
+    h.pixels = qa_pixels; h.color = qa_color; h.max_frame_ms = qa_max_frame; h.text_point = qa_text_point; h.item_point = qa_item_point;
     return ex_qa_create(&h);
 }
 
@@ -419,13 +442,37 @@ static void qa_fail(App *a, const char *line, const char *why) {
     script_quit();
 }
 
+/* The modifiers at the start of a script word, each followed by +: ctrl, shift, alt, gui and mod (Ctrl, or Cmd on a Mac). *spec is left at what follows them. */
+static SDL_Keymod script_mods(const char **spec) {
+    const char *name = *spec, *plus;
+    SDL_Keymod mod = 0;
+    while ((plus = strchr(name, '+')) != NULL) {
+        size_t n = (size_t)(plus - name);
+        if (n == 4 && !strncmp(name, "ctrl", 4)) mod |= SDL_KMOD_CTRL;
+        else if (n == 3 && !strncmp(name, "mod", 3)) {                                 /* the primary key: Ctrl, or Cmd on a Mac */
+#ifdef __APPLE__
+            mod |= SDL_KMOD_GUI;
+#else
+            mod |= SDL_KMOD_CTRL;
+#endif
+        }
+        else if (n == 5 && !strncmp(name, "shift", 5)) mod |= SDL_KMOD_SHIFT;
+        else if (n == 3 && !strncmp(name, "alt", 3)) mod |= SDL_KMOD_ALT;
+        else if (n == 3 && !strncmp(name, "gui", 3)) mod |= SDL_KMOD_GUI;
+        else break;
+        name = plus + 1;
+    }
+    *spec = name;
+    return mod;
+}
+
 static void script_step(App *a) {
     char *line, *end;
     SDL_Event e;
     float x = 0, y = 0;
     if (!g_script.active || SDL_GetTicks() < g_script.until) return;
     if (!g_script.pending && (!g_script.next || !*g_script.next)) { script_finish(a, 0); return; }
-    SDL_SetModState(0);
+    SDL_SetModState(g_script.held);                                                     /* the keys a `hold` keeps down (ISSUES 33, 57), else none */
     if (g_script.pending) line = g_script.pending;
     else {
         for (;;) {   /* blank lines and # comments are passed over at once */
@@ -464,6 +511,17 @@ static void script_step(App *a) {
     } else if (!strncmp(line, "wheel ", 6) && sscanf(line + 6, "%f %f %f", &x, &y, &e.wheel.y) == 3) {      /* wheel X Y DY: DY < 0 scrolls down */
         e.type = SDL_EVENT_MOUSE_WHEEL; e.wheel.mouse_x = x; e.wheel.mouse_y = y;
         script_push(a, &e);
+    } else if (!strncmp(line, "hold ", 5) || !strcmp(line, "release")) {           /* hold MODS (ctrl, shift, alt, gui, mod joined by +): kept down for every step until release: Ctrl+hover, Shift+click, Ctrl+drag */
+        const char *spec = line + 5;
+        char buf[64];
+        if (!strcmp(line, "release")) g_script.held = 0;
+        else {
+            snprintf(buf, sizeof buf, "%s+", spec);                                       /* script_mods reads names that end in + */
+            spec = buf;
+            g_script.held = script_mods(&spec);
+            if ((!g_script.held || *spec) && g_script.qa_mode) { qa_fail(a, line, "hold takes ctrl, shift, alt, gui or mod, joined by +"); return; }
+        }
+        SDL_SetModState(g_script.held);
     } else if (!strncmp(line, "ctrlwheel ", 10) && sscanf(line + 10, "%f %f %f", &x, &y, &e.wheel.y) == 3) {   /* ctrlwheel X Y DY: the wheel with Ctrl held (the text size of a note, W7) */
         SDL_SetModState(SDL_KMOD_CTRL);
         e.type = SDL_EVENT_MOUSE_WHEEL; e.wheel.mouse_x = x; e.wheel.mouse_y = y;
@@ -476,24 +534,9 @@ static void script_step(App *a) {
     } else if (!strncmp(line, "key ", 4)) {
         /* key NAME, or key MODS+NAME with the mods ctrl, shift, alt, gui and mod (Ctrl, or Cmd on a Mac) joined by +: ctrl+alt+j, mod+comma, shift+tab. A name is enter, escape, up, down,
          * left, right, tab, space, comma, period, f10, menu, or one letter or digit. */
-        const char *spec = line + 4, *name = spec, *plus;
-        SDL_Keymod mod = 0;
+        const char *name = line + 4;
+        SDL_Keymod mod = script_mods(&name) | g_script.held;
         SDL_Keycode k = SDLK_UNKNOWN;
-        while ((plus = strchr(name, '+')) != NULL) {
-            size_t n = (size_t)(plus - name);
-            if (n == 4 && !strncmp(name, "ctrl", 4)) mod |= SDL_KMOD_CTRL;
-            else if (n == 3 && !strncmp(name, "mod", 3)) {                                 /* the primary key: Ctrl, or Cmd on a Mac */
-#ifdef __APPLE__
-                mod |= SDL_KMOD_GUI;
-#else
-                mod |= SDL_KMOD_CTRL;
-#endif
-            }
-            else if (n == 5 && !strncmp(name, "shift", 5)) mod |= SDL_KMOD_SHIFT;
-            else if (n == 3 && !strncmp(name, "alt", 3)) mod |= SDL_KMOD_ALT;
-            else if (n == 3 && !strncmp(name, "gui", 3)) mod |= SDL_KMOD_GUI;
-            name = plus + 1;
-        }
         k = !strcmp(name, "enter") ? SDLK_RETURN : !strcmp(name, "escape") ? SDLK_ESCAPE : !strcmp(name, "down") ? SDLK_DOWN : !strcmp(name, "up") ? SDLK_UP :
             !strcmp(name, "left") ? SDLK_LEFT : !strcmp(name, "right") ? SDLK_RIGHT : !strcmp(name, "tab") ? SDLK_TAB : !strcmp(name, "space") ? SDLK_SPACE :
             !strcmp(name, "comma") ? SDLK_COMMA : !strcmp(name, "period") ? SDLK_PERIOD : !strcmp(name, "f10") ? SDLK_F10 : !strcmp(name, "menu") ? SDLK_APPLICATION :
@@ -950,6 +993,7 @@ static void follow_note_link(App *a, const char *target, int create) {
             hit = ex_linkfmt_resolve(&files, from ? from : "", raw, 0, found, sizeof found) || ex_linkfmt_resolve(&files, from ? from : "", dec, 1, found, sizeof found);
             link_files_free(&lf);
         }
+        if (!hit && a->panels) hit = ex_panels_alias_path(a->panels, dec, found, sizeof found);   /* `[[an alias]]`: the aliases the index knows, from the switcher's snapshot (ISSUES 119 a) */
         if (hit) { host_open_linked(a, found); return; }
     }
     n = find_note_node(ex_vault_root(a->vault), target, len);
@@ -3065,6 +3109,43 @@ static void cmd_show_context_menu(void *u) {
     if (a->panels && has_text_focus(a)) ex_panels_editor_menu(a->panels, a->root, ex_ui_focus(a->ui), 0, 0, 0);
 }
 
+/* The commands that follow the link at the caret of the focused note editor (ISSUES 144): here, in a new tab, to the right, in a new window. A note the link names that does
+ * not exist is made, as Ctrl and a click make it (written when something is typed). */
+static int link_under_caret(App *a, ExEditorContext *c) {
+    ExWidget *f = a->ui ? ex_ui_focus(a->ui) : NULL;
+    if (!f || f->type != EX_WIDGET_EDITOR || !f->editor || f != (a->editor ? a->editor : NULL)) return 0;
+    if (a->panels && ex_panels_modal(a->panels)) return 0;
+    return ex_editor_context_at(f->editor, a->r, 0, 0, 0, c) && c->has_link;
+}
+static int has_link_under_caret(void *u) { ExEditorContext c; return link_under_caret(u, &c); }
+static void follow_under_caret(App *a, int where) {
+    ExEditorContext c;
+    if (!link_under_caret(a, &c)) { set_status(a, "There is no link at the cursor."); return; }
+    if (!c.target[0]) { on_editor_link_click(a, c.target, c.heading, c.block); return; }       /* `[[#Heading]]`: a place in this note */
+    a->link_where = where;
+    follow_note_link(a, c.target, 1);
+    a->link_where = LINK_HERE;
+}
+static void cmd_follow_link(void *u) { follow_under_caret(u, LINK_HERE); }
+static void cmd_follow_link_tab(void *u) { follow_under_caret(u, LINK_TAB); }
+static void cmd_follow_link_right(void *u) { follow_under_caret(u, LINK_RIGHT); }
+static void cmd_follow_link_window(void *u) { follow_under_caret(u, LINK_WINDOW); }
+
+/* Delete current file (ISSUES 144): the explorer's Delete, with its question, for the file of the active tab. */
+static int has_file_tab(void *u) {
+    App *a = u;
+    const char *p = host_active_path(a);
+    return a->panels && p && p[0] && !ex_panels_modal(a->panels);
+}
+static void cmd_delete_current(void *u) {
+    App *a = u;
+    const char *p = host_active_path(a);
+    char path[700];
+    if (!has_file_tab(a)) return;
+    snprintf(path, sizeof path, "%s", p);
+    ex_panels_delete_file(a->panels, path);
+}
+
 /* The word count of the note being edited (or of the selection): asked of the background thread at most about three times a second, and only when something changed and no
  * earlier question is still being worked on. What is shown is the answer to the last one asked; an answer to an older state is dropped and the state is asked again. */
 static void update_wordcount(App *a) {
@@ -3677,6 +3758,11 @@ static void register_features_and_commands(App *a) {
     ex_commands_bind(a->commands, "app.toggle-spellcheck", cmd_toggle_spellcheck, NULL, a);
     ex_commands_bind(a->commands, "editor.spelling-add-word-to-dictionary", cmd_spell_add, has_editor, a);
     ex_commands_bind(a->commands, "app.show-context-menu", cmd_show_context_menu, has_text_focus, a);
+    ex_commands_bind(a->commands, "app.follow-link-under-cursor", cmd_follow_link, has_link_under_caret, a);
+    ex_commands_bind(a->commands, "app.open-link-under-cursor-in-new-tab", cmd_follow_link_tab, has_link_under_caret, a);
+    ex_commands_bind(a->commands, "app.open-link-under-cursor-to-the-right", cmd_follow_link_right, has_link_under_caret, a);
+    ex_commands_bind(a->commands, "app.open-link-under-cursor-in-new-window", cmd_follow_link_window, has_link_under_caret, a);
+    ex_commands_bind(a->commands, "app.delete-current-file", cmd_delete_current, has_file_tab, a);
     ex_commands_bind(a->commands, "editor.spelling-replace-with-suggestion", cmd_spell_replace, has_editor, a);
     ex_commands_bind(a->commands, "app.toggle-reading-view", cmd_toggle_reading, has_note_tab, a);
     ex_commands_bind(a->commands, "workspace.move-to-right-sidebar", cmd_move_to_sidebar, has_tab, a);
@@ -4481,7 +4567,24 @@ static void host_open_note(void *u, const char *path, size_t offset, int new_tab
  * and then it is made behind the tab the user is in. A tab that is already open is always shown. */
 static void host_open_linked(App *a, const char *path) {
     ExId group = a->ws ? ex_ws_active_group(a->ws) : 0, prev = group ? ex_ws_group_active(a->ws, group) : 0;
-    int was_open = a->ws && ex_ws_find_tab(a->ws, path) != 0;
+    int was_open = a->ws && ex_ws_find_tab(a->ws, path) != 0, where = a->link_where;
+    a->link_where = LINK_HERE;
+    if (where == LINK_RIGHT && group && a->vault && ex_file_kind(path) == EX_KIND_MARKDOWN) {     /* a split beside this pane, with the note in it (a note that exists) */
+        char abs[1400];
+        ExPathInfo info;
+        snprintf(abs, sizeof abs, "%s/%s", ex_vault_path(a->vault), path);
+        if (ex_platform_path_info(abs, &info) == 0) {
+            ExId ng = ex_ws_split(a->ws, group, EX_SPLIT_HORIZONTAL, 1, 0);
+            if (ng) { show_place(a, ng, path, "note", 0, 0, 0.0f); return; }
+        }
+    }
+    if (where != LINK_HERE) {                                                  /* a new tab, or a window: always shown */
+        ExId t;
+        host_open_note(a, path, (size_t)-1, 1);
+        t = ex_ws_find_tab(a->ws, path);
+        if (where == LINK_WINDOW && t) new_popout(a, t);
+        return;
+    }
     host_open_note(a, path, (size_t)-1, 0);
     if (!was_open && prev && !ex_settings_get_bool(a->settings, "files", "always_focus_new_tabs")) {
         ExId t = ex_ws_find_tab(a->ws, path);
@@ -4609,7 +4712,46 @@ static ExWidget *make_plugin_pane(App *a, const ExTab *t) {
         }
     return info_label(a, "This tab belongs to a plugin that is not running. Close it, or turn the plugin on in Settings, Plugins.");
 }
-static int plug_rename(void *u, const char *from, const char *to) { return host_move_file(u, from, to); }
+/* A plugin's vault.rename (ISSUES 77): the move the explorer makes, then the links to every moved note are rewritten as after Exhaust's own rename. */
+static void collect_moves(const ExNode *n, const char *from, const char *to, ExMove **mv, size_t *nmv, size_t *cap) {
+    size_t i, tl = strlen(to);
+    if (!n) return;
+    if (!n->is_dir) {
+        char *f;
+        if (*nmv == *cap) { size_t nc = *cap ? *cap * 2 : 16; ExMove *g = realloc(*mv, nc * sizeof *g); if (!g) return; *mv = g; *cap = nc; }
+        f = malloc(strlen(from) + strlen(n->rel) + 2);
+        if (!f) return;
+        sprintf(f, "%s%s", from, n->rel + tl);                                     /* the old path: the old folder and the same rest */
+        (*mv)[*nmv].from = f; (*mv)[*nmv].to = dup_text(n->rel); (*nmv)++;
+        return;
+    }
+    for (i = 0; i < n->nkids; i++) collect_moves(n->kids[i], from, to, mv, nmv, cap);
+}
+/* exhaust.editor.path() (ISSUES 79): the file of the active tab, whatever view shows it. */
+static char *plug_active_path(void *u) {
+    App *a = u;
+    ExId t = ex_ws_group_active(a->ws, ex_ws_active_group(a->ws));
+    const ExTab *tab = t ? ex_ws_tab(a->ws, t) : NULL;
+    char *c;
+    if (!tab || !tab->path || !tab->path[0] || !(c = malloc(strlen(tab->path) + 1))) return NULL;    /* the runtime frees it with free() */
+    strcpy(c, tab->path);
+    return c;
+}
+
+static int plug_rename(void *u, const char *from, const char *to) {
+    App *a = u;
+    int rc = host_move_file(u, from, to);
+    if (rc == 0 && a->panels && a->vault) {
+        const ExNode *n = ex_vault_find(a->vault, to);
+        ExMove *mv = NULL;
+        size_t nmv = 0, cap = 0, i;
+        collect_moves(n, from, to, &mv, &nmv, &cap);
+        if (nmv && ex_panels_follow_moves(a->panels, mv, nmv, n && n->is_dir) != 0) set_status(a, "A plugin renamed a file while another rename was being finished: the links to it were not updated.");
+        for (i = 0; i < nmv; i++) { free((char *)mv[i].from); free((char *)mv[i].to); }
+        free(mv);
+    }
+    return rc;
+}
 static void plug_changed(void *u) { (void)u; }
 
 typedef struct PlugAsk { void (*done)(void *arg, int yes); void *arg; } PlugAsk;
@@ -4645,7 +4787,7 @@ static void plugins_start(App *a) {
     ExPluginHost h;
     if (!a->vault || a->plugins) return;
     memset(&h, 0, sizeof h);
-    h.user = a; h.editor_get = plug_editor_get; h.editor_replace = plug_editor_replace; h.notice = plug_notice; h.open_pane = plug_open_pane; h.rename = plug_rename; h.changed = plug_changed;
+    h.user = a; h.editor_get = plug_editor_get; h.editor_replace = plug_editor_replace; h.notice = plug_notice; h.open_pane = plug_open_pane; h.rename = plug_rename; h.changed = plug_changed; h.active_path = plug_active_path;
     a->plugins = ex_plugins_create(ex_vault_path(a->vault), a->commands, &h, wake_ui, NULL);
     if (a->plugins) {
         a->plugins_allowed = ex_settings_get_bool(a->settings, "plugins", "allow");

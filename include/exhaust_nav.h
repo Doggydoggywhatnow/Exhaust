@@ -19,6 +19,8 @@ typedef struct ExSwitcher ExSwitcher;
 ExSwitcher *ex_switcher_load(ExIndex *r, int include_attachments);
 void ex_switcher_free(ExSwitcher *s);
 size_t ex_switcher_size(const ExSwitcher *s);
+/* The note (path from the vault, owned by the switcher) that has `target` as an alias, compared as the index compares a wikilink's name; NULL when none (ISSUES 119 a). */
+const char *ex_switcher_alias(const ExSwitcher *s, const char *target);
 
 typedef struct ExSwitchItem {
     const char *path;       /* the file, from the vault (owned by the switcher) */

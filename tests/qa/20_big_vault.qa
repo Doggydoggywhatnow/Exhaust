@@ -1,0 +1,31 @@
+title: a vault of 5,000 notes opens, the file tree, search, the quick switcher and the graph work in the real program, and typing still reaches the file (ISSUES 33 (5))
+open: Home.md
+file: Home.md
+| Home of a big vault
+notes: 5000
+script:
+wait-for edit:Home.md 10000
+within 5000 expect tree-item:Gen
+# the graph of every note
+key mod+g
+within 5000 expect-view graph
+within 30000 expect-value-has "group:Graph view" "5001 notes and names"
+wait 1500
+expect-drawn "group:Graph view"
+# search over the whole vault
+click button:Search
+within 2000 expect-focus edit:Search
+type "gamma 4321"
+within 20000 expect list-item:~gamma 4321
+# the quick switcher
+key mod+o
+within 2000 expect-focus edit:~Find
+type "Note 4321"
+within 5000 expect "list-item:~Note 4321"
+key enter
+within 3000 expect-path "Gen/F43/Note 4321.md"
+# typing in a note of the big vault
+click "edit:Gen/F43/Note 4321.md"
+key mod+end
+type " typed"
+within 8000 expect-file-has "Gen/F43/Note 4321.md" "gamma 4321.\n typed"

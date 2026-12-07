@@ -69,6 +69,16 @@ static void test_variables(void) {
     c.date_format = "DD.MM.YYYY"; c.time_format = "HH:mm:ss";
     CHECK(!strcmp(expand("{{date}} {{time}}", &c, out, sizeof out), "23.11.2026 14:05:09"));
     CHECK(!strcmp(expand("{{unknown}} {{date:}} {{title", &c, out, sizeof out), "{{unknown}}  {{title"));    /* what is not a variable stays */
+    {   /* offsets after the name (ISSUES 69) */
+        ExTplContext d = c;
+        d.date_format = NULL; d.time_format = NULL;
+        CHECK(!strcmp(expand("{{date+1d}} {{date-1w}} {{date+1M}} {{date-1y}}", &d, out, sizeof out), "2026-11-24 2026-11-16 2026-12-23 2025-11-23"));
+        CHECK(!strcmp(expand("{{date+8d:dddd}} {{ date+1M-1d : YYYY-MM-DD }} {{time+90m}} {{time-30s:HH:mm:ss}}", &d, out, sizeof out), "Tuesday 2026-12-22 15:35 14:04:39"));
+        CHECK(!strcmp(expand("{{date+40d}}", &d, out, sizeof out), "2027-01-02"));                              /* across months and years */
+        d.now_ms = ex_date_make(2026, 1, 31, 12, 0, 0, 0, 0);
+        CHECK(!strcmp(expand("{{date+1M}}", &d, out, sizeof out), "2026-02-28"));                               /* the month's last day */
+        CHECK(!strcmp(expand("{{date+1}} {{date+d}} {{date+1x}} {{date1d}} {{date+1234567d}} {{datex}}", &d, out, sizeof out), "{{date+1}} {{date+d}} {{date+1x}} {{date1d}} {{date+1234567d}} {{datex}}"));
+    }
     c.content = "BODY"; c.from_title = "From"; c.new_title = "New";
     CHECK(!strcmp(expand("{{fromTitle}} -> {{newTitle}}: {{content}}", &c, out, sizeof out), "From -> New: BODY"));
     CHECK(!strcmp(expand("{{title}}{{title}}", NULL, out, sizeof out), ""));                     /* no context: empty, no crash */

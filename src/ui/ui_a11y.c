@@ -25,16 +25,33 @@ static ExA11yRole role_of(const ExWidget *w) {
     }
 }
 
+/* A box with no name, no text and nothing to do is layout (a row that holds a label, a drawn line, a spacer): a screen reader has nothing to say about it, so it
+ * has no node and its children hang from its parent's (ISSUES 147: the settings pages read as groups with no name). */
+static int transparent(const ExWidget *w) {
+    return w->parent && w->type == EX_WIDGET_BOX && !w->focusable && !w->on_click && !w->scrollable && (!w->name || !w->name[0]) && (!w->text || !w->text[0]);
+}
+
 static int sync_widget(const ExUi *ui, const ExWidget *w, uint64_t parent, ExA11yTree *t) {
     const ExWidget *c;
-    if (w->hidden) return 0;                 /* hidden widgets are not in the accessibility tree (their old node is removed) */
     unsigned actions = 0;
+    if (w->hidden) return 0;                 /* hidden widgets are not in the accessibility tree (their old node is removed) */
+    if (transparent(w)) {
+        for (c = w->first_child; c; c = c->next) if (sync_widget(ui, c, parent, t)) return -1;
+        return 0;
+    }
     const char *name = w->name ? w->name : (w->text ? w->text : "");
+    float bx = w->x, by = w->y, bw = w->w, bh = w->h;
     if (ex_a11y_set_node(t, w->id, parent, role_of(w), name)) return -1;
     if (w->type == EX_WIDGET_BUTTON && w->on_click) actions |= EX_A11Y_ACTION_CLICK;
     if (w->focusable) actions |= EX_A11Y_ACTION_FOCUS;
     ex_a11y_set_actions(t, w->id, actions);
-    ex_a11y_set_bounds(t, w->id, w->x, w->y, w->w, w->h);
+    if (w->parent && (w->parent->type == EX_WIDGET_EDITOR || w->parent->type == EX_WIDGET_READING)) {    /* the inline title scrolls with its note: report only the part inside it (ISSUES 147) */
+        const ExWidget *p = w->parent;
+        float x0 = bx > p->x ? bx : p->x, y0 = by > p->y ? by : p->y;
+        float x1 = bx + bw < p->x + p->w ? bx + bw : p->x + p->w, y1 = by + bh < p->y + p->h ? by + bh : p->y + p->h;
+        if (x1 <= x0 || y1 <= y0) { bx = by = bw = bh = 0; } else { bx = x0; by = y0; bw = x1 - x0; bh = y1 - y0; }
+    }
+    ex_a11y_set_bounds(t, w->id, bx, by, bw, bh);
     if (w->type == EX_WIDGET_EDITOR && w->editor) {
         char *text = ex_buffer_text(ex_doc_buffer(ex_editor_doc(w->editor)), NULL);
         ex_a11y_set_value(t, w->id, text ? text : "");
@@ -93,8 +110,7 @@ static int sync_widget(const ExUi *ui, const ExWidget *w, uint64_t parent, ExA11
 static size_t collect(const ExWidget *w, uint64_t *ids, size_t n, size_t cap) {
     for (; w; w = w->next) {
         if (w->hidden) continue;
-        if (n < cap) ids[n] = w->id;
-        n++;
+        if (!transparent(w)) { if (n < cap) ids[n] = w->id; n++; }
         n = collect(w->first_child, ids, n, cap);
     }
     return n;

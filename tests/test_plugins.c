@@ -24,6 +24,8 @@ static char g_pane_title[120], g_pane_text[2000]; static int g_npanes;
 static char g_rename_from[200], g_rename_to[200];
 static int g_changed;
 
+static const char *g_active;                 /* editor.path: the active tab's file (ISSUES 79) */
+static char *h_active(void *u) { char *c; (void)u; if (!g_active) return NULL; c = malloc(strlen(g_active) + 1); strcpy(c, g_active); return c; }
 static int h_get(void *u, char **t, size_t *a, size_t *b, size_t *c) { (void)u; if (!g_text) return -1; *t = malloc(strlen(g_text) + 1); strcpy(*t, g_text); *a = g_sel0; *b = g_sel1; *c = g_cursor; return 0; }
 static int h_replace(void *u, const char *t, size_t len, int whole) {
     (void)u;
@@ -95,7 +97,7 @@ int main(void) {
     ex_platform_remove_tree(V);
     ex_platform_make_dirs(V);
     memset(&host, 0, sizeof host);
-    host.editor_get = h_get; host.editor_replace = h_replace; host.notice = h_notice; host.open_pane = h_pane; host.rename = h_rename; host.changed = h_changed;
+    host.editor_get = h_get; host.editor_replace = h_replace; host.notice = h_notice; host.open_pane = h_pane; host.rename = h_rename; host.changed = h_changed; host.active_path = h_active;
     CMDS = ex_commands_create(NULL);
     base_count = ex_commands_count(CMDS);
 
@@ -131,12 +133,14 @@ int main(void) {
         "exhaust.commands.register('replace', 'Replace the selection', function() exhaust.editor.replace_selection('<<' .. exhaust.editor.selection() .. '>>') end)\n"
         "exhaust.commands.register('store', 'Store', function() local n = tonumber(exhaust.settings.get('n') or '0') + 1; exhaust.settings.set('n', tostring(n)); exhaust.ui.notice('n=' .. n) end)\n"
         "exhaust.commands.register('write', 'Write', function() exhaust.vault.write('out/new.md', 'written by a plugin'); exhaust.ui.notice(tostring(exhaust.vault.exists('out/new.md'))) end)\n"
+        "exhaust.commands.register('where', 'Where', function() exhaust.ui.notice('path: ' .. tostring(exhaust.editor.path())) end)\n"
         "exhaust.ui.add_pane('info', {title = 'Info', render = function() return '# Info\\n\\nnotes: ' .. #exhaust.vault.list('') end})\n"
         "exhaust.ui.add_pane('fixed', {title = 'Fixed', text = 'Fixed *text*'})\n");
     plugin("denied", "commands.register, ui.notice",
         "exhaust.commands.register('try', 'Try', function()\n"
         "  local ok, e = pcall(exhaust.vault.read, 'Note.md'); exhaust.ui.notice('read: ' .. tostring(ok) .. ' ' .. tostring(e))\n"
         "  ok, e = pcall(exhaust.editor.text); exhaust.ui.notice('editor: ' .. tostring(ok) .. ' ' .. tostring(e))\n"
+        "  ok, e = pcall(exhaust.editor.path); exhaust.ui.notice('where: ' .. tostring(ok) .. ' ' .. tostring(e))\n"
         "  ok, e = pcall(exhaust.http.get, 'https://example.org'); exhaust.ui.notice('http: ' .. tostring(ok) .. ' ' .. tostring(e))\n"
         "  ok, e = pcall(exhaust.ui.add_pane, 'p', {title = 'x', text = 'y'}); exhaust.ui.notice('pane: ' .. tostring(ok) .. ' ' .. tostring(e))\n"
         "  ok, e = pcall(exhaust.commands.run, 'app.rename-file'); exhaust.ui.notice('run: ' .. tostring(ok) .. ' ' .. tostring(e))\n"
@@ -158,7 +162,7 @@ int main(void) {
     ex_plugins_set_allowed(P, 1); settle();
     CHECK(find_info("sample", &info) && info.running && !strcmp(info.status, "Running"));
     CHECK(cmd_ok("plugin.sample.hello") && cmd_ok("plugin.sample.shout") && cmd_ok("plugin.sample.pane-info") && cmd_ok("plugin.sample.pane-fixed"));
-    CHECK(ex_commands_count(CMDS) == base_count + 8);
+    CHECK(ex_commands_count(CMDS) == base_count + 9);
     CHECK(ex_commands_find(CMDS, "plugin.sample.hello") && !strcmp(ex_commands_find(CMDS, "plugin.sample.hello")->name, "Plugin sample: Say hello"));
     CHECK(ex_commands_find(CMDS, "plugin.sample.shout")->editor == 1 && ex_commands_find(CMDS, "plugin.sample.hello")->editor == 0);
     CHECK(g_changed > 0);
@@ -190,6 +194,12 @@ int main(void) {
     run_cmd("plugin.sample.write");
     {   char *w = read_rel("out/new.md"); CHECK(w && !strcmp(w, "written by a plugin")); free(w); }
     CHECK(notice_has("true"));
+    clear_notices();                                                             /* the active tab's file, whatever view shows it (ISSUES 79) */
+    g_active = "sub/Board.canvas"; run_cmd("plugin.sample.where");
+    CHECK(notice_has("path: sub/Board.canvas"));
+    clear_notices();
+    g_active = NULL; run_cmd("plugin.sample.where");
+    CHECK(notice_has("path: nil"));
 
     /* a call without its permission is an error (and nothing in the vault was touched) */
     turn_on("denied");
@@ -198,6 +208,7 @@ int main(void) {
     run_cmd("plugin.denied.try");
     CHECK(notice_has("read: false") && notice_has("permission denied: vault.read"));
     CHECK(notice_has("editor: false") && notice_has("permission denied: editor.read"));
+    CHECK(notice_has("where: false"));
     CHECK(notice_has("http: false") && notice_has("permission denied: network"));
     CHECK(notice_has("pane: false") && notice_has("permission denied: ui.pane"));
     CHECK(notice_has("run: false") && notice_has("permission denied: vault.write or editor.write"));      /* a command of the application, with only commands.register */
