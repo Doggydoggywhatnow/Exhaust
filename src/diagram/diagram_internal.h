@@ -97,6 +97,7 @@ int dg_requirement(ExDiagram *d, DgLines *L);
 int dg_sankey(ExDiagram *d, DgLines *L);
 int dg_packet(ExDiagram *d, DgLines *L);
 int dg_kanban(ExDiagram *d, DgLines *L);
+int dg_treemap(ExDiagram *d, DgLines *L);
 int dg_block(ExDiagram *d, DgLines *L);
 int dg_radar(ExDiagram *d, DgLines *L);
 int dg_c4(ExDiagram *d, DgLines *L);

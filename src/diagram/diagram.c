@@ -558,6 +558,7 @@ ExDiagram *ex_diagram_parse(ExFont *font, const char *src, size_t len) {
         else if (starts_with(line, ln, "radar-beta") || starts_with(line, ln, "radar")) { d->kind = EXD_RADAR; dg_radar(d, &L); }
         else if (starts_with(line, ln, "C4Context") || starts_with(line, ln, "C4Container") || starts_with(line, ln, "C4Component") || starts_with(line, ln, "C4Dynamic") || starts_with(line, ln, "C4Deployment")) { d->kind = EXD_C4; dg_c4(d, &L); }
         else if (starts_with(line, ln, "architecture-beta") || starts_with(line, ln, "architecture")) { d->kind = EXD_ARCHITECTURE; dg_architecture(d, &L); }
+        else if (starts_with(line, ln, "treemap-beta") || starts_with(line, ln, "treemap")) { d->kind = EXD_TREEMAP; dg_treemap(d, &L); }
         else dg_fail(d, "unknown diagram type: %.*s", (int)(ln > 30 ? 30 : ln), line);
         break;
     }

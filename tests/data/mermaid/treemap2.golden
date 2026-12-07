@@ -1,0 +1,22 @@
+diagram 22 41.60 26.60
+rect 28.95 0.80 11.85 25.00 fill=7 stroke=16
+text 29.25 1.60 al=1 sz=0.85 fg=1 b=1 "Section 1  24"
+rect 29.25 2.40 11.25 11.55 fill=16 stroke=9
+text 34.87 7.61 al=0 sz=0.90 fg=12 b=1 "Leaf 1.1"
+text 34.87 8.84 al=0 sz=0.80 fg=12 b=0 "12"
+rect 29.25 13.95 11.25 11.55 fill=64 stroke=65
+text 29.55 14.75 al=1 sz=0.85 fg=66 b=1 "Section 1.2  12"
+rect 29.55 15.55 10.65 9.65 fill=16 stroke=9
+text 34.87 19.81 al=0 sz=0.90 fg=12 b=1 "Leaf 1.2.1"
+text 34.87 21.04 al=0 sz=0.80 fg=12 b=0 "12"
+rect 0.80 0.80 28.15 25.00 fill=7 stroke=17
+text 1.10 1.60 al=1 sz=0.85 fg=1 b=1 "Section 2  57"
+rect 13.18 2.40 15.47 14.44 fill=64 stroke=65
+text 20.92 9.06 al=0 sz=0.90 fg=66 b=1 "Leaf 2.1"
+text 20.92 10.28 al=0 sz=0.80 fg=66 b=0 "20"
+rect 1.10 2.40 12.08 23.10 fill=17 stroke=9
+text 7.14 13.39 al=0 sz=0.90 fg=12 b=1 "Leaf 2.2"
+text 7.14 14.61 al=0 sz=0.80 fg=12 b=0 "25"
+rect 13.18 16.84 15.47 8.66 fill=17 stroke=9
+text 20.92 20.61 al=0 sz=0.90 fg=12 b=1 "Leaf 2.3"
+text 20.92 21.83 al=0 sz=0.80 fg=12 b=0 "12"

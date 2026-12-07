@@ -1451,6 +1451,71 @@ static const ExDItem *box_of(const View *v, const ExDItem *t) {
     return best;
 }
 
+static void test_treemap(void) {
+    ExDiagram *d;
+    View v;
+    size_t i;
+    test_golden("treemap1"); test_golden("treemap2");
+    /* areas follow the values; a section holds its children and shows their sum; leaves take the color of their top section; classes */
+    d = parse("treemap-beta\n\"Top\"\n    \"A\": 10\n    \"B\": 30\n    \"Inner\":::hot\n        \"C\": 20\n\"Other\"\n    \"D\": 40\n    \"Z\": 0\nclassDef hot fill:#ff0000\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_TREEMAP && !ex_diagram_error(d));
+    {
+        const ExDItem *a = box_of(&v, find_text(&v, "A")), *b = box_of(&v, find_text(&v, "B")), *c = box_of(&v, find_text(&v, "C")), *dd = box_of(&v, find_text(&v, "D"));
+        const ExDItem *top = box_of(&v, find_text(&v, "Top  60")), *inner = box_of(&v, find_text(&v, "Inner  20")), *other = box_of(&v, find_text(&v, "Other  40"));
+        CHECK(a && b && c && dd && top && inner && other);
+        if (a && b && c && dd && top && inner && other) {
+            float ra = a->w * a->h, rb = b->w * b->h;
+            CHECK(fabsf(rb / ra - 3.0f) < 0.06f);
+            CHECK(fabsf((top->w * top->h) / (other->w * other->h) - 1.5f) < 0.06f);
+            CHECK(inside(top, a->x + 0.01f, a->y + 0.01f, 0) && inside(top, b->x + b->w - 0.01f, b->y + b->h - 0.01f, 0) && inside(inner, c->x + 0.01f, c->y + 0.01f, 0));
+            CHECK(inside(top, inner->x + 0.01f, inner->y + 0.01f, 0) && !inside(top, dd->x + 0.01f, dd->y + 0.01f, 0));
+            CHECK(a->fill == b->fill && a->fill == c->fill && a->fill != dd->fill && a->fill >= EXD_C_CAT && dd->fill >= EXD_C_CAT);
+            CHECK(inner->fill >= EXD_C_CUSTOM);
+        }
+        CHECK(find_text(&v, "10") && find_text(&v, "30") && !find_text(&v, "Z"));
+    }
+    ex_diagram_free(d);
+    /* squarified: six equal leaves are cut into near squares, not six thin strips */
+    d = parse("treemap\n\"S\"\n  \"a\": 1\n  \"b\": 1\n  \"c\": 1\n  \"d\": 1\n  \"e\": 1\n  \"f\": 1\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d));
+    {
+        int leaves = 0;
+        float worst = 0;
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_RECT && v.it[i].fill >= EXD_C_CAT && v.it[i].fill < EXD_C_CUSTOM && v.it[i].h > 0) {
+            float r = v.it[i].w > v.it[i].h ? v.it[i].w / v.it[i].h : v.it[i].h / v.it[i].w;
+            if (r > worst) worst = r;
+            leaves++;
+        }
+        CHECK(leaves == 6 && worst < 2.0f);
+    }
+    ex_diagram_free(d);
+    /* valueFormat: d3-format's thousands, currency, fixed and percent forms; the default groups thousands */
+    d = parse("---\nconfig:\n  treemap:\n    valueFormat: '$0,0'\n---\ntreemap-beta\n\"S\"\n  \"x\": 1234567\n");
+    v = view(d);
+    CHECK(find_text(&v, "$1,234,567") != NULL);
+    ex_diagram_free(d);
+    d = parse("---\nconfig:\n  treemap:\n    valueFormat: '.1%'\n---\ntreemap-beta\n\"S\"\n  \"x\": 0.25\n");
+    v = view(d);
+    CHECK(find_text(&v, "25.0%") != NULL);
+    ex_diagram_free(d);
+    d = parse("---\nconfig:\n  treemap:\n    valueFormat: ',.2f'\n---\ntreemap-beta\n\"S\"\n  \"x\": 1234.5\n");
+    v = view(d);
+    CHECK(find_text(&v, "1,234.50") != NULL);
+    ex_diagram_free(d);
+    d = parse("treemap-beta\n\"S\"\n  \"x\": 1234.5\n  \"y\": 999\n");
+    v = view(d);
+    CHECK(find_text(&v, "1,234.5") && find_text(&v, "999"));
+    ex_diagram_free(d);
+    CHECK(has_error("treemap-beta\n\"A\": 1\n  \"B\": 2\n"));
+    CHECK(has_error("treemap-beta\nA: 1\n"));
+    CHECK(has_error("treemap-beta\n\"A\": many\n"));
+    CHECK(has_error("treemap-beta\n\"A\n"));
+    CHECK(has_error("treemap-beta\n"));
+    CHECK(no_error("treemap-beta\ntitle Money\n\"A\": 1\n"));
+}
+
 static void test_c4_architecture(void) {
     ExDiagram *d;
     View v;
@@ -1555,6 +1620,7 @@ static void test_more(void) {
     test_req_sankey_packet_kanban();
     test_block_radar();
     test_c4_architecture();
+    test_treemap();
     test_gantt_dates();
     test_golden("class1"); test_golden("state1"); test_golden("er1"); test_golden("pie1"); test_golden("gantt1");
     test_class();

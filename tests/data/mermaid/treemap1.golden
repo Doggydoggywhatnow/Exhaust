@@ -1,0 +1,22 @@
+diagram 22 41.60 26.60
+rect 0.80 0.80 40.00 25.00 fill=7 stroke=16
+text 1.10 1.60 al=1 sz=0.85 fg=1 b=1 "Products  180"
+rect 1.10 2.40 21.89 23.10 fill=7 stroke=16
+text 1.40 3.20 al=1 sz=0.85 fg=1 b=1 "Electronics  100"
+rect 1.40 4.00 10.64 21.20 fill=16 stroke=9
+text 6.72 14.04 al=0 sz=0.90 fg=12 b=1 "Phones"
+text 6.72 15.26 al=0 sz=0.80 fg=12 b=0 "50"
+rect 12.04 4.00 10.64 12.72 fill=16 stroke=9
+text 17.37 9.80 al=0 sz=0.90 fg=12 b=1 "Computers"
+text 17.37 11.02 al=0 sz=0.80 fg=12 b=0 "30"
+rect 12.04 16.72 10.64 8.48 fill=16 stroke=9
+text 17.37 20.40 al=0 sz=0.90 fg=12 b=1 "Accessories"
+text 17.37 21.62 al=0 sz=0.80 fg=12 b=0 "20"
+rect 22.99 2.40 17.51 23.10 fill=7 stroke=16
+text 23.29 3.20 al=1 sz=0.85 fg=1 b=1 "Clothing  80"
+rect 23.29 4.00 16.91 10.60 fill=16 stroke=9
+text 31.74 8.74 al=0 sz=0.90 fg=12 b=1 "Men's"
+text 31.74 9.96 al=0 sz=0.80 fg=12 b=0 "40"
+rect 23.29 14.60 16.91 10.60 fill=16 stroke=9
+text 31.74 19.34 al=0 sz=0.90 fg=12 b=1 "Women's"
+text 31.74 20.56 al=0 sz=0.80 fg=12 b=0 "40"
