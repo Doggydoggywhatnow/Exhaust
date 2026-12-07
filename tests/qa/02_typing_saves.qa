@@ -1,0 +1,16 @@
+title: typed text reaches the note file, and the undo takes it back
+open: Home.md
+file: Home.md
+| # Home
+|
+| Hello.
+script:
+wait-for edit:Home.md 5000
+key ctrl+end
+type " More words."
+within 1000 expect-value edit:Home.md "# Home\n\nHello.\n More words."
+within 8000 expect-file-is Home.md "# Home\n\nHello.\n More words."
+within 3000 expect-value "Save state" Saved
+key mod+z
+within 1000 expect-value-lacks edit:Home.md "More words."
+within 8000 expect-file-is Home.md "# Home\n\nHello.\n"

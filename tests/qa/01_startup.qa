@@ -1,0 +1,29 @@
+title: the window opens with the note, the ribbon, the file tree and the sidebars, and each is drawn
+open: Home.md
+file: Home.md
+| # Home
+|
+| Hello.
+file: Alpha.md
+| Alpha
+file: Box/Inner.md
+| Inner
+script:
+wait-for "Home.md" 5000
+expect-view note
+expect-mode live
+expect-path Home.md
+expect-focus edit:Home.md
+expect-value-has edit:Home.md "Hello."
+expect button:Settings
+expect button:"Graph view"
+expect tree:Files
+expect tree-item:Box
+expect tree-item:Alpha.md
+expect-not tree-item:Inner.md
+expect "button:Tab: Home"
+expect group:Backlinks
+expect-drawn edit:Home.md
+expect-drawn tree:Files
+expect-drawn group:ribbon
+expect-drawn "Note title"

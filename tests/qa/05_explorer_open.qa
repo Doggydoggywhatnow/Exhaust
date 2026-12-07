@@ -1,0 +1,17 @@
+title: a double click on a note in the file tree opens it, and a double click on a folder opens it to show its notes
+open: Home.md
+file: Home.md
+| Home
+file: Alpha.md
+| Alpha body
+file: Box/Inner.md
+| Inner body
+script:
+wait-for tree-item:Alpha.md 5000
+dclick tree-item:Alpha.md
+within 2000 expect-path Alpha.md
+within 2000 expect-value-has edit:Alpha.md "Alpha body"
+dclick tree-item:Box
+within 2000 expect tree-item:Inner.md
+dclick tree-item:Inner.md
+within 2000 expect-path Box/Inner.md

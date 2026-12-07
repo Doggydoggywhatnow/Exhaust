@@ -237,6 +237,7 @@ void ex_list_scroll(ExWidget *w, float dy);
 float ex_list_scroll_y(const ExWidget *w);
 void ex_list_set_scroll_y(ExWidget *w, float y);
 float ex_list_row_height(const ExWidget *w);
+float ex_tree_row_height(ExUi *ui, const ExWidget *w);     /* the height of a row of the file tree (rows are all the same height) */
 long ex_list_row_at(const ExWidget *w, float x, float y);       /* -1 if none */
 float ex_ui_base_size(const ExUi *ui);
 /* The text size of the whole interface at 100% zoom (the setting font_size, W7): the next layout and frame use it. Brought into 8 to 48. */
@@ -345,6 +346,9 @@ void ex_ui_set_focus(ExUi *ui, ExWidget *w);
 int ex_ui_a11y_sync(ExUi *ui, ExWidget *root, ExA11yTree *tree);
 /* An action the screen reader asked for (7h): EX_A11Y_ACTION_CLICK presses the button with that node id, EX_A11Y_ACTION_FOCUS gives it the focus. 0, or -1 if it cannot be done. */
 int ex_ui_a11y_action(ExUi *ui, ExWidget *root, uint64_t id, unsigned action);
+/* The same with the window's overlay (its dialogs and popups, drawn from a tree of their own) as the root's last child; overlay may be NULL. */
+int ex_ui_a11y_sync_with(ExUi *ui, ExWidget *root, ExWidget *overlay, ExA11yTree *tree);
+int ex_ui_a11y_action_with(ExUi *ui, ExWidget *root, ExWidget *overlay, uint64_t id, unsigned action);
 
 /* The sample window: ribbon with a theme switch button, the note editor on doc, and a
  * status line. The demo program and the accessibility and keyboard tests all use it,

@@ -1,0 +1,30 @@
+title: the ribbon opens the graph, the settings and a canvas; a card typed on the canvas is saved to its file
+open: Home.md
+file: Home.md
+| # Home
+|
+| Links to [[Alpha]] and [[Beta]].
+file: Alpha.md
+| Alpha links to [[Beta]].
+file: Beta.md
+| Beta
+script:
+wait-for edit:Home.md 5000
+click "Graph view"
+within 3000 expect-view graph
+within 5000 expect-value-has group:"Graph view" "3 notes"
+expect-drawn group:"Graph view"
+click Settings
+within 3000 expect-view settings
+within 2000 expect "Close settings"
+click "Close settings"
+within 2000 expect-not "Close settings"
+click Canvas
+within 3000 expect-view canvas
+within 2000 expect-path Untitled.canvas
+within 2000 expect-value-has group:Untitled.canvas "Canvas with 0 cards"
+dclick group:Untitled.canvas
+within 2000 expect-value-has group:Untitled.canvas "Canvas with 1 card"
+type "hello card"
+key escape
+within 8000 expect-file-has Untitled.canvas "hello card"

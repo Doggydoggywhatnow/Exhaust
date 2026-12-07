@@ -51,24 +51,37 @@ static int sync_widget(const ExUi *ui, const ExWidget *w, uint64_t parent, ExA11
         char *text = ex_canvasview_summary(w);                     /* counts, and what is selected */
         ex_a11y_set_value(t, w->id, text ? text : "");
         free(text);
+    } else if (w->type == EX_WIDGET_LABEL && w->name && w->text && strcmp(w->name, w->text) != 0) {
+        ex_a11y_set_value(t, w->id, w->text);                     /* a widget named for what it is ("Save state") reads what it shows ("Saved") */
     } else {
         ex_a11y_set_value(t, w->id, "");
     }
     if (w->type == EX_WIDGET_TREE && w->vault) { /* the visible rows are tree items below the tree */
         size_t i, rows = ex_vault_row_count(w->vault);
+        float trh = ex_tree_row_height((ExUi *)ui, w);
         for (i = 0; i < rows && i < 2000; i++) {                  /* the first 2000 rows: the tree is built only while a screen reader is attached, a few times a second */
             const ExNode *n = ex_vault_row(w->vault, i, NULL);
             uint64_t id = row_id(w, 0, i);
-            if (n && ex_a11y_set_node(t, id, w->id, EX_A11Y_TREE_ITEM, n->name) == 0)
+            if (n && ex_a11y_set_node(t, id, w->id, EX_A11Y_TREE_ITEM, n->name) == 0) {
+                float y = w->y - w->tree_scroll + (float)i * trh;          /* a row inside the view has its box: a reader can show it, and a script can click it */
                 ex_a11y_set_actions(t, id, EX_A11Y_ACTION_CLICK);
+                if (y >= w->y && y + trh <= w->y + w->h + 0.5f) ex_a11y_set_bounds(t, id, w->x, y, w->w, trh);
+                else ex_a11y_set_bounds(t, id, 0, 0, 0, 0);
+            }
         }
     }
     if (w->type == EX_WIDGET_LIST) {            /* the rows are list items below the list */
         size_t i, rows = ex_list_count(w);
+        float lrh = ex_list_row_height(w);
         for (i = 0; i < rows && i < 2000; i++) {
             const ExListRow *row = ex_list_row(w, i);
             uint64_t id = row_id(w, 1, i);
-            if (row && ex_a11y_set_node(t, id, w->id, EX_A11Y_LIST_ITEM, row->text ? row->text : "") == 0) ex_a11y_set_actions(t, id, EX_A11Y_ACTION_CLICK);
+            if (row && ex_a11y_set_node(t, id, w->id, EX_A11Y_LIST_ITEM, row->text ? row->text : "") == 0) {
+                float y = w->y - ex_list_scroll_y(w) + (float)i * lrh;
+                ex_a11y_set_actions(t, id, EX_A11Y_ACTION_CLICK);
+                if (y >= w->y && y + lrh <= w->y + w->h + 0.5f) ex_a11y_set_bounds(t, id, w->x, y, w->w, lrh);
+                else ex_a11y_set_bounds(t, id, 0, 0, 0, 0);
+            }
         }
     }
     (void)ui;
@@ -96,12 +109,17 @@ static int exists(const uint64_t *ids, size_t n, uint64_t id) {
     return lo < n && ids[lo] == id;
 }
 
-int ex_ui_a11y_sync(ExUi *ui, ExWidget *root, ExA11yTree *t) {
-    size_t n = ex_widget_count(root), have = ex_a11y_count(t), i, got;
+int ex_ui_a11y_sync(ExUi *ui, ExWidget *root, ExA11yTree *t) { return ex_ui_a11y_sync_with(ui, root, NULL, t); }
+
+/* overlay: the window's dialog or popup layer (ex_panels_overlay), drawn over root from a tree of its own; it is the root's last child here, so a screen reader
+ * reads the quick switcher, the command palette and every dialog (it read none of them before: found by the QA scenarios). */
+int ex_ui_a11y_sync_with(ExUi *ui, ExWidget *root, ExWidget *overlay, ExA11yTree *t) {
+    size_t n = ex_widget_count(root) + (overlay ? ex_widget_count(overlay) : 0), have = ex_a11y_count(t), i, got;
     uint64_t *ids = malloc((n ? n : 1) * sizeof *ids), *stale;
     ExA11yInfo info;
     if (!ids) return -1;
     got = collect(root, ids, 0, n);   /* hidden widgets are not collected, so got can be less than n */
+    if (overlay && !overlay->hidden) got = collect(overlay, ids, got, n);
     if (got > 1) qsort(ids, got, sizeof *ids, cmp_id);
     /* remove nodes whose widgets are gone: walk the tree from the root and collect the stale ids first */
     stale = malloc((have ? have : 1) * sizeof *stale);
@@ -128,6 +146,7 @@ int ex_ui_a11y_sync(ExUi *ui, ExWidget *root, ExA11yTree *t) {
     if (ex_a11y_root(t) && ex_a11y_root(t) != root->id) ex_a11y_remove(t, ex_a11y_root(t));
     free(ids);
     if (sync_widget(ui, root, 0, t)) return -1;
+    if (overlay && sync_widget(ui, overlay, root->id, t)) return -1;
     ex_a11y_set_focus(t, ex_ui_focus(ui) ? ex_ui_focus(ui)->id : 0);
     return 0;
 }
@@ -144,17 +163,21 @@ static ExWidget *widget_by_id(ExWidget *w, uint64_t id) {
 
 /* An action the screen reader asked for (the adapter's queue, on the interface thread): press a button, press a row of a list or of the file tree (as Enter on it
  * does), or move the focus. 0 when it was done, -1 when the node is gone, hidden or cannot do that. */
-int ex_ui_a11y_action(ExUi *ui, ExWidget *root, uint64_t id, unsigned action) {
+int ex_ui_a11y_action(ExUi *ui, ExWidget *root, uint64_t id, unsigned action) { return ex_ui_a11y_action_with(ui, root, NULL, id, action); }
+
+int ex_ui_a11y_action_with(ExUi *ui, ExWidget *root, ExWidget *overlay, uint64_t id, unsigned action) {
     ExWidget *w;
     if (is_row_id(id)) {
         size_t row = (size_t)(id & 0xffff);
         w = widget_by_id(root, (id >> 16) & 0xffffffffffull);
+        if (!w && overlay) w = widget_by_id(overlay, (id >> 16) & 0xffffffffffull);
         if (action != EX_A11Y_ACTION_CLICK || !w || w->hidden || w->disabled) return -1;
         if ((id & LIST_BIT) && w->type == EX_WIDGET_LIST && row < ex_list_count(w)) { ex_list_press_row(ui, w, row); return 0; }
         if (!(id & LIST_BIT) && w->type == EX_WIDGET_TREE && w->vault && row < ex_vault_row_count(w->vault)) { ex_tree_press_row(w, row); return 0; }
         return -1;
     }
     w = widget_by_id(root, id);
+    if (!w && overlay) w = widget_by_id(overlay, id);
     if (!w || w->hidden || w->disabled) return -1;
     if (action == EX_A11Y_ACTION_CLICK && w->type == EX_WIDGET_BUTTON && w->on_click) { w->on_click(w, w->on_click_user); return 0; }
     if (action == EX_A11Y_ACTION_FOCUS && w->focusable) { ex_ui_set_focus(ui, w); return 0; }

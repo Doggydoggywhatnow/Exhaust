@@ -38,6 +38,7 @@ static char *read_file(const char *rel) {
 /* Runs one case. expect lists the notes (by their path after the move) and their exact text afterwards. */
 static const char *g_filter;
 static int g_expect_failed;     /* the case expects ex_rename_links to report a note it could not handle */
+static int g_resync;            /* the index learns of the move before the links are rewritten, as the indexer can in the program */
 static int active(const char *name) { return !g_filter || !strcmp(g_filter, name); }
 
 static size_t run_case(const char *name, const File *files, size_t nfiles, const Move *moves, size_t nmoves, const File *expect, size_t nexpect, int dry) {
@@ -65,6 +66,7 @@ static size_t run_case(const char *name, const File *files, size_t nfiles, const
         CHECK(ex_platform_rename_noreplace(from, to) == 0);
         mv[i].from = moves[i].from; mv[i].to = moves[i].to;
     }
+    if (g_resync) CHECK(ex_index_sync(w, root, NULL, 0, NULL, NULL, NULL) == 0);
     if (dry) {
         /* the dry run happens after the move too (the index still has the old state); it must not change a byte */
         CHECK(ex_rename_plan(w, &io, mv, nmoves, &rep) == 0);
@@ -113,6 +115,16 @@ int main(int argc, char **argv) {
         File e[] = {{"sub/A.md", "[up](../other/Deep/Note.md) and [root](other/Deep/Note.md) and [web](https://example.com/Note.md)\n"},
                     {"B.md", "[here](other/Deep/Note.md) [wiki]([[x]]) and [[Note]]\n"}};
         run_case("markdown_relative", f, 3, m, 1, e, 2, 0);
+    }
+    /* a rename in place (not a move) with a Markdown link from a folder below: the QA scenario 10_rename_title found it left alone in the program */
+    {
+        File f[] = {{"Home.md", "# Home\n"}, {"Alpha.md", "See [[Home]] and [[Home#Section|the home]].\n"}, {"Box/Beta.md", "Also [Home](../Home.md).\n"}};
+        Move m[] = {{"Home.md", "Home Base.md"}};
+        File e[] = {{"Alpha.md", "See [[Home Base]] and [[Home Base#Section|the home]].\n"}, {"Box/Beta.md", "Also [Home](../Home%20Base.md).\n"}};
+        run_case("markdown_up_rename", f, 3, m, 1, e, 2, 0);
+        g_resync = 1;                                          /* the same after the index has seen the move (the race the QA scenario 10_rename_title found) */
+        run_case("markdown_up_rename_index_moved", f, 3, m, 1, e, 2, 0);
+        g_resync = 0;
     }
     /* URL-encoded links */
     {

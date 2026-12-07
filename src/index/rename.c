@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -110,6 +111,30 @@ static int target_range(const char *text, const ExXLink *l, size_t *ts, size_t *
     }
 }
 
+/* A link the index no longer resolves, matched against the moved files by what it names (-1: none). The program moves the file before this runs on the service
+ * thread, and the indexer can learn of the move first: then a link by path (`[x](../Home.md)`) resolved to nothing and was left pointing at the old name
+ * (found by the QA scenario tests/qa/10_rename_title.qa). A link by path must name the old path (from its note's folder or from the vault); a wikilink its
+ * name, or its path without ".md"; case is ignored for ASCII, as names match. */
+static int moved_by_link(const Moved *m, const char *s_old, const ExXLink *l) {
+    size_t k;
+    if (l->kind == EX_LINK_MD || l->kind == EX_LINK_MD_EMBED) {
+        char *rel = ex_path_normalize(s_old, dir_len(s_old), l->target), *root = ex_path_normalize("", 0, l->target);
+        int hit = -1;
+        for (k = 0; k < m->n && hit < 0; k++) if (path_is(rel, m->from[k]) || path_is(root, m->from[k])) hit = (int)k;
+        free(rel); free(root);
+        return hit;
+    }
+    for (k = 0; k < m->n; k++) {
+        const char *from = m->from[k], *base = base_of(from), *t = l->target;
+        size_t tn = strlen(t), fn = strlen(from), bn = strlen(base), i;
+        if (tn > 3 && !strcmp(t + tn - 3, ".md")) tn -= 3;
+        if (ends_md(from)) { fn -= 3; bn -= 3; }
+        if (tn == bn) { for (i = 0; i < tn && tolower((unsigned char)t[i]) == tolower((unsigned char)base[i]); i++) {} if (i == tn) return (int)k; }
+        if (tn == fn) { for (i = 0; i < tn && tolower((unsigned char)t[i]) == tolower((unsigned char)from[i]); i++) {} if (i == tn) return (int)k; }
+    }
+    return -1;
+}
+
 static int collect_edits(ExIndex *r, const Moved *m, const char *s_old, const char *s_new, const char *text, size_t len, Edits *ed, size_t *nlinks) {
     ExExtract *x = ex_extract(text, len);
     size_t i;
@@ -126,7 +151,11 @@ static int collect_edits(ExIndex *r, const Moved *m, const char *s_old, const ch
         int s_moved = strcmp(s_old, s_new) != 0;
         if (!l->target[0]) continue;
         tid = ex_link_resolve(r, s_old, l->target, l->kind);
-        if (!tid) continue;
+        if (!tid) {                                                   /* the index has already seen the move: match the link to a moved file by what it names */
+            mi = moved_by_link(m, s_old, l);
+            if (mi < 0) continue;
+            tid = m->ids[mi];
+        }
         mi = moved_index(m, tid);
         if (mi < 0 && !(is_md && s_moved)) continue;                 /* neither end moves, or a wikilink (named, not placed) in a note that moves */
         {
@@ -303,23 +332,59 @@ static int rename_impl(ExIndex *r, const ExNoteIO *io, const ExMove *moves, size
     size_t nsrc = 0, cap = 0, i;
     int rc = 0;
     char sql[4096], ids[1200] = "0";
-    size_t o = 1;
+    size_t o = 1, nkeys = 0;
     memset(report, 0, sizeof *report);
     memset(&m, 0, sizeof m);
     m.ids = calloc(n ? n : 1, sizeof *m.ids); m.from = calloc(n ? n : 1, sizeof *m.from); m.to = calloc(n ? n : 1, sizeof *m.to);
     if (!m.ids || !m.from || !m.to) { free(m.ids); free(m.from); free(m.to); return -1; }
     for (i = 0; i < n; i++) {
         int64_t id = ex_index_file_id(r, moves[i].from);
+        /* The indexer may already have seen the move (the program moves the file first): then the old path is gone from the index, the file is known by its
+         * new path, and the links that name the old name resolve to nothing. Record the move under the new path's id (or a number no file has), and find
+         * the notes that link to it by the old name below. */
+        if (!id && write) { id = ex_index_file_id(r, moves[i].to); if (!id) id = -1 - (int64_t)i; nkeys++; }
         if (!id) continue;
         m.ids[m.n] = id; m.from[m.n] = (char *)moves[i].from; m.to[m.n] = (char *)moves[i].to; m.n++;
         if (o < sizeof ids - 24) o += (size_t)snprintf(ids + o, sizeof ids - o, ",%lld", (long long)id);
     }
-    /* sources: the moved notes, and every note with a link whose last part is one of the moved files' names */
+    /* sources: the moved notes, and every note with a link whose last part is one of the moved files' names (the old names too, when the index lost them) */
     snprintf(sql, sizeof sql,
         "SELECT path FROM files WHERE id IN (%s) AND kind = 1 UNION "
-        "SELECT f.path FROM files f WHERE f.kind = 1 AND f.id IN (SELECT l.file_id FROM links l WHERE l.name_key IN (SELECT key FROM names WHERE file_id IN (%s) AND kind IN (0, 2))) ORDER BY 1", ids, ids);
+        "SELECT f.path FROM files f WHERE f.kind = 1 AND f.id IN (SELECT l.file_id FROM links l WHERE l.name_key IN (SELECT key FROM names WHERE file_id IN (%s) AND kind IN (0, 2))%s) ORDER BY 1",
+        ids, ids, nkeys ? " OR l.name_key IN (SELECT value FROM json_each(?1))" : "");
     st = ex_db_prepare(r, sql);
     if (!st) { free(m.ids); free(m.from); free(m.to); return -1; }
+    if (nkeys) {
+        /* a JSON array of the old names' keys */
+        size_t jn = 2, jo = 1;
+        char *json;
+        for (i = 0; i < m.n; i++) jn += strlen(m.from[i]) * 6 + 4;
+        json = malloc(jn);
+        if (json) {
+            json[0] = '[';
+            for (i = 0; i < m.n; i++) {
+                const char *b = base_of(m.from[i]);
+                size_t bl = strlen(b), j;
+                char *key;
+                if (ends_md(b)) bl -= 3;
+                key = ex_name_key(b, bl);
+                if (!key) continue;
+                if (jo > 1) json[jo++] = ',';
+                json[jo++] = '"';
+                for (j = 0; key[j]; j++) {
+                    unsigned char c = (unsigned char)key[j];
+                    if (c == '"' || c == '\\') { json[jo++] = '\\'; json[jo++] = (char)c; }
+                    else if (c < 0x20) jo += (size_t)snprintf(json + jo, 7, "\\u%04x", c);
+                    else json[jo++] = (char)c;
+                }
+                json[jo++] = '"';
+                free(key);
+            }
+            json[jo++] = ']'; json[jo] = 0;
+            sqlite3_bind_text(st, 1, json, -1, SQLITE_TRANSIENT);
+            free(json);
+        }
+    }
     while (sqlite3_step(st) == SQLITE_ROW) {
         if (nsrc == cap) { size_t nc = cap ? cap * 2 : 16; char **a = realloc(sources, nc * sizeof *a); if (!a) break; sources = a; cap = nc; }
         sources[nsrc++] = ex_strdup((const char *)sqlite3_column_text(st, 0));
@@ -333,6 +398,8 @@ static int rename_impl(ExIndex *r, const ExNoteIO *io, const ExMove *moves, size
         Edits ed = {0};
         int mi = -1;
         for (k = 0; k < m.n; k++) if (!strcmp(m.from[k], s_old)) { mi = (int)k; break; }
+        /* a moved note the index already knows by its new path */
+        if (mi < 0 && nkeys) for (k = 0; k < m.n; k++) if (!strcmp(m.to[k], s_old)) { mi = (int)k; s_old = m.from[k]; break; }
         if (retarget && mi >= 0) continue;      /* a merged note is not moved: its own text is not read and its relative links are not changed (it is deleted afterwards) */
         if (mi >= 0) s_new = m.to[mi];
         text = io->read(io->user, write ? s_new : s_old, &len);

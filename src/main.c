@@ -61,6 +61,7 @@
 #include "exhaust_plugins.h"
 #include "exhaust_attach.h"
 #include "exhaust_linkwrite.h"
+#include "exhaust_qa.h"
 
 /* The system font scan runs on a worker thread and hands its result to the UI
  * thread as a message; the queue wakes the UI loop with an SDL event. */
@@ -225,6 +226,7 @@ static void set_cursor_shape(int shape) {
 static unsigned long g_drawn_revision;
 static void host_open_note(void *u, const char *path, size_t offset, int new_tab);
 
+static double g_frame_max_ms;                                                   /* the slowest frame since a QA script reset it */
 static void relayout_and_draw(App *a) {
     int w, h;
     static int log_frames = -1;
@@ -268,6 +270,10 @@ static void relayout_and_draw(App *a) {
         }
     }
     ex_renderer_present(a->r);
+    {   /* the slowest frame of our own work, for a QA script's expect-max-frame */
+        double ms = (double)(t3 - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+        if (ms > g_frame_max_ms) g_frame_max_ms = ms;
+    }
     if (log_frames) {
         double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
         static int slow_only = -1;
@@ -280,8 +286,10 @@ static void relayout_and_draw(App *a) {
 /* ---- a developer's aid: EXHAUST_SCRIPT=file feeds scripted input to the real program (see tools/run_script.sh) ----
  * One command a line: wait MS | move X Y | down X Y | up X Y | rdown X Y | text STRING | key enter|escape|down|tab | shot FILE.ppm | quit.
  * The commands become SDL events, so they take the same path as a person's input. */
-typedef struct Script { char *text; char *next; Uint64 until; int button_down; int active; int window; } Script;     /* window: 0 the main window, n the n-th pop-out (7g) */
+typedef struct Script { char *text; char *next; Uint64 until; int button_down; int active; int window; char *pending; int line_no; int qa_mode; } Script;     /* pending: a QA line that waits (wait-for, within, the steps of a click) */     /* window: 0 the main window, n the n-th pop-out (7g) */
 static Script g_script;
+static ExQa *g_qa;                                                            /* the checks of a QA script (include/exhaust_qa.h, docs/QA.md) */
+static int g_qa_failed;                                                       /* the exit code is 1 when a check failed */
 static char *g_script_drop;                                                   /* the path of the last scripted `drop`: still reachable at exit, so it is no leak */
 
 static void script_start(void) {
@@ -290,6 +298,7 @@ static void script_start(void) {
     g_script.text = ex_platform_read_file(f, NULL);
     g_script.next = g_script.text;
     g_script.active = g_script.text != NULL;
+    g_script.qa_mode = getenv("EXHAUST_QA") != NULL;                          /* the runner (tools/qa_run.c): an unknown command fails, and the end of the script quits */
 }
 
 static void script_shot(App *a, const char *file);
@@ -321,16 +330,124 @@ static char *g_clip_html; static size_t g_clip_html_len;
 static const void *clip_html_cb(void *u, const char *mime, size_t *size) { (void)u; if (strcmp(mime, "text/html") != 0 && strncmp(mime, "text/plain", 10) != 0) { *size = 0; return NULL; } *size = strcmp(mime, "text/html") == 0 ? g_clip_html_len : 5; return strcmp(mime, "text/html") == 0 ? (const void *)g_clip_html : (const void *)"plain"; }
 static void clip_html_free(void *u) { (void)u; SDL_free(g_clip_html); g_clip_html = NULL; g_clip_html_len = 0; }
 
+/* ---- the QA host: what the checks of include/exhaust_qa.h need from the application ---- */
+static ExUi *qa_ui(void *u) { return ((App *)u)->ui; }
+static ExWidget *qa_root(void *u) { return ((App *)u)->root; }
+static ExWidget *qa_overlay(void *u) { App *a = u; return a->panels ? ex_panels_overlay(a->panels) : NULL; }
+static void qa_mouse(void *u, int kind, float x, float y, int clicks) {
+    SDL_Event e;
+    memset(&e, 0, sizeof e);
+    if (kind == EX_QA_MOUSE_MOVE) { e.type = SDL_EVENT_MOUSE_MOTION; e.motion.x = x; e.motion.y = y; e.motion.state = g_script.button_down ? SDL_BUTTON_LMASK : 0; }
+    else {
+        e.type = kind == EX_QA_MOUSE_DOWN || kind == EX_QA_MOUSE_RDOWN ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.button = kind == EX_QA_MOUSE_RDOWN || kind == EX_QA_MOUSE_RUP ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+        e.button.x = x; e.button.y = y; e.button.clicks = (Uint8)clicks; e.button.down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+        if (e.button.button == SDL_BUTTON_LEFT) g_script.button_down = e.button.down;
+    }
+    script_push(u, &e);
+}
+static void qa_text(void *u, const char *utf8) { SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_EVENT_TEXT_INPUT; e.text.text = utf8; script_push(u, &e); }
+static int qa_command(void *u, const char *id) { return ex_commands_run(((App *)u)->commands, id); }
+static void qa_tab(void *u, const char **view, const char **mode, const char **path) {
+    App *a = u;
+    ExId t = a->ws ? ex_ws_group_active(a->ws, ex_ws_active_group(a->ws)) : 0;
+    const ExTab *tab = t ? ex_ws_tab(a->ws, t) : NULL;
+    *view = tab ? tab->view : NULL; *mode = tab ? tab->mode : NULL; *path = tab ? tab->path : NULL;
+}
+static const char *qa_vault(void *u) { App *a = u; return a->vault ? ex_vault_path(a->vault) : NULL; }
+static uint8_t *qa_pixels(void *u, int *w, int *h) { App *a = u; relayout_and_draw(a); return ex_renderer_read_rgb(a->r, w, h); }
+static int qa_color(void *u, const char *token, uint8_t rgb[3]) {
+    App *a = u;
+    int c = ex_color_token_by_name(!strncmp(token, "colors.", 7) ? token + 7 : token);
+    ExColor col;
+    if (c < 0) return 0;
+    col = ex_theme_color(&a->theme, (ExColorToken)c);
+    rgb[0] = col.r; rgb[1] = col.g; rgb[2] = col.b;
+    return 1;
+}
+static ExWidget *qa_widget(ExWidget *w, uint64_t id) {
+    ExWidget *c;
+    for (; w; w = w->next) { if (w->id == id) return w; if ((c = qa_widget(w->first_child, id)) != NULL) return c; }
+    return NULL;
+}
+static int qa_text_point(void *u, uint64_t id, size_t off, float *x, float *y) {
+    App *a = u;
+    ExWidget *w = qa_widget(a->root, id);
+    float h = 0;
+    if (!w && a->panels && ex_panels_overlay(a->panels)) w = qa_widget(ex_panels_overlay(a->panels), id);
+    if (!w || w->type != EX_WIDGET_EDITOR || !w->editor) return 0;
+    ex_editor_offset_point(w->editor, a->r, off, x, y, &h);
+    *y += h / 2;
+    return 1;
+}
+static double qa_max_frame(void *u, int reset) { double m = g_frame_max_ms; (void)u; if (reset) g_frame_max_ms = 0; return m; }
+static ExQa *qa_create(App *a) {
+    ExQaHost h;
+    memset(&h, 0, sizeof h);
+    h.user = a; h.ui = qa_ui; h.root = qa_root; h.overlay = qa_overlay; h.mouse = qa_mouse; h.text = qa_text; h.command = qa_command; h.tab = qa_tab; h.vault = qa_vault;
+    h.pixels = qa_pixels; h.color = qa_color; h.max_frame_ms = qa_max_frame; h.text_point = qa_text_point;
+    return ex_qa_create(&h);
+}
+
+static void script_quit(void) { SDL_Event q; memset(&q, 0, sizeof q); q.type = SDL_EVENT_QUIT; SDL_PushEvent(&q); }
+
+/* The end of a script, or its quit: say how many checks passed; a QA run (EXHAUST_QA) also quits at the end, an old script just stops feeding input. */
+static void script_finish(App *a, int quit) {
+    (void)a;
+    g_script.active = 0;
+    if (g_qa && (g_script.qa_mode || ex_qa_checks(g_qa) > 0)) fprintf(stderr, "QA PASS: %d checks\n", ex_qa_checks(g_qa));
+    if (quit || g_script.qa_mode) script_quit();
+}
+
+/* A check failed: say where and why, keep a picture and the tree for the runner (EXHAUST_QA_OUT), and quit with exit code 1. */
+static void qa_fail(App *a, const char *line, const char *why) {
+    const char *out = getenv("EXHAUST_QA_OUT");
+    fprintf(stderr, "QA FAIL at line %d: %s\n    %s\n", g_script.line_no, line, why);
+    if (out && *out) {
+        char path[2048];
+        char *d = g_qa ? ex_qa_dump(g_qa) : NULL;
+        FILE *f;
+        snprintf(path, sizeof path, "%s/fail.ppm", out);
+        script_shot(a, path);
+        snprintf(path, sizeof path, "%s/fail-tree.txt", out);
+        if ((f = fopen(path, "wb")) != NULL) { if (d) fputs(d, f); fclose(f); }
+        free(d);
+    }
+    g_qa_failed = 1;
+    g_script.active = 0;
+    g_script.pending = NULL;
+    script_quit();
+}
+
 static void script_step(App *a) {
     char *line, *end;
     SDL_Event e;
     float x = 0, y = 0;
     if (!g_script.active || SDL_GetTicks() < g_script.until) return;
-    if (!g_script.next || !*g_script.next) { g_script.active = 0; return; }
+    if (!g_script.pending && (!g_script.next || !*g_script.next)) { script_finish(a, 0); return; }
     SDL_SetModState(0);
-    line = g_script.next;
-    end = strchr(line, '\n');
-    if (end) { *end = 0; g_script.next = end + 1; } else g_script.next = line + strlen(line);
+    if (g_script.pending) line = g_script.pending;
+    else {
+        for (;;) {   /* blank lines and # comments are passed over at once */
+            const char *s;
+            line = g_script.next;
+            end = strchr(line, '\n');
+            if (end) { *end = 0; g_script.next = end + 1; } else g_script.next = line + strlen(line);
+            if (end && end > line && end[-1] == '\r') end[-1] = 0;
+            g_script.line_no++;
+            for (s = line; *s == ' ' || *s == '\t'; s++) {}
+            if ((*s && *s != '#') || !*g_script.next) break;
+        }
+    }
+    {   /* the QA commands first (click by name, expect ..., within ...); the rest below are the old input commands */
+        Uint64 next = 0;
+        int r;
+        if (!g_qa) g_qa = qa_create(a);
+        r = g_qa ? ex_qa_step(g_qa, line, g_script.line_no, SDL_GetTicks(), &next) : EX_QA_UNKNOWN;
+        g_script.pending = r == EX_QA_AGAIN ? line : NULL;
+        if (r == EX_QA_AGAIN || r == EX_QA_DONE) { if (next > SDL_GetTicks()) g_script.until = next; return; }
+        if (r == EX_QA_FAIL) { qa_fail(a, line, ex_qa_error(g_qa)); return; }
+    }
     memset(&e, 0, sizeof e);
     if (!strncmp(line, "wait ", 5)) g_script.until = SDL_GetTicks() + (Uint64)atoi(line + 5);
     else if (!strncmp(line, "move ", 5) && sscanf(line + 5, "%f %f", &x, &y) == 2) {
@@ -379,7 +496,12 @@ static void script_step(App *a) {
         }
         k = !strcmp(name, "enter") ? SDLK_RETURN : !strcmp(name, "escape") ? SDLK_ESCAPE : !strcmp(name, "down") ? SDLK_DOWN : !strcmp(name, "up") ? SDLK_UP :
             !strcmp(name, "left") ? SDLK_LEFT : !strcmp(name, "right") ? SDLK_RIGHT : !strcmp(name, "tab") ? SDLK_TAB : !strcmp(name, "space") ? SDLK_SPACE :
-            !strcmp(name, "comma") ? SDLK_COMMA : !strcmp(name, "period") ? SDLK_PERIOD : !strcmp(name, "f10") ? SDLK_F10 : !strcmp(name, "menu") ? SDLK_APPLICATION : (strlen(name) == 1 ? (SDL_Keycode)name[0] : SDLK_UNKNOWN);
+            !strcmp(name, "comma") ? SDLK_COMMA : !strcmp(name, "period") ? SDLK_PERIOD : !strcmp(name, "f10") ? SDLK_F10 : !strcmp(name, "menu") ? SDLK_APPLICATION :
+            !strcmp(name, "home") ? SDLK_HOME : !strcmp(name, "end") ? SDLK_END : !strcmp(name, "pageup") ? SDLK_PAGEUP : !strcmp(name, "pagedown") ? SDLK_PAGEDOWN :
+            !strcmp(name, "backspace") ? SDLK_BACKSPACE : !strcmp(name, "delete") ? SDLK_DELETE : !strcmp(name, "minus") ? SDLK_MINUS : !strcmp(name, "plus") ? SDLK_PLUS :
+            !strcmp(name, "slash") ? SDLK_SLASH : (name[0] == 'f' && name[1] >= '1' && name[1] <= '9' && atoi(name + 1) <= 12) ? (SDL_Keycode)(SDLK_F1 + atoi(name + 1) - 1) :
+            (strlen(name) == 1 ? (SDL_Keycode)name[0] : SDLK_UNKNOWN);
+        if (k == SDLK_UNKNOWN && g_script.qa_mode) { qa_fail(a, line, "this key name is not known (docs/QA.md lists them)"); return; }
         e.type = SDL_EVENT_KEY_DOWN; e.key.key = k; e.key.mod = mod; e.key.down = true;
         SDL_SetModState(mod);                                                          /* the editor reads the modifiers from the keyboard state, not from the event: a scripted Ctrl+V needs both */
         g_script.until = SDL_GetTicks() + 60;                                          /* the state stays until the next step, which clears it */
@@ -412,7 +534,8 @@ static void script_step(App *a) {
         SDL_PushEvent(&c);
     } else if (!strncmp(line, "shot ", 5)) {
         script_shot(a, line + 5);
-    } else if (!strcmp(line, "quit")) { SDL_Event q; memset(&q, 0, sizeof q); q.type = SDL_EVENT_QUIT; SDL_PushEvent(&q); }
+    } else if (!strcmp(line, "quit")) { script_finish(a, 1); }
+    else if (g_script.qa_mode) qa_fail(a, line, "this is not a command of the script (docs/QA.md lists them)");
 }
 
 static void set_label(ExWidget *w, const char *text) {
@@ -3798,7 +3921,8 @@ static void sync_title(App *a) {
             size_t len = 0;
             char *typed = ex_buffer_text(ex_doc_buffer(t->doc), &len), name[300];
             note_name_of(t->path, name, sizeof name);
-            if (typed && strcmp(typed, name)) { free(typed); title_commit(t, 0); continue; }   /* clicked elsewhere or switched away: the rename is made */
+            if (typed && strcmp(typed, name)) { free(typed); t->was_focused = 0; title_commit(t, 0); continue; }   /* clicked elsewhere or switched away: the rename is made, once (was_focused is cleared first: the
+                                                                                                                       * `continue` skipped it, so every frame made the rename again and rebuilt its "Update links?" dialog, and a click on it never landed: found by the QA scenarios) */
             free(typed);
         }
         if (!t->was_focused && focused && t->path[0]) {                                     /* typing in the title: the whole name comes back, wrapping, in place of the line cut with "..." (ISSUES 138) */
@@ -4180,13 +4304,13 @@ static void script_shot(App *a, const char *file) {
 
 /* The screen reader interface of every window (7h): the actions the operating system asked for are done, and while a screen reader is attached the tree
  * is brought up to date from the widgets a few times a second. */
-static void a11y_window(ExA11yAdapter *ad, ExUi *ui, ExWidget *root, SDL_Window *win) {
+static void a11y_window(ExA11yAdapter *ad, ExUi *ui, ExWidget *root, ExWidget *overlay, SDL_Window *win) {
     ExA11yActionReq req;
     if (!ad) return;
-    while (ex_a11y_adapter_poll(ad, &req)) ex_ui_a11y_action(ui, root, req.id, req.action);
+    while (ex_a11y_adapter_poll(ad, &req)) ex_ui_a11y_action_with(ui, root, overlay, req.id, req.action);
     if (ex_a11y_adapter_wants_update(ad, (uint64_t)SDL_GetTicks())) {
         int x = 0, y = 0, w = 0, h = 0;
-        ex_ui_a11y_sync(ui, root, ex_a11y_adapter_tree(ad));
+        ex_ui_a11y_sync_with(ui, root, overlay, ex_a11y_adapter_tree(ad));          /* the dialogs and popups too (overlay) */
         SDL_GetWindowPosition(win, &x, &y);
         SDL_GetWindowSize(win, &w, &h);
         ex_a11y_adapter_set_window_bounds(ad, x, y, w, h);
@@ -4201,8 +4325,9 @@ static void a11y_window(ExA11yAdapter *ad, ExUi *ui, ExWidget *root, SDL_Window 
 
 static void a11y_pass(App *a) {
     size_t i;
-    a11y_window(a->a11y, a->main_ui, a->main_root, ex_renderer_window(a->main_r));
-    for (i = 0; i < a->npops; i++) a11y_window(ex_popwin_a11y(a->pops[i]), ex_popwin_ui(a->pops[i]), ex_popwin_root(a->pops[i]), ex_renderer_window(ex_popwin_renderer(a->pops[i])));
+    ExPanels *mp = a->panels ? a->panels : a->saved_panels;                       /* the main window's dialogs (a pop-out window has none) */
+    a11y_window(a->a11y, a->main_ui, a->main_root, mp ? ex_panels_overlay(mp) : NULL, ex_renderer_window(a->main_r));
+    for (i = 0; i < a->npops; i++) a11y_window(ex_popwin_a11y(a->pops[i]), ex_popwin_ui(a->pops[i]), ex_popwin_root(a->pops[i]), NULL, ex_renderer_window(ex_popwin_renderer(a->pops[i])));
 }
 
 /* Notes events: saves, failures, outside changes. */
@@ -4705,7 +4830,7 @@ static int run_vault_manager(void) {
             }
         }
         ex_vaultscreen_update(screen);
-        a11y_window(a11y, ui, ex_vaultscreen_root(screen), ex_renderer_window(r));
+        a11y_window(a11y, ui, ex_vaultscreen_root(screen), NULL, ex_renderer_window(r));
         ex_renderer_size(r, &w, &h);
         ex_ui_layout(ui, ex_vaultscreen_root(screen), (float)w, (float)h);
         ex_renderer_clear(r, ex_theme_color(&theme, EX_COLOR_BACKGROUND));
@@ -5267,6 +5392,7 @@ int main(int argc, char **argv) {
     free(g_first_folder);
     ex_ui_free(app.ui);
     ex_theme_free(&app.theme);
+    ex_qa_free(g_qa);
     ex_renderer_destroy(app.r);
-    return 0;
+    return g_qa_failed ? 1 : 0;
 }

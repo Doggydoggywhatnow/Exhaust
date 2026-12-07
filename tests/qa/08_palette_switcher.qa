@@ -1,0 +1,22 @@
+title: the command palette runs a command by name, and the quick switcher opens a note by name
+open: Home.md
+file: Home.md
+| Home
+file: Alpha.md
+| Alpha body
+script:
+wait-for edit:Home.md 5000
+key mod+o
+within 2000 expect list-item:~Home
+type "alph"
+within 2000 expect list-item:~Alpha
+expect-not list-item:~Home
+key enter
+within 2000 expect-path Alpha.md
+within 2000 expect-not list-item:~Alpha
+key mod+p
+within 2000 expect list-item:~Settings
+type "toggle reading view"
+within 2000 expect "list-item:~Toggle reading view"
+key enter
+within 2000 expect-mode reading

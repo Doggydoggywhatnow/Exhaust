@@ -1,0 +1,17 @@
+title: Ctrl+B makes the selection bold, Ctrl+L checks a task, and the file gets exactly those changes
+open: Home.md
+file: Home.md
+| word
+| - [ ] buy milk
+script:
+wait-for edit:Home.md 5000
+key ctrl+home
+key shift+end
+key mod+b
+within 1000 expect-value edit:Home.md "**word**\n- [ ] buy milk\n"
+key down
+key mod+l
+within 1000 expect-value edit:Home.md "**word**\n- [x] buy milk\n"
+within 8000 expect-file-is Home.md "**word**\n- [x] buy milk\n"
+key mod+z
+within 1000 expect-value edit:Home.md "**word**\n- [ ] buy milk\n"

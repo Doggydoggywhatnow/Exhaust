@@ -1,0 +1,24 @@
+title: Delete in a note's right-click menu asks first; Cancel keeps the note, Delete removes it, and the dialog is readable by a screen reader
+open: Home.md
+file: Home.md
+| Home
+file: Alpha.md
+| Alpha body
+script:
+wait-for tree-item:Alpha.md 5000
+rclick tree-item:Alpha.md
+within 2000 expect button:Delete
+click button:Delete
+within 2000 expect button:Cancel
+expect-file Alpha.md
+click button:Cancel
+within 2000 expect-not button:Cancel
+expect-file Alpha.md
+rclick tree-item:Alpha.md
+within 2000 expect button:Delete
+click button:Delete
+within 2000 expect button:Cancel
+click button:Delete
+within 3000 expect-no-file Alpha.md
+within 3000 expect-not tree-item:Alpha.md
+expect-file Home.md

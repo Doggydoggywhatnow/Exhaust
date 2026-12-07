@@ -60,7 +60,7 @@ Priority: **P1** add soon after 0.1.0 (cheap and protects users), **P2** add as 
 
 ### Safety of users' notes (highest value)
 
-- [ ] **T-SAFE-01 (P1)** Write invariant: run a scripted session (open, browse, search, change settings, sort, run the graph) on a fixture vault with the write log on, and assert no note file's bytes or modified time changed.
+- [ ] **T-SAFE-01 (P1)** (partly covered since 2026-12-07 by the QA scenario `tests/qa/06_no_writes.qa`: views, modes, sidebars, the graph and settings, file bytes compared; not yet search, sorting or modified times) Write invariant: run a scripted session (open, browse, search, change settings, sort, run the graph) on a fixture vault with the write log on, and assert no note file's bytes or modified time changed.
 - [ ] **T-SAFE-02 (P1)** Never reformat: for a table of frontmatter files (odd indentation, comments, quotes, CRLF, BOM, duplicate-looking keys, unknown keys), change one property and assert every other byte is identical.
 - [ ] **T-SAFE-03 (P1)** Atomic write: inject a failure at each step (temp file write, flush, rename) and assert the original note is intact and the text survives in the journal.
 - [ ] **T-SAFE-04 (P1)** Crash safety: type in a test harness, `kill -9` after 1 second, relaunch, assert all text is restored (uses the recovery journal in `docs/formats.md`; `ctest -R autosave_crash` in sub-slice 2b is the 0.1.0 version of this test).

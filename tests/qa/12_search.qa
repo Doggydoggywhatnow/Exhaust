@@ -1,0 +1,18 @@
+title: the search pane finds text in the vault, and a double click on a result opens the note (a single click only selects it: ISSUES)
+open: Home.md
+file: Home.md
+| # Home
+file: Alpha.md
+| Alpha text mentions a pelican
+file: Box/Beta.md
+| Nothing to see
+script:
+wait-for edit:Home.md 5000
+click button:Search
+within 2000 expect-focus edit:Search
+type "pelican"
+within 5000 expect "list-item:Alpha text mentions a pelican"
+expect-not list-item:~Nothing
+expect-count "list:Search results" 1
+dclick "list-item:Alpha text mentions a pelican"
+within 2000 expect-path Alpha.md

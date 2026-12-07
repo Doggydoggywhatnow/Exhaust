@@ -1,0 +1,16 @@
+title: Ctrl+N opens a new note with its title focused; the typed name names it, Enter goes on to the text, and the file is written with the text
+open: Home.md
+file: Home.md
+| Home
+script:
+wait-for edit:Home.md 5000
+key mod+n
+within 2000 expect-focus "Note title"
+within 2000 expect-value "Note title" Untitled
+type "Groceries"
+key enter
+within 2000 expect-path Groceries.md
+within 2000 expect-focus edit:Groceries.md
+type "milk"
+within 8000 expect-file-is Groceries.md milk
+expect-no-file Untitled.md

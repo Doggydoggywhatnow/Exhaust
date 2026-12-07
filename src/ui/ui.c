@@ -335,6 +335,9 @@ void ex_tree_set_rename_handler(ExWidget *w, int (*fn)(ExWidget *, const char *,
     w->on_tree_rename_user = user;
 }
 
+static float tree_row_h(ExUi *ui, const ExWidget *w);
+float ex_tree_row_height(ExUi *ui, const ExWidget *w) { return tree_row_h(ui, w); }
+
 static float tree_row_h(ExUi *ui, const ExWidget *w) {
     ExFontMetrics m;
     ExFont *f = ex_ui_font(ui, w->font_token, 0);

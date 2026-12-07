@@ -179,6 +179,8 @@ void ex_editor_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, int focused, i
 /* Geometry for tests and for placing the IME candidate window: the caret of the
  * primary selection in pixels (window coordinates), after the last draw or layout. */
 void ex_editor_caret_rect(ExEditor *e, ExRenderer *r, float *x, float *y, float *w, float *h);
+/* Where the character at a byte offset is drawn: its left edge, the top of its row, the row's height (for QA scripts). */
+void ex_editor_offset_point(ExEditor *e, ExRenderer *r, size_t off, float *x, float *y, float *h);
 float ex_editor_scroll_y(const ExEditor *e);
 /* A header of this height (pixels) sits above the first row and scrolls with the text (the inline title): the scroll position counts it. */
 void ex_editor_set_head(ExEditor *e, float px);

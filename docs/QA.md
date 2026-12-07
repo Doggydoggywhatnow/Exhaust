@@ -1,0 +1,91 @@
+# QA scenarios: checking the real program without a person
+
+Unit tests check functions; they passed while the real program lost a mouse click on a dialog, kept a dialog out of the screen reader's tree and left links pointing at a renamed note (ISSUES 141 to 143, all found by the scenarios below on their first run). A **QA scenario** starts the real `exhaust` binary on a fresh vault, drives it with real mouse and key events at the places where widgets are drawn, and checks what a person would check: what is on screen, what the accessibility tree says, what the files on disk hold, which note is open, which colours were drawn and how long frames took.
+
+## Running
+
+```bash
+build-rel/qa_run build-rel/exhaust tests/qa
+```
+
+```bash
+build-rel/qa_run --keep /tmp/qa --filter rename build-rel/exhaust tests/qa
+```
+
+- `ctest -R qa_scenarios` runs every `.qa` file in `tests/qa` (on Linux, Windows and macOS: the runner is portable C on SDL's process functions); `ctest -R qa_runner_fails` checks that the runner reports a failing check (`tests/qa_selftest`); `ctest -R qa_module` tests the command engine on a stand-in host.
+- Options: `--keep DIR` keeps each scenario's folder (vault, config, output, failure artifacts), `--filter TEXT` runs files whose name contains TEXT, `--timeout S` (default 90) per scenario, `--verbose` prints the program's output.
+- On a failure the runner prints `QA FAIL at line N: <the line>` and why (similar names are listed when a target is not found), and keeps `fail.ppm` (a screenshot) and `fail-tree.txt` (the accessibility tree) in the scenario's folder.
+- Each scenario has its own vault and its own empty config, data, cache and home folders, the dummy video driver and the software renderer: nothing from an earlier run or from your own settings leaks in.
+
+## A `.qa` file
+
+```
+title: renaming a note from its title updates the links to it
+open: Home.md
+file: Home.md
+| # Home
+file: Box/Beta.md
+| Also [Home](../Home.md).
+env: NAME=value
+dir: Empty folder
+script:
+wait-for edit:Home.md 5000
+click "Note title"
+key end
+type " Base"
+key enter
+within 2000 expect "button:Update links"
+click "button:Update links"
+within 5000 expect-file-has Box/Beta.md "Home%20Base.md"
+```
+
+Headers come first: `title:`, `open:` (the note to open, `EXHAUST_OPEN`), `file: PATH` followed by its lines, each starting with `| `, `dir: PATH`, `env: NAME=value`. Everything after `script:` is the script; line numbers in messages are the `.qa` file's own. `#` starts a comment.
+
+## Targets
+
+A target finds a node of the accessibility tree (the same tree a screen reader reads, dialogs and popups included):
+
+| Target | Finds |
+| --- | --- |
+| `Save` | a node named exactly "Save" |
+| `button:Save` | a button named "Save" (roles as `dump` prints them: `window`, `group`, `label`, `button`, `text-input` (or `edit`), `list`, `list-item`, `tree`, `tree-item`, `tab-list`, `tab`; a popup menu's entries are buttons) |
+| `~save` | a name containing "save", case ignored |
+| `list-item:~Home` | a list item whose name contains "Home" |
+| `button` | any button |
+| `focus` | the focused node |
+| `button:Close#2` | the second match |
+
+Quote a target or a text with spaces: `click "button:Update links"`, `type "two words"`. Escapes: `\n`, `\t`, `\"`, `\\`.
+
+## Commands
+
+**Acting.** `click T`, `rclick T`, `dclick T`, `hover T` (real mouse events at the centre of the node; a node outside its scroll box is scrolled into view first; a row with no box is pressed through the tree); `click-text T TEXT [N]`, `rclick-text`, `dclick-text` (the mouse on the Nth occurrence of TEXT in an editor); `press T` and `focus-on T` (the accessibility actions); `type TEXT` (one text event per character, as a keyboard sends them); `key NAME` or `key MODS+NAME` (`key ctrl+e`, `key mod+n`, `key shift+tab`, `key end`, `key f2`); `command ID` (runs a command of the registry and fails if it is not available); `wait MS`; the older commands of `EXHAUST_SCRIPT` (`move`, `down`, `up`, `wheel`, `drop`, `clipimage`, `shot`, ...) work too.
+
+**Waiting.** `wait-for T [MS]` (default 5000), `wait-gone T [MS]`, and `within MS CHECK`, which retries any check until it passes or the time is up.
+
+**Checking.** `expect T`, `expect-not T`, `expect-count T N`, `expect-focus T`; `expect-value T TEXT`, `expect-value-has T TEXT`, `expect-value-lacks T TEXT` (an edit's value is its text, a label's its text); `expect-view NAME` (`note`, `graph`, `canvas`, `settings`, ...), `expect-mode NAME` (`source`, `live`, `reading`), `expect-path PATH` (the active tab's file); `expect-file P`, `expect-no-file P`, `expect-file-has P TEXT`, `expect-file-lacks P TEXT`, `expect-file-is P TEXT` (the whole file, byte for byte); `expect-drawn T` (at least two colours inside the node's box: something was drawn), `expect-color T TOKEN` and `expect-no-color T TOKEN` (a theme colour token such as `colors.link` drawn inside the box); `reset-frames` and `expect-max-frame MS` (the longest frame since the reset, our own code, `EXHAUST_FRAME_LOG`'s number). `dump [FILE]` writes the tree; `log TEXT` prints.
+
+The script ends with `QA PASS: N checks` and exit code 0 when every line ran; the first failure ends it with exit code 1.
+
+## The scenarios (`tests/qa`)
+
+| File | What it proves |
+| --- | --- |
+| `01_startup` | the window opens with the note, the ribbon, the tree and the sidebars, each drawn |
+| `02_typing_saves` | typed text reaches the file; undo takes it back |
+| `03_reading_mode` | Ctrl+E and the header button switch live preview and reading |
+| `04_ribbon_views` | graph, settings and a canvas open from the ribbon; a typed card is saved |
+| `05_explorer_open` | the file tree opens notes and folders |
+| `06_no_writes` | browsing views, modes, sidebars, graph and settings never writes a note (T-SAFE-01) |
+| `07_new_note` | Ctrl+N, the title names the note, Enter goes to the text, the file is written |
+| `08_palette_switcher` | the command palette runs a command; the quick switcher opens a note |
+| `09_links_backlinks` | a click on a link opens the note; backlinks list the linking note; back and forward |
+| `10_rename_title` | renaming from the title renames the file and rewrites wikilinks and Markdown links |
+| `11_formatting_tasks` | Ctrl+B and Ctrl+L change exactly the expected bytes |
+| `12_search` | search finds text, a result opens the note |
+| `13_settings_switch` | a settings switch is written to `settings.ini`, unknown keys kept |
+| `14_delete_dialog` | Delete asks first; Cancel keeps, Delete removes; the dialog is in the tree |
+
+## For agents
+
+Write a scenario for every feature you build or fix, in the same commit, and run it before you say the feature works. Start with `dump` to see the names the tree gives; prefer names and roles a screen reader would read over coordinates. A scenario that cannot find a control by name has found an accessibility bug: fix the name, not the scenario. A new scenario must be able to fail: break the feature for a minute and watch it fail. The engine is `src/ui/qa.c` (`include/exhaust_qa.h`), the host callbacks are `qa_*` in `src/main.c`, the runner is `tools/qa_run.c`.

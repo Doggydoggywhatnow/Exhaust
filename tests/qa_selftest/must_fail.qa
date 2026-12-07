@@ -1,0 +1,7 @@
+title: the runner must report a failed check (ctest qa_runner_fails expects this scenario to fail)
+open: Home.md
+file: Home.md
+| Home
+script:
+wait-for edit:Home.md 5000
+expect-file-has Home.md "text that is not in the note"

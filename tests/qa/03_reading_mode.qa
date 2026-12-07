@@ -1,0 +1,18 @@
+title: Ctrl+E and the pane header's button switch a note between live preview and reading
+open: Home.md
+file: Home.md
+| # Home
+|
+| Some **bold** text and [[Alpha]].
+file: Alpha.md
+| Alpha
+script:
+wait-for edit:Home.md 5000
+key mod+e
+within 2000 expect-mode reading
+within 2000 expect-value-has label:Home.md "Some bold text and Alpha."
+expect-not edit:Home.md
+click "Toggle reading view"
+within 2000 expect-mode live
+within 2000 expect edit:Home.md
+expect-file-is Home.md "# Home\n\nSome **bold** text and [[Alpha]].\n"

@@ -3889,6 +3889,24 @@ void ex_editor_scroll_smooth(ExEditor *e, float dy) {
 
 /* ---- drawing ---- */
 
+/* Where the character at an offset is drawn: its left edge, the top of its row and the row's height (for QA scripts that click on text: docs/QA.md). Not for the
+ * cells of a drawn table or a block that is drawn as a picture (they are not drawn as source). */
+void ex_editor_offset_point(ExEditor *e, ExRenderer *r, size_t off, float *x, float *y, float *h) {
+    size_t line, seg;
+    int lh;
+    WrapLine wl;
+    if (e->pe.on && pe_alive(e)) { ex_editor_offset_point(e->pe.fe, r, off, x, y, h); return; }
+    lh = line_height_px(e, r);
+    geometry(e, r);
+    if (off > ex_buffer_size(buf(e))) off = ex_buffer_size(buf(e));
+    line = ex_buffer_line_of_offset(buf(e), off);
+    seg = seg_of(e, r, line, off, &wl);
+    if (x) *x = e->vx + (float)pad_e(e, r) + x_of(e, r, line, off) - wl.x[seg];
+    wl_free(&wl);
+    if (y) *y = e->vy + (float)(vrow_of_line(e, line) + seg_row(e, line, seg)) * (float)lh - ts(e);
+    if (h) *h = (float)lh;
+}
+
 void ex_editor_caret_rect(ExEditor *e, ExRenderer *r, float *x, float *y, float *w, float *h) {
     if (e->pe.on && pe_alive(e)) { ex_editor_caret_rect(e->pe.fe, r, x, y, w, h); return; }
     ExSel p;

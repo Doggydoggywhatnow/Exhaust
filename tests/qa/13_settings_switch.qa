@@ -1,0 +1,19 @@
+title: a switch on a settings page changes its state, is written to settings.ini, and keeps the vault's other settings
+open: Home.md
+file: Home.md
+| Home
+file: .exhaust/settings.ini
+| [editor]
+| future_key_from_a_newer_version = 42
+script:
+wait-for edit:Home.md 5000
+click Settings
+within 2000 expect button:Editor
+click button:Editor
+within 2000 expect "button:Fold lists: on"
+click "button:Fold lists: on"
+within 2000 expect "button:Fold lists: off"
+within 5000 expect-file-has .exhaust/settings.ini "fold_indent = false"
+expect-file-has .exhaust/settings.ini "future_key_from_a_newer_version = 42"
+click "button:Fold lists: off"
+within 2000 expect "button:Fold lists: on"

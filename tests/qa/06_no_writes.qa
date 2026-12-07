@@ -1,0 +1,36 @@
+title: looking around (views, modes, sidebars, the graph, settings) never writes a note
+open: Home.md
+file: Home.md
+| ---
+| tags:   [ a,  b ]
+| odd:    "spacing kept"
+| ---
+| # Home
+|
+| *   a list   with   odd   spacing
+| - [ ] a task
+| [[Alpha]]  [[Missing]]
+file: Alpha.md
+| Alpha
+script:
+wait-for edit:Home.md 5000
+key mod+e
+wait 300
+key mod+e
+wait 300
+click tree-item:Alpha.md
+wait 300
+click "Graph view"
+wait 800
+click Settings
+wait 300
+click "Close settings"
+click "Show or hide the left sidebar"
+click "Show or hide the right sidebar"
+click "Show or hide the left sidebar"
+click "Show or hide the right sidebar"
+command app.go-to-previous-tab
+wait 2500
+expect-file-is Home.md "---\ntags:   [ a,  b ]\nodd:    \"spacing kept\"\n---\n# Home\n\n*   a list   with   odd   spacing\n- [ ] a task\n[[Alpha]]  [[Missing]]\n"
+expect-file-is Alpha.md "Alpha\n"
+expect-no-file Missing.md

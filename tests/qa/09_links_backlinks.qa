@@ -1,0 +1,20 @@
+title: a click on a link opens the note, its backlinks list the note that links to it, and back returns
+open: Home.md
+file: Home.md
+| Intro line.
+|
+| [[Alpha]] is linked from here.
+file: Alpha.md
+| Alpha body
+script:
+wait-for edit:Home.md 5000
+# the caret stays on the first line, so the link on the third is drawn as a link and a click follows it
+click-text edit:Home.md Alpha
+within 2000 expect-path Alpha.md
+within 3000 expect "list:Linked mentions"
+within 5000 expect list-item:~Home
+click "Navigate back"
+within 2000 expect-path Home.md
+click "Navigate forward"
+within 2000 expect-path Alpha.md
+expect-file-is Home.md "Intro line.\n\n[[Alpha]] is linked from here.\n"
