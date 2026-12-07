@@ -34,7 +34,7 @@ Written 2026-12-05 by an agent session (the one that built W7 to W9 and R1 to R3
 | G9 | Window management: pop-outs lack parity; stacked tabs not drawn; no *Move to right sidebar* | Depth | M | D10 | |
 | G10 | Properties and suggestions leftovers | Depth | S | ISSUES 107, 110, 114 | |
 | G11 | Graph leftovers | Depth | S | ISSUES 33, 46 | |
-| G12 | Mermaid: 7 diagram kinds and plain drawing | Parity and depth | M to L | D5 | |
+| G12 | Mermaid: 22 diagram kinds (2026-12-07); the long tail of Mermaid's newest kinds and some drawing left | Parity and depth | S to M | D5 | |
 | G13 | Highlight colours (new in Obsidian) are not in the spec | Parity | S | not planned | |
 | G14 | Math is source in the editor; inline equations can overlap | Depth | M | D5 | |
 | G15 | Images: animated GIF and WebP show one frame; SVG is partial | Depth | S to M | ISSUES 60 | |
@@ -201,6 +201,8 @@ Built beyond the help (filters, groups, forces, arrows, local graph with depth, 
 ### G12. Mermaid
 
 **Obsidian:** the whole of Mermaid (the help names flow charts, sequence diagrams and timelines among a long list) **and links to notes inside a diagram** (a class that makes a node an internal link). **Exhaust:** a hand-written renderer for **seven** kinds: flowchart, sequence, class, state, ER, pie and gantt (6d-ii and 6d-iii). Everything else (timeline, mind map, git graph, user journey, quadrant chart, XY chart, C4, sankey, block diagrams, requirement and architecture diagrams and the newer ones) shows the source or an error. And the seven are plainer than the original (ISSUES 67 and 68): links are straight lines with no curves; `classDef`, `style`, `linkStyle` and `click` are **read and ignored**; no `title`; labels drop `<b>` and `<i>`; sequence `rect` and `box` have no colour; gantt accepts only `YYYY-MM-DD`, skips no weekends, has no today line; class diagrams have no namespaces or notes; a diagram wider than the page is shrunk until its text is small; diagrams are laid out **on the interface thread**, three a pass. The editor shows the source (a rendered block draws it in live preview since the blocks work). **Size** M to L (each new kind is its own layout engine; no JavaScript engine is allowed, so none can be borrowed). **Planned in:** D5 for the styling and later kinds. **Honest note:** this is a long tail; each new kind serves few users, so it should be paced by what the owner's own notes use.
+
+**Update 2026-12-07 (the owner: "make mermaid as robust as it is in obsidian"):** Exhaust now draws **22 kinds**: the seven above plus mind map, timeline, user journey, quadrant chart, git graph, XY chart, requirement, sankey, packet, kanban, block, radar, C4, architecture and treemap, and every example of each in Mermaid's own documentation parses. The seven gained `classDef`, `class`, `:::`, `style`, `linkStyle`, titles, curved links, coloured `rect` and `box`, subgraphs as blocks, `click` and `class X internal-link`, and the full gantt date handling (ISSUES 67, 68). Left: ISSUES 67, 68 and 140 (simpler layouts for C4 and architecture, no icon packs, no `<b>`/`<i>` in labels, layout on the interface thread). Not built because Obsidian's Mermaid lacks them: zenuml and the newest proposal kinds (ISSUES 140).
 
 ### G13. Highlight colours (not in the spec at all)
 

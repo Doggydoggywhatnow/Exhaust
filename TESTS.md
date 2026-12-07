@@ -222,7 +222,7 @@ Priority: **P1** add soon after 0.1.0 (cheap and protects users), **P2** add as 
 - [ ] **T-PDF-01 (P2)** PDF export: the file parses, has the expected page count for each page size, landscape and margin option, and is always light-styled.
 - [ ] **T-EMB-01 (P2)** Every embed form (note, heading, block, list, canvas, image size, PDF page and height) against a golden; recursive embeds stop at a set depth.
 - [ ] **T-MATH-01 (P2)** One golden per supported LaTeX feature (fractions, roots, scripts, matrices, big operators, accents, text); unsupported commands show an error, not a crash.
-- [ ] **T-MMD-01 (P2)** One golden per Mermaid diagram type, and invalid diagrams show the source with an error.
+- [x] **T-MMD-01 (P2)** One golden per Mermaid diagram type, and invalid diagrams show the source with an error. *(2026-12-07: goldens for all 22 kinds in `tests/data/mermaid/`, checked by `mermaid_basic` and `mermaid_more`; each kind has error cases; the reading view shows the source with the message.)*
 - [ ] **T-IMP-01 (P2)** One sample export per importer; check names, links, attachments, dates and that re-importing is safe.
 - [ ] **T-FMT-01 (P2)** Format converter is idempotent and changes only `alias`, `tag` and `cssclass`.
 - [ ] **T-TPL-01 (P2)** Moment-style date tokens table, daily-note names across month and year ends and leap days, unique-note names never colliding.
