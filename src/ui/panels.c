@@ -695,7 +695,7 @@ void ex_panels_pointer(ExPanels *p, ExWidget *root, float x, float y, int ctrl) 
         const char *hp = ex_graphview_hover_path(w, &kind);
         if (hp && kind == EX_GRAPH_NOTE) { snprintf(target, sizeof target, "\x01%s", hp); need = "ctrl_required_graph"; found = 1; }
     } else if (w && w->type == EX_WIDGET_EDITOR && w->editor && ex_ui_renderer(p->ui)) {
-        if (ex_editor_link_at(w->editor, ex_ui_renderer(p->ui), x, y, target, sizeof target, heading, sizeof heading, block, sizeof block)) { need = "ctrl_required_editing_view"; found = 1; }
+        if (ex_editor_link_at(w->editor, ex_ui_renderer(p->ui), x, y, target, sizeof target, heading, sizeof heading, block, sizeof block) && target[0]) { need = "ctrl_required_editing_view"; found = 1; }
     }
     if (found && need && ex_settings_get_bool(p->in.settings, "page_preview", need) && !ctrl) found = 0;
     if (!found) { if (p->prev_target[0] || p->preview) preview_hide(p); return; }

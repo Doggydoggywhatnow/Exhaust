@@ -43,7 +43,7 @@ int main(void) {
     ExTheme dark, light;
     ExRenderer *r;
     ExUi *ui;
-    ExWidget *root, *top, *sort, *plain, *menu, *low, *right, *flat;
+    ExWidget *root, *top, *sort, *plain, *menu, *low, *right, *flat, *xmark;
     ExColor bg, fg;
     Box box, ink;
 
@@ -64,6 +64,8 @@ int main(void) {
     flat = ex_widget_button(ui, "Flat", NULL, NULL);        ex_widget_set_icon(flat, EX_ICON_GEAR); flat->bg_token = -1; flat->border_token = -1;     /* like a ribbon button */
     ex_widget_add(top, sort); ex_widget_add(top, plain); ex_widget_add(top, menu);
     ex_widget_add(top, flat);
+    xmark = ex_widget_button(ui, "\xC3\x97", NULL, NULL); free(xmark->name); xmark->name = malloc(16); if (xmark->name) strcpy(xmark->name, "Close Note"); xmark->tooltip = 1;   /* like a tab's x */
+    ex_widget_add(top, xmark);
     ex_widget_add(root, top);
     {   /* a button at the bottom edge and one at the right edge */
         ExWidget *spacer = ex_widget_box(ui, 1, "spacer"), *row = ex_widget_box(ui, 0, "row");
@@ -152,6 +154,12 @@ int main(void) {
     draw(ui, r, root, &dark);
     CHECK(ex_ui_tooltip_text(ui) == NULL);
     ex_ui_set_focus(ui, NULL);
+
+    /* ISSUES 115 (a): a mark that is not words (a tab's x) says its name too */
+    ex_ui_pointer_moved(ui, root, cx(xmark), cy(xmark));
+    draw(ui, r, root, &dark);
+    CHECK(ex_ui_tooltip_text(ui) && !strcmp(ex_ui_tooltip_text(ui), "Close Note") && find(r, bg, 0).n > 100);
+    ex_ui_pointer_moved(ui, root, W / 2.0f, H / 2.0f);
 
     /* a button with no icon, an entry of a popup menu and the blank have none */
     ex_ui_pointer_moved(ui, root, cx(plain), cy(plain));

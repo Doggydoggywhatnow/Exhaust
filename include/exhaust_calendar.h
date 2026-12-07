@@ -49,10 +49,15 @@ void ex_calendar_size(const ExCalendar *c, const ExRenderer *r, float size, floa
 void ex_calendar_draw(ExCalendar *c, ExRenderer *r, const ExTheme *t, ExFont *font, float size, float x, float y);
 int ex_calendar_contains(const ExCalendar *c, float x, float y);
 ExCalEvent ex_calendar_press(ExCalendar *c, float x, float y, int *year, int *month, int *day);
+/* The title (the month and year) opens the year view: the twelve months of the year, the arrows a year at a time; a month shows its days again (EX_CAL_MONTH for each; ISSUES 110 b).
+ * Selecting a day, or moving it from the keyboard, shows the days. */
+int ex_calendar_showing_months(const ExCalendar *c);
+/* The pointer is at (x, y) (inside 0: it left): what it is over is lit at the next draw. 1 if that changed and the calendar must be drawn again (ISSUES 110 c). */
+int ex_calendar_hover(ExCalendar *c, float x, float y, int inside);
 
 /* Where things are (window pixels, from the last draw), for tests and for screen readers. day: a day of the month shown (1 to 31). */
 int ex_calendar_day_rect(const ExCalendar *c, int day, float *x, float *y, float *w, float *h);
-int ex_calendar_button_rect(const ExCalendar *c, ExCalEvent which, int next, float *x, float *y, float *w, float *h);   /* EX_CAL_MONTH (next 0 previous, 1 next), EX_CAL_TODAY, EX_CAL_CLEAR */
+int ex_calendar_button_rect(const ExCalendar *c, ExCalEvent which, int next, float *x, float *y, float *w, float *h);   /* EX_CAL_MONTH (next 0 previous, 1 next, 2 the title, 100 + i the month i of the year view), EX_CAL_TODAY, EX_CAL_CLEAR */
 
 #ifdef __cplusplus
 }

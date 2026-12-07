@@ -71,6 +71,7 @@ struct ExWidget {
     int menu_item;                /* a button of a popup menu: icon and text at the left, a chevron at the right when submenu is set */
     int submenu;
     int icon;                     /* ExIcon: a button drawn as a picture (its name stays the accessible name) */
+    int tooltip;                  /* a button that shows a mark, not words (a tab's x, the +): its name is its tooltip, as an icon button's is (ISSUES 115 a) */
 
     /* behaviour */
     int focusable;
@@ -168,6 +169,7 @@ float ex_reading_scroll_y(const ExWidget *w);
 void ex_reading_set_scroll(ExWidget *w, float y);
 /* Goes to y once the page has been laid out and has room to scroll (the scroll of a restored session: the height is not known before the first layout); 0 or less: nothing. */
 void ex_reading_restore_scroll(ExWidget *w, float y);
+void ex_reading_scroll_to_heading(ExWidget *w, const char *name);
 /* The text and the width of the page grow by this factor (1 = as usual): the slides use it (6e-iii). */
 /* A widget that has more to make (the equations and diagrams of a page, a layout that is not finished) asks for another frame; the main loop takes the request once a loop and draws without waiting for an event. */
 void ex_ui_request_frame(void);

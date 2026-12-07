@@ -125,6 +125,32 @@ int main(int argc, char **argv) {
         CHECK(ex_readingview_scroll_y(rv) == 40.0f);                      /* a negative or empty request does nothing */
         ex_readingview_free(rv);
     }
+    {   /* ISSUES 119 (i): a link to a heading of the page scrolls it to the heading's top (case ignored); a name no heading has leaves the page where it was */
+        char big[8000];
+        size_t bl = 0, k;
+        ExReadingView *rv;
+        bl += (size_t)snprintf(big + bl, sizeof big - bl, "# Top\n\n");
+        for (k = 0; k < 40; k++) bl += (size_t)snprintf(big + bl, sizeof big - bl, "Line %zu of filler.\n\n", k);
+        bl += (size_t)snprintf(big + bl, sizeof big - bl, "## Far away\n\n");
+        for (k = 0; k < 40; k++) bl += (size_t)snprintf(big + bl, sizeof big - bl, "More %zu.\n\n", k);
+        rv = ex_readingview_create(big, bl);
+        ex_readingview_set_viewport(rv, 0, 0, 800, 500);
+        ex_readingview_draw(rv, g_r, &g_theme, 16.0f);
+        CHECK(ex_readingview_scroll_y(rv) == 0.0f);
+        ex_readingview_scroll_to_heading(rv, "far AWAY");
+        ex_readingview_draw(rv, g_r, &g_theme, 16.0f);
+        CHECK(ex_readingview_scroll_y(rv) > 600.0f && ex_readingview_scroll_y(rv) < ex_readingview_content_height(rv) - 500.0f);
+        {   /* the heading's text is at the top of the window */
+            float y0 = ex_readingview_scroll_y(rv);
+            ex_readingview_scroll_to_heading(rv, "No such heading");
+            ex_readingview_draw(rv, g_r, &g_theme, 16.0f);
+            CHECK(ex_readingview_scroll_y(rv) == y0);
+            ex_readingview_scroll_to_heading(rv, "top");
+            ex_readingview_draw(rv, g_r, &g_theme, 16.0f);
+            CHECK(ex_readingview_scroll_y(rv) < 60.0f);
+        }
+        ex_readingview_free(rv);
+    }
     plain = ex_readingview_plain_text(v);
     CHECK(plain != NULL && strstr(plain, "**") == NULL);
     free(plain);

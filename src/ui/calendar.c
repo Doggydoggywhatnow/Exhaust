@@ -14,6 +14,8 @@ struct ExCalendar {
     int vy, vm;                     /* the month shown */
     int week_start;                 /* 0 Sunday .. 6 Saturday */
     unsigned long marks;
+    int months;                     /* 1: the twelve months of the year vm.. shown, to pick one (the title was pressed; ISSUES 110 b) */
+    int hover;                      /* what the pointer is over (ISSUES 110 c): 0 nothing, 1 + cell (0..41), 100 + month (0..11), 200 previous, 201 next, 202 title, 203 Today, 204 Clear */
     int placed;                     /* the last draw: where the calendar stands and the text size it used */
     float ox, oy, em;
 };
@@ -56,6 +58,7 @@ void ex_calendar_set_selected(ExCalendar *c, int year, int month, int day) {
     if (year <= 0 || month < 1 || month > 12 || day < 1 || day > ex_days_in_month(year, month)) { c->sy = c->sm = c->sd = 0; return; }
     c->sy = year; c->sm = month; c->sd = day;
     c->vy = year; c->vm = month;
+    c->months = 0;
 }
 int ex_calendar_selected(const ExCalendar *c, int *year, int *month, int *day) {
     if (!c || !c->sy) return 0;
@@ -120,6 +123,15 @@ static Rect cell_rect(const ExCalendar *c, int row, int col) {
 }
 static Rect today_rect(const ExCalendar *c) { Rect q; q.x = c->ox + PAD * c->em; q.y = c->oy + (PAD + HEAD_H + WDAY_H + 6.0f * ROW_H + 0.3f) * c->em; q.w = TODAY_W * c->em; q.h = (FOOT_H - 0.6f) * c->em; return q; }
 static Rect clear_rect(const ExCalendar *c) { Rect q = today_rect(c); q.w = CLEAR_W * c->em; q.x = c->ox + (PAD + 7.0f * CELL_W) * c->em - q.w; return q; }
+static Rect title_rect(const ExCalendar *c) { Rect q = prev_rect(c); q.x += ARROW_W * c->em; q.w = (7.0f * CELL_W - 2.0f * ARROW_W) * c->em; return q; }
+/* A month in the year view: four rows of three over the weekday names and the grid. */
+static Rect month_rect(const ExCalendar *c, int i) {
+    Rect q;
+    float top = c->oy + (PAD + HEAD_H) * c->em, h = (WDAY_H + 6.0f * ROW_H) * c->em;
+    q.w = 7.0f * CELL_W * c->em / 3.0f; q.h = h / 4.0f;
+    q.x = c->ox + PAD * c->em + (float)(i % 3) * q.w; q.y = top + (float)(i / 3) * q.h;
+    return q;
+}
 static int in_rect(Rect q, float x, float y) { return x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h; }
 
 /* The day of the cell at (row, col) of the grid of the month shown: its date. */
@@ -131,6 +143,30 @@ static void cell_date(const ExCalendar *c, int row, int col, int *y, int *m, int
     *y = (int)yy;
 }
 
+static int in_rect(Rect q, float x, float y);
+/* What is at (x, y), in the codes of `hover`. */
+static int hit(const ExCalendar *c, float x, float y) {
+    int row, col, i;
+    if (in_rect(prev_rect(c), x, y)) return 200;
+    if (in_rect(next_rect(c), x, y)) return 201;
+    if (in_rect(title_rect(c), x, y)) return 202;
+    if (in_rect(today_rect(c), x, y)) return 203;
+    if (in_rect(clear_rect(c), x, y)) return 204;
+    if (c->months) { for (i = 0; i < 12; i++) if (in_rect(month_rect(c, i), x, y)) return 100 + i; return 0; }
+    for (row = 0; row < 6; row++) for (col = 0; col < 7; col++) if (in_rect(cell_rect(c, row, col), x, y)) return 1 + row * 7 + col;
+    return 0;
+}
+
+int ex_calendar_hover(ExCalendar *c, float x, float y, int inside) {
+    int h;
+    if (!c || !c->placed) return 0;
+    h = inside ? hit(c, x, y) : 0;
+    if (h == c->hover) return 0;
+    c->hover = h;
+    return 1;
+}
+int ex_calendar_showing_months(const ExCalendar *c) { return c && c->months; }
+
 int ex_calendar_contains(const ExCalendar *c, float x, float y) {
     float w, h;
     if (!c || !c->placed) return 0;
@@ -141,8 +177,14 @@ int ex_calendar_contains(const ExCalendar *c, float x, float y) {
 ExCalEvent ex_calendar_press(ExCalendar *c, float x, float y, int *year, int *month, int *day) {
     int row, col;
     if (!c || !c->placed) return EX_CAL_NONE;
-    if (in_rect(prev_rect(c), x, y)) { ex_calendar_set_month(c, c->vy, c->vm - 1); return EX_CAL_MONTH; }
-    if (in_rect(next_rect(c), x, y)) { ex_calendar_set_month(c, c->vy, c->vm + 1); return EX_CAL_MONTH; }
+    if (in_rect(prev_rect(c), x, y)) { ex_calendar_set_month(c, c->vy - (c->months ? 1 : 0), c->vm - (c->months ? 0 : 1)); return EX_CAL_MONTH; }     /* a year at a time in the year view */
+    if (in_rect(next_rect(c), x, y)) { ex_calendar_set_month(c, c->vy + (c->months ? 1 : 0), c->vm + (c->months ? 0 : 1)); return EX_CAL_MONTH; }
+    if (in_rect(title_rect(c), x, y)) { c->months = !c->months; return EX_CAL_MONTH; }         /* the title opens the twelve months, and closes them again */
+    if (c->months) {
+        int i;
+        for (i = 0; i < 12; i++) if (in_rect(month_rect(c, i), x, y)) { c->vm = i + 1; c->months = 0; return EX_CAL_MONTH; }
+        if (!in_rect(today_rect(c), x, y) && !in_rect(clear_rect(c), x, y)) return EX_CAL_NONE;
+    }
     if (in_rect(today_rect(c), x, y)) {
         int ty, tm, td;
         ex_calendar_today(&ty, &tm, &td, NULL, NULL);
@@ -189,7 +231,7 @@ int ex_calendar_day_rect(const ExCalendar *c, int day, float *x, float *y, float
 int ex_calendar_button_rect(const ExCalendar *c, ExCalEvent which, int next, float *x, float *y, float *w, float *h) {
     Rect q;
     if (!c || !c->placed) return 0;
-    if (which == EX_CAL_MONTH) q = next ? next_rect(c) : prev_rect(c);
+    if (which == EX_CAL_MONTH) q = next == 2 ? title_rect(c) : next >= 100 && next < 112 ? month_rect(c, next - 100) : next ? next_rect(c) : prev_rect(c);
     else if (which == EX_CAL_TODAY) q = today_rect(c);
     else if (which == EX_CAL_CLEAR) q = clear_rect(c);
     else return 0;
@@ -224,12 +266,28 @@ void ex_calendar_draw(ExCalendar *c, ExRenderer *r, const ExTheme *t, ExFont *fo
     ex_calendar_today(&ty, &tm, &td, NULL, NULL);
     ex_fill_round_rect(r, x, y, w, h, 0.5f * em, ex_theme_color(t, EX_COLOR_SURFACE));
     ex_stroke_round_rect(r, x, y, w, h, 0.5f * em, (float)ex_px(r, 1), ex_theme_color(t, EX_COLOR_BORDER));
-    /* the month and the arrows */
+    /* the month and the arrows; the pointer's item is lit */
+    if (c->hover >= 200 && c->hover <= 202) { q = c->hover == 200 ? prev_rect(c) : c->hover == 201 ? next_rect(c) : title_rect(c); ex_fill_round_rect(r, q.x, q.y + 0.2f * em, q.w, q.h - 0.4f * em, 0.4f * em, hover); }
     q = prev_rect(c); ex_icon_draw(r, EX_ICON_ARROW_LEFT, q.x + (q.w - 1.1f * em) / 2.0f, q.y + (q.h - 1.1f * em) / 2.0f, 1.1f * em, 1.1f * em, muted);
     q = next_rect(c); ex_icon_draw(r, EX_ICON_ARROW_RIGHT, q.x + (q.w - 1.1f * em) / 2.0f, q.y + (q.h - 1.1f * em) / 2.0f, 1.1f * em, 1.1f * em, muted);
     q.x = c->ox + (PAD + ARROW_W) * em; q.w = (7.0f * CELL_W - 2.0f * ARROW_W) * em;
-    snprintf(buf, sizeof buf, "%s %d", MONTHS[(c->vm - 1) % 12], c->vy);
+    if (c->months) snprintf(buf, sizeof buf, "%d", c->vy); else snprintf(buf, sizeof buf, "%s %d", MONTHS[(c->vm - 1) % 12], c->vy);
     text_centered(r, font, size, q, buf, text);
+    if (c->months) {                                                         /* the year view: the twelve months, the one shown ringed, the selected one filled */
+        int i;
+        for (i = 0; i < 12; i++) {
+            Rect mq = month_rect(c, i);
+            float ix = 0.25f * em, iy = 0.35f * em;
+            int sel = c->sy && c->sy == c->vy && c->sm == i + 1, cur = c->vm == i + 1;
+            char mn[4];
+            if (sel) ex_fill_round_rect(r, mq.x + ix, mq.y + iy, mq.w - 2 * ix, mq.h - 2 * iy, 0.5f * em, accent);
+            else if (c->hover == 100 + i) ex_fill_round_rect(r, mq.x + ix, mq.y + iy, mq.w - 2 * ix, mq.h - 2 * iy, 0.5f * em, hover);
+            if (cur && !sel) ex_stroke_round_rect(r, mq.x + ix, mq.y + iy, mq.w - 2 * ix, mq.h - 2 * iy, 0.5f * em, (float)ex_px(r, 1.5f), accent);
+            memcpy(mn, MONTHS[i], 3); mn[3] = 0;
+            text_centered(r, font, size, mq, mn, sel ? bg : text);
+        }
+        goto foot;
+    }
     /* the names of the days of the week */
     for (col = 0; col < 7; col++) {
         Rect cq = cell_rect(c, 0, col);
@@ -248,6 +306,8 @@ void ex_calendar_draw(ExCalendar *c, ExRenderer *r, const ExTheme *t, ExFont *fo
             today = py == ty && pm == tm && pd == td;
             dx = cq.x + (cq.w - d2) / 2.0f; dy2 = cq.y + (cq.h - d2) / 2.0f;
             if (sel) ex_fill_round_rect(r, dx, dy2, d2, d2, d2 / 2.0f, accent);
+            else if (c->hover == 1 + row * 7 + col) ex_fill_round_rect(r, dx, dy2, d2, d2, d2 / 2.0f, hover);
+            if (sel) {}
             else if (today) ex_stroke_round_rect(r, dx, dy2, d2, d2, d2 / 2.0f, (float)ex_px(r, 1.5f), accent);
             snprintf(buf, sizeof buf, "%d", pd);
             text_centered(r, font, size, cq, buf, sel ? bg : inmonth ? text : faint);
@@ -256,7 +316,8 @@ void ex_calendar_draw(ExCalendar *c, ExRenderer *r, const ExTheme *t, ExFont *fo
                 ex_fill_round_rect(r, cq.x + (cq.w - dd) / 2.0f, cq.y + cq.h - 0.32f * em, dd, dd, dd / 2.0f, accent);
             }
         }
-    /* Today and Clear */
-    q = today_rect(c); ex_fill_round_rect(r, q.x, q.y, q.w, q.h, 0.4f * em, hover); text_centered(r, font, size * 0.9f, q, "Today", text);
-    q = clear_rect(c); ex_fill_round_rect(r, q.x, q.y, q.w, q.h, 0.4f * em, hover); text_centered(r, font, size * 0.9f, q, "Clear", text);
+foot:
+    /* Today and Clear (the one under the pointer a step lighter) */
+    q = today_rect(c); ex_fill_round_rect(r, q.x, q.y, q.w, q.h, 0.4f * em, c->hover == 203 ? ex_theme_color(t, EX_COLOR_BORDER) : hover); text_centered(r, font, size * 0.9f, q, "Today", text);
+    q = clear_rect(c); ex_fill_round_rect(r, q.x, q.y, q.w, q.h, 0.4f * em, c->hover == 204 ? ex_theme_color(t, EX_COLOR_BORDER) : hover); text_centered(r, font, size * 0.9f, q, "Clear", text);
 }

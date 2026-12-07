@@ -743,6 +743,23 @@ reset_state
 printf 'wait 1200\nmove 700 420\ndown 700 420\nup 700 420\nwait 200\nkey enter\ntext [\ntext [\ntext #\ntext S\ntext e\ntext c\nwait 600\nkey enter\nwait 1800\nquit\n' > "$work/self_md.script"
 EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/self_md.script" $lim "$exe" "$vault" >"$work/self_md.log" 2>&1
 if grep -q '^\[Second part\](#Second%20part)$' "$vault/Home.md" && ! grep -q '\[\[' "$vault/Home.md"; then echo "ok: a heading of the same note is written as a Markdown link when use_wikilinks is off"; else echo "FAILED: a heading of the same note with use_wikilinks off: $(cat "$vault/Home.md")"; fail=1; fi
+# a click on [[#Heading]] in live preview puts the caret at that heading of the same note: what is typed next lands there (ISSUES 119 i)
+vault="$work/self_jump"; rm -rf "$vault"; mkdir -p "$vault"
+python3 -I -c "
+import sys
+open(sys.argv[1],'w').write('# Top\\n\\nGo to [[#Far away]] now.\\n\\n'+''.join('Line %d of filler text.\\n\\n'%i for i in range(60))+'# Far away\\n\\nEnd.\\n')" "$vault/N.md"
+reset_state
+printf 'wait 1500\nmove 430 213\ndown 430 213\nup 430 213\nwait 600\ntext X\nwait 1800\nquit\n' > "$work/self_jump.script"
+EXHAUST_OPEN=N.md EXHAUST_SCRIPT="$work/self_jump.script" $lim "$exe" "$vault" >"$work/self_jump.log" 2>&1
+if grep -q '^X# Far away$' "$vault/N.md" && grep -q '^Go to \[\[#Far away\]\] now.$' "$vault/N.md"; then echo "ok: a click on a link to a heading of the same note moves the caret to it"; else echo "FAILED: a click on [[#Heading]]: $(grep -n 'X' "$vault/N.md")"; fail=1; fi
+vault="$work/title_half"; rm -rf "$vault"; mkdir -p "$vault"
+python3 -I -c "
+import sys
+open(sys.argv[1],'w').write('# Head\\n\\n'+''.join('Line %d.\\n\\n'%i for i in range(60)))" "$vault/Note.md"
+reset_state
+printf 'wait 1500\nwheel 500 300 -0.25\nwait 600\nmove 420 74\ndown 420 74\nup 420 74\nwait 600\nmove 420 213\ndown 420 213\nup 420 213\nwait 300\ntext Y\nwait 1800\nquit\n' > "$work/title_half.script"
+EXHAUST_OPEN=Note.md EXHAUST_SCRIPT="$work/title_half.script" $lim "$exe" "$vault" >"$work/title_half.log" 2>&1
+if grep -q '^Line 0\.Y$' "$vault/Note.md" && [ -f "$vault/Note.md" ]; then echo "ok: a click on a half-scrolled title brings the note to its top (ISSUES 26)"; else echo "FAILED: half-scrolled title: $(grep -n 'Y' "$vault/Note.md" | head -3)"; fail=1; fi
 vault="$work/insert_att"; rm -rf "$vault"; mkdir -p "$vault"
 printf '# Welcome\n\nHello.\n' > "$vault/Home.md"
 reset_state

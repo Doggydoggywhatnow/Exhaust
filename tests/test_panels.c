@@ -123,8 +123,13 @@ static int has_row(ExWidget *list, const char *text) {
 }
 
 /* ---- the context menu of text (W3) ---- */
-static struct { char suggest_for[64]; char added[64]; int adds, ignores; char copied[300]; char opened[300], heading[100]; int opens, edits; ExSpell *spell; char clip[300]; } M;
-static size_t m_suggest(void *u, const char *w, size_t n, char out[][64], size_t max) { (void)u; snprintf(M.suggest_for, sizeof M.suggest_for, "%.*s", (int)n, w); return ex_spell_suggest(M.spell, w, n, out, max); }
+static struct { char suggest_for[64]; char added[64]; int adds, ignores; char copied[300]; char opened[300], heading[100]; int opens, edits; ExSpell *spell; char clip[300]; int long_sug; } M;
+#define LONG_SUG "thequickbrownfoxjumpsoverthelazydogagainandagainuntilitstops"
+static size_t m_suggest(void *u, const char *w, size_t n, char out[][64], size_t max) {
+    (void)u; snprintf(M.suggest_for, sizeof M.suggest_for, "%.*s", (int)n, w);
+    if (M.long_sug && max) { snprintf(out[0], 64, "%s", LONG_SUG); return 1; }   /* a suggestion longer than the menu */
+    return ex_spell_suggest(M.spell, w, n, out, max);
+}
 static void m_spell(void *u, const char *w, size_t n, int remember) { (void)u; snprintf(M.added, sizeof M.added, "%.*s", (int)n, w); if (remember) M.adds++; else M.ignores++; }
 static void m_open(void *u, const char *t, const char *h, const char *b) { (void)u; (void)b; snprintf(M.opened, sizeof M.opened, "%s", t); snprintf(M.heading, sizeof M.heading, "%s", h); M.opens++; }
 static void m_copy(void *u, const char *t) { (void)u; snprintf(M.copied, sizeof M.copied, "%s", t); }
@@ -697,6 +702,18 @@ int main(void) {
             ex_a11y_free(t);
         }
         CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 0);               /* one menu at a time: a dialog is open */
+        ex_panels_close_dialog(F.p);
+        {   /* ISSUES 100: a suggestion cut with an ellipsis to fit the menu keeps its whole text as its accessible name */
+            ExWidget *lb;
+            M.long_sug = 1;
+            CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+            lb = ex_widget_find_name(ex_panels_overlay(F.p), LONG_SUG);
+            CHECK(lb && lb->type == EX_WIDGET_BUTTON && lb->text && strcmp(lb->text, LONG_SUG) != 0 && strstr(lb->text, "\xE2\x80\xA6") != NULL);
+            M.long_sug = 0;
+            ex_panels_close_dialog(F.p);
+        }
+        CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+        ov = ex_panels_overlay(F.p);
         CHECK(ex_doc_sel(doc, 0).head == teh + 1 && ex_doc_sel(doc, 0).anchor == teh + 1);   /* the click put the caret in the word */
         pick(ov, "", "the");
         now = doc_text(doc);

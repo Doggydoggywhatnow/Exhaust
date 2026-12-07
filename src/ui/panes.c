@@ -723,6 +723,7 @@ static ExWidget *build_group(ExPanes *p, ExId g) {
             x->tag = t->id; x->bg_token = EX_COLOR_BACKGROUND_ALT; x->border_token = -1; x->pad_x = 0.0f; x->pad_y = 0.5f;
             x->width = ex_size_token(EX_SIZE_SPACING, 2.0f);                    /* a known width: the tabs' widths are worked out from it (sync_strip) */
             x->text_token = EX_COLOR_TEXT_MUTED;
+            x->tooltip = 1;                                                     /* "Close <tab>" below the pointer (ISSUES 115 a) */
             ex_widget_add(tabs, x);
         }
     }
@@ -731,6 +732,7 @@ static ExWidget *build_group(ExPanes *p, ExId g) {
         plus = ex_widget_button(p->ui, "+", new_click, p);
         if (plus) {
             set_name(plus, "New tab");
+            plus->tooltip = 1;
             plus->tag = g; plus->bg_token = EX_COLOR_BACKGROUND_ALT; plus->border_token = -1; plus->pad_x = 1.0f; plus->pad_y = 0.5f;
             plus->height = ex_size_token(EX_SIZE_SPACING, 3.6f);                      /* as tall as a tab */
             ex_widget_add(strip, plus);

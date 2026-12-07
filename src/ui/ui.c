@@ -238,6 +238,7 @@ void ex_reading_set_options(ExWidget *w, int strict_line_breaks, int readable_li
 void ex_reading_set_page_scale(ExWidget *w, float f) { if (w && w->reading && f > 0) { w->text_scale = f; ex_readingview_set_page_scale(w->reading, f); } }
 void ex_reading_set_scroll(ExWidget *w, float y) { if (w->reading) ex_readingview_set_scroll(w->reading, y); }
 void ex_reading_restore_scroll(ExWidget *w, float y) { if (w && w->reading) ex_readingview_restore_scroll(w->reading, y); }
+void ex_reading_scroll_to_heading(ExWidget *w, const char *name) { if (w && w->reading) ex_readingview_scroll_to_heading(w->reading, name); }
 
 void ex_widget_add(ExWidget *parent, ExWidget *child) {
     child->parent = parent;
@@ -886,7 +887,7 @@ static int inside(const ExWidget *root, const ExWidget *w);
 
 static ExWidget *tip_target(ExWidget *w) {
     for (; w; w = w->parent)
-        if (w->type == EX_WIDGET_BUTTON && w->icon && !w->menu_item && w->name && w->name[0]) return w;
+        if (w->type == EX_WIDGET_BUTTON && (w->icon || w->tooltip) && !w->menu_item && w->name && w->name[0]) return w;
     return NULL;
 }
 
@@ -1055,6 +1056,14 @@ void ex_ui_pointer_moved(ExUi *ui, ExWidget *root, float x, float y) {
         ExWidget *b = ui->tip_enabled ? tip_target(ex_ui_widget_at(root, x, y)) : NULL;
         if (b != ui->tip) { ui->tip = b; ui->tip_shown = 0; ui->tip_off = 0; ui->tip_t0 = (unsigned long)SDL_GetTicks(); }
         if (b && !ui->tip_shown) { ui->tip_x = x; ui->tip_y = y; ex_ui_request_frame(); }
+    }
+    {   /* the focused editor's calendar lights the day or button under the pointer (ISSUES 110 c); the editor is found in the tree first (ISSUES 117) */
+        ExWidget *fe = ui->focus ? ex_ui_focused_editor(ui) : NULL, *under = ex_ui_widget_at(root, x, y);
+        if (fe) {
+            int in = 0;
+            for (; under; under = under->parent) if (under == fe) { in = 1; break; }
+            if (ex_editor_pointer_moved(fe->editor, x, y, in)) ex_ui_request_frame();
+        }
     }
     {   /* the button under the pointer is lit (ISSUES 115): the flags are walked only when it is another button */
         ExWidget *h = ex_ui_widget_at(root, x, y);

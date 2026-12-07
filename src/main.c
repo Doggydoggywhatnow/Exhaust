@@ -47,6 +47,7 @@
 #include "exhaust_spell.h"
 #include "exhaust_ui.h"
 #include "exhaust_index.h"
+#include "exhaust_nav.h"
 #include "exhaust_graphpanel.h"
 #include "exhaust_panels.h"
 #include "exhaust_vault.h"
@@ -755,11 +756,51 @@ static int app_link_format(void *u, const ExLinkSuggestion *it, char *out, size_
 
 /* Follows a link to a note. A note that does not exist is made only when the user asked for it with Ctrl (Command on a Mac) and a
  * click: nothing creates a note by itself. */
+static char *host_active_text(void *u, size_t *len);
+
+/* A link to a heading or block of the note being shown (`[[#Heading]]`, `[[#^id]]`, `[Heading](#Heading)`): the editor puts the caret at it, reading mode scrolls to the heading
+ * (ISSUES 119 i). `sub` is what follows the '#', encoded or not. Nothing happens when the note has no such heading or block. */
+static void jump_in_note(App *a, const char *sub) {
+    char want[300];
+    size_t k = 0, len = 0, at = (size_t)-1, i;
+    char *text;
+    for (i = 0; sub[i] && k + 1 < sizeof want; i++) {                     /* %20 and the like: a Markdown link's target is encoded */
+        int hi = -1, lo = -1;
+        if (sub[i] == '%' && sub[i + 1] && sub[i + 2]) {
+            char c1 = sub[i + 1], c2 = sub[i + 2];
+            hi = c1 >= '0' && c1 <= '9' ? c1 - '0' : (c1 | 32) >= 'a' && (c1 | 32) <= 'f' ? (c1 | 32) - 'a' + 10 : -1;
+            lo = c2 >= '0' && c2 <= '9' ? c2 - '0' : (c2 | 32) >= 'a' && (c2 | 32) <= 'f' ? (c2 | 32) - 'a' + 10 : -1;
+        }
+        if (hi >= 0 && lo >= 0) { want[k++] = (char)(hi * 16 + lo); i += 2; } else want[k++] = sub[i];
+    }
+    want[k] = 0;
+    if (!want[0]) return;
+    if (!a->editor && a->reading) { if (want[0] != '^') ex_reading_scroll_to_heading(a->reading, want); return; }
+    if (!a->editor || !(text = host_active_text(a, &len))) return;
+    if (want[0] == '^') {
+        size_t il = strlen(want + 1);
+        for (i = 0; i + il + 1 <= len; i++) if (text[i] == '^' && !strncmp(text + i + 1, want + 1, il) && (i + 1 + il == len || text[i + 1 + il] == '\n' || text[i + 1 + il] == '\r')) { at = i; break; }
+        while (at != (size_t)-1 && at > 0 && text[at - 1] != '\n') at--;          /* the start of the block's line */
+    } else {
+        ExOutlineItem *it;
+        size_t n = 0;
+        if (ex_outline(text, len, &it, &n) == 0) {
+            for (i = 0; i < n && at == (size_t)-1; i++) if (it[i].text && !SDL_strcasecmp(it[i].text, want)) at = it[i].start;
+            ex_outline_free(it, n);
+        }
+    }
+    free(text);
+    if (at == (size_t)-1) { set_status(a, "No such heading or block in this note."); return; }
+    ex_editor_select(a->editor->editor, a->r, at, at);
+    ex_ui_set_focus(ui_of(a, a->editor), a->editor);
+}
+
 static void follow_note_link(App *a, const char *target, int create) {
     char msg[500], name[300], path[700];
     size_t len = strcspn(target, "#");
     const ExNode *n;
     size_t i, o = 0;
+    if (a->vault && !len && target[0] == '#') { jump_in_note(a, target + 1); return; }
     if (!a->vault || !len) return;
     {   /* a link to a picture, audio, video, PDF or canvas (`[[f.pdf#page=3&selection=120,148]]`) opens that file (6c-v) */
         char file[700], frag[200];
@@ -812,7 +853,12 @@ static void follow_note_link(App *a, const char *target, int create) {
 }
 
 static void on_editor_link_click(void *user, const char *target, const char *heading, const char *block) {
-    (void)heading; (void)block;
+    if ((!target || !target[0]) && ((heading && heading[0]) || (block && block[0]))) {       /* `[[#Heading]]`: a place in this very note (ISSUES 119 i) */
+        char sub[300];
+        if (heading && heading[0]) snprintf(sub, sizeof sub, "%s", heading); else snprintf(sub, sizeof sub, "%s%s", block[0] == '^' ? "" : "^", block);
+        jump_in_note(user, sub);
+        return;
+    }
     if (target && target[0]) follow_note_link(user, target, (ex_mods_from_sdl() & EX_MOD_PRIMARY) != 0);       /* a plain click (live preview) opens a note that exists; Ctrl or Command and click makes a missing one */
 }
 
@@ -3754,6 +3800,10 @@ static void sync_title(App *a) {
             note_name_of(t->path, name, sizeof name);
             if (typed && strcmp(typed, name)) { free(typed); title_commit(t, 0); continue; }   /* clicked elsewhere or switched away: the rename is made */
             free(typed);
+        }
+        if (!t->was_focused && focused && c->type == EX_WIDGET_EDITOR && c->editor && ex_editor_scroll_y(c->editor) > 0.0f) {
+            ex_editor_scroll(c->editor, -1.0e7f);                                            /* the title took the focus while partly scrolled out: the note goes to its top so the whole title shows (ISSUES 26) */
+            ex_ui_request_frame();
         }
         t->was_focused = focused;
         show = note && tab->path[0] && ex_file_kind(tab->path) == EX_KIND_MARKDOWN && ex_settings_get_bool(a->settings, "editor", "inline_title");

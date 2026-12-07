@@ -429,6 +429,30 @@ int main(void) {
         /* the arrows change the month shown only; a day of the next month is then picked */
         CHECK(click(e, 1, 1, 0));
         CHECK(cal_button(e, EX_CAL_MONTH, 1) && cal_view(e, 2027, 1) && cal_sel(e, 2026, 12, 4) && box_is(e, "2026-12-04") && is_text(e, dn));
+        /* ISSUES 110 (b): the title opens the twelve months, the arrows go a year at a time there, and a month shows its days again */
+        CHECK(cal_button(e, EX_CAL_MONTH, 2) && ex_calendar_showing_months(ex_editor_prop_calendar(e)));
+        CHECK(cal_button(e, EX_CAL_MONTH, 1) && cal_view(e, 2028, 1) && ex_calendar_showing_months(ex_editor_prop_calendar(e)));
+        CHECK(cal_button(e, EX_CAL_MONTH, 102) && cal_view(e, 2028, 3) && !ex_calendar_showing_months(ex_editor_prop_calendar(e)) && is_text(e, dn));
+        CHECK(cal_button(e, EX_CAL_MONTH, 2) && cal_button(e, EX_CAL_MONTH, 0) && cal_button(e, EX_CAL_MONTH, 100) && cal_view(e, 2027, 1));
+        {   /* ISSUES 110 (c): the day under the pointer is lit with the hover colour, and only while the pointer is on it */
+            const ExCalendar *c = ex_editor_prop_calendar(e);
+            float x, y, w, h, em = 16.0f * ex_renderer_scale(R);
+            int iw, ih, px, py;
+            uint8_t *pix;
+            ExColor hv = ex_theme_color(&TH, EX_COLOR_SURFACE_HOVER);
+            CHECK(ex_calendar_day_rect(c, 10, &x, &y, &w, &h));
+            px = (int)(x + w / 2.0f - 0.7f * em); py = (int)(y + h / 2.0f);
+            CHECK(ex_editor_pointer_moved(e, x + w / 2.0f, y + h / 2.0f, 1) == 1 && ex_editor_pointer_moved(e, x + w / 2.0f, y + h / 2.0f, 1) == 0);
+            frames(e, 1);
+            pix = ex_renderer_read_rgb(R, &iw, &ih);
+            CHECK(pix && pix[(py * iw + px) * 3] == hv.r && pix[(py * iw + px) * 3 + 1] == hv.g && pix[(py * iw + px) * 3 + 2] == hv.b);
+            free(pix);
+            CHECK(ex_editor_pointer_moved(e, x + w / 2.0f, y + h / 2.0f, 0) == 1);
+            frames(e, 1);
+            pix = ex_renderer_read_rgb(R, &iw, &ih);
+            CHECK(pix && !(pix[(py * iw + px) * 3] == hv.r && pix[(py * iw + px) * 3 + 1] == hv.g && pix[(py * iw + px) * 3 + 2] == hv.b));
+            free(pix);
+        }
         CHECK(cal_day(e, 15));
         snprintf(want, sizeof want, base, "2027-01-15");
         CHECK(is_text(e, want) && !ex_editor_prop_box_open(e));

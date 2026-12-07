@@ -41,6 +41,8 @@ struct ExReadingView {
     char *plain;
     float vx, vy, vw, vh, scroll;
     float scroll_pend;                 /* pixels of a wheel turn still to scroll */
+    float *htop; size_t nhtop;         /* the top of each block that is a heading, from the last layout (-1: not laid out), for a link to a heading of the page */
+    char *want_heading;                /* a heading to scroll to after the next layout (a link to it was followed; ISSUES 119 i) */
     float want_scroll;                 /* a scroll position to go to once the page has been laid out and has room to scroll (a restored session; 0: none) */
     int sb_drag; float sb_grab;        /* the scroll bar thumb is being dragged */
     float col_x, col_w;          /* where a header widget goes so that its text lines up with the page's (set by layout) */
@@ -248,7 +250,7 @@ void ex_readingview_free(ExReadingView *v) {
     ex_reading_free(v->model);
     { size_t i; for (i = 0; i < v->nowned; i++) free(v->owned[i]); free(v->owned); }
     free(v->src); free(v->plain); free(v->ops); free(v->back); free(v->links); free(v->closed); free(v->cdef); free(v->ckey); free(v->covr); free(v->tcells);
-    free(v->ftext); free(v->fstart); free(v->fidx); free(v->fm);
+    free(v->ftext); free(v->fstart); free(v->fidx); free(v->fm); free(v->htop); free(v->want_heading);
     ex_mathcache_free(v->math);
     ex_diagcache_free(v->dgc);
     free(v);
@@ -316,6 +318,32 @@ void ex_readingview_set_page_scale(ExReadingView *v, float f) { if (v && f > 0 &
 void ex_readingview_scroll(ExReadingView *v, float dy) { v->scroll += dy; clamp_scroll(v); }
 void ex_readingview_scroll_smooth(ExReadingView *v, float dy) { v->scroll_pend += dy; ex_ui_request_frame(); }
 void ex_readingview_set_scroll(ExReadingView *v, float y) { v->scroll = y; clamp_scroll(v); }
+/* A heading block's text is `name`: its spans joined, blind to ASCII case (a link is written as the heading reads). */
+static int heading_is(const ExRBlock *b, const char *name) {
+    size_t k, at = 0, n = strlen(name);
+    for (k = 0; k < b->nspans; k++) {
+        const char *t = b->spans[k].text ? b->spans[k].text : "";
+        size_t j;
+        for (j = 0; t[j]; j++, at++) {
+            char x = t[j], y;
+            if (at >= n) return 0;
+            y = name[at];
+            if (x >= 'A' && x <= 'Z') x = (char)(x + 32);
+            if (y >= 'A' && y <= 'Z') y = (char)(y + 32);
+            if (x != y) return 0;
+        }
+    }
+    return at == n;
+}
+void ex_readingview_scroll_to_heading(ExReadingView *v, const char *name) {
+    size_t n;
+    if (!v || !name) return;
+    n = strlen(name);
+    free(v->want_heading);
+    v->want_heading = malloc(n + 1);
+    if (v->want_heading) memcpy(v->want_heading, name, n + 1);
+    v->dirty = 1;
+}
 void ex_readingview_restore_scroll(ExReadingView *v, float y) { if (v) { v->want_scroll = y > 0 && y == y ? y : 0; v->dirty = 1; } }
 
 void ex_readingview_key(ExReadingView *v, ExKey key) {
@@ -595,6 +623,8 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
     free(v->ops); v->ops = NULL; v->nops = v->capops = 0;
     free(v->back); v->back = NULL; v->nback = v->capback = 0;
     v->ntcells = 0;
+    free(v->htop); v->htop = nb ? malloc(nb * sizeof *v->htop) : NULL; v->nhtop = v->htop ? nb : 0;
+    for (i = 0; i < v->nhtop; i++) v->htop[i] = -1.0f;
     for (i = 0; i < v->nowned; i++) free(v->owned[i]);
     v->nowned = 0;
     v->nlinks = 0;
@@ -633,6 +663,7 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
             static const float sc[] = {1.0f, 1.8f, 1.5f, 1.3f, 1.15f, 1.05f, 1.0f};
             L.y += i > 0 ? 0.5f * line_height(&L, L.base) : 0;
             top = L.y;
+            if (i < v->nhtop) v->htop[i] = top;
             flow(&L, b->spans, b->nspans, EX_RS_BOLD, sc[b->level >= 1 && b->level <= 6 ? b->level : 1], EX_COLOR_TEXT);
             break;
         }
@@ -914,6 +945,18 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
     v->laid_fgen = ex_fontlib_generation(ex_renderer_fonts(r));
     v->dirty = v->math_pending || v->dg_pending;
     if (v->dirty) ex_ui_request_frame();     /* equations and diagrams left for the next frame: lay out again then */
+    if (v->want_heading && v->vh > 0) {                                     /* a link to a heading of this page was followed: its top, a little below the window's top */
+        size_t k, nbk = v->model ? ex_reading_block_count(v->model) : 0;
+        for (k = 0; k < nbk && k < v->nhtop; k++) {
+            const ExRBlock *hb = blk(v, k);
+            if (hb->kind == EX_RBK_HEADING && v->htop[k] >= 0 && heading_is(hb, v->want_heading)) {
+                float to = v->htop[k] - 8.0f * ex_renderer_scale(r), mx = v->content_h > v->vh ? v->content_h - v->vh : 0;
+                v->scroll = to < 0 ? 0 : to > mx ? mx : to; v->scroll_pend = 0; v->want_scroll = 0;
+                break;
+            }
+        }
+        free(v->want_heading); v->want_heading = NULL;
+    }
     if (v->want_scroll > 0 && v->vh > 0 && v->content_h > v->vh) { v->scroll = v->want_scroll; v->want_scroll = 0; v->scroll_pend = 0; }    /* the position of the last session, once there is room for it */
     clamp_scroll(v);
     find_after_layout(v);                    /* the text of the page as drawn, for a find that is open (W9) */

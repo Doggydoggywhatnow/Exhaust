@@ -158,8 +158,8 @@ static void action_done(ExPanels *p, int a, void *arg) {
 /* "Copy path": its own small menu next to the first one. */
 static void copy_path_menu(ExPanels *p, float x, float y, const char *path) {
     static const PopupItem items[] = {
-        {"Path from the vault folder", EX_ICON_CLIPBOARD, A_COPY_REL, 0, 0, 0},
-        {"Path from the system root", EX_ICON_CLIPBOARD, A_COPY_ABS, 0, 0, 0},
+        {"Path from the vault folder", EX_ICON_CLIPBOARD, A_COPY_REL, 0, 0, 0, NULL},
+        {"Path from the system root", EX_ICON_CLIPBOARD, A_COPY_ABS, 0, 0, 0, NULL},
     };
     free(p->dialog_arg_text);
     p->dialog_arg_text = dup_s(path);
@@ -176,7 +176,7 @@ void ex_panels_popup(ExPanels *p, float x, float y, const ExMenuItem *items, siz
     PopupItem pi[16];
     size_t i;
     if (n > 16) n = 16;
-    for (i = 0; i < n; i++) { PopupItem it = {items[i].label, items[i].icon, items[i].id, items[i].danger, items[i].sep_before, 0}; pi[i] = it; }
+    for (i = 0; i < n; i++) { PopupItem it = {items[i].label, items[i].icon, items[i].id, items[i].danger, items[i].sep_before, 0, NULL}; pi[i] = it; }
     dialog_popup(p, x, y, pi, n, cb, arg);
 }
 
@@ -198,7 +198,7 @@ void ex_panels_file_menu_at(ExPanels *p, const char *path, float x, float y) {
     int is_dir, is_root = !path[0];
     snprintf(abs, sizeof abs, "%s/%s", p->root, path);
     is_dir = is_root || (ex_platform_path_info(abs, &info) == 0 && info.is_dir);
-#define ITEM(l, ic, id, dg, sep, sub) do { PopupItem it_ = {l, ic, id, dg, sep, sub}; items[n++] = it_; } while (0)
+#define ITEM(l, ic, id, dg, sep, sub) do { PopupItem it_ = {l, ic, id, dg, sep, sub, NULL}; items[n++] = it_; } while (0)
     if (!is_dir) ITEM("Open in new tab", EX_ICON_NEW_NOTE, A_OPEN_TAB, 0, 0, 0);
     if (is_dir) { ITEM("New note in this folder", EX_ICON_NEW_NOTE, A_NEW_NOTE, 0, 0, 0); ITEM("New folder in this folder", EX_ICON_NEW_FOLDER, A_NEW_FOLDER, 0, 0, 0); }
     if (!is_root) {
@@ -227,7 +227,7 @@ static void create_done(ExPanels *p, int a, void *arg) {
 
 /* The menu of a node of the graph that no note answers to yet. */
 void ex_panels_unresolved_menu_at(ExPanels *p, const char *name, float x, float y) {
-    static const PopupItem items[] = {{"Create note", EX_ICON_NEW_NOTE, 1, 0, 0, 0}};
+    static const PopupItem items[] = {{"Create note", EX_ICON_NEW_NOTE, 1, 0, 0, 0, NULL}};
     free(p->dialog_arg_text);
     p->dialog_arg_text = dup_s(name);
     dialog_popup(p, x, y, items, 1, create_done, p->dialog_arg_text);

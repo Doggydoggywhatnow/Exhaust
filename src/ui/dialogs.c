@@ -227,6 +227,11 @@ void dialog_popup(ExPanels *p, float x, float y, const PopupItem *items, size_t 
         b = ex_widget_button(p->ui, items[i].label, popup_click, p);
         b->tag = (uint32_t)items[i].id;
         b->menu_item = 1; b->icon = items[i].icon; b->submenu = items[i].submenu;
+        if (items[i].full && items[i].full[0]) {                          /* a label cut with an ellipsis keeps its whole text for a screen reader (ISSUES 100) */
+            size_t fl = strlen(items[i].full);
+            char *nm = malloc(fl + 1);
+            if (nm) { memcpy(nm, items[i].full, fl + 1); free(b->name); b->name = nm; }
+        }
         b->width = ex_size_grow(); b->height = ex_size_px(p->ui, 30);
         b->bg_token = EX_COLOR_SURFACE; b->border_token = -1; b->radius_token = EX_SIZE_RADIUS;
         b->text_token = items[i].danger ? EX_COLOR_ERROR : EX_COLOR_TEXT;

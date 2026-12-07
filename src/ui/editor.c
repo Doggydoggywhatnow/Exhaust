@@ -2753,6 +2753,7 @@ int ex_editor_prop_hit(const ExEditor *e, size_t i, char *label, size_t cap, flo
 }
 int ex_editor_prop_box_open(const ExEditor *e) { return e->pe.on; }
 const ExCalendar *ex_editor_prop_calendar(const ExEditor *e) { return e->pe.on ? e->pe.cal : NULL; }
+int ex_editor_pointer_moved(ExEditor *e, float x, float y, int inside) { return e && e->pe.on && e->pe.cal ? ex_calendar_hover(e->pe.cal, x, y, inside) : 0; }
 size_t ex_editor_prop_chip_count(const ExEditor *e) { return e->pe.on ? e->pe.nitems : 0; }
 int ex_editor_prop_chip(const ExEditor *e, size_t i, char *text, size_t cap, float *x, float *y, float *w, float *h) {
     if (!e->pe.on || i >= e->pe.nitems || i >= e->pe.cappos) return 0;
@@ -3978,16 +3979,16 @@ static int link_at_off(ExEditor *e, size_t off, char *target, size_t tcap, char 
     len = ex_buffer_size(buf(e));
     ex_md_visit(e->md, lp.off > 0 ? lp.off - 1 : 0, lp.off + 1 < len ? lp.off + 1 : len, link_probe, &lp);
     if (lp.have && lp.end > lp.start) ex_md_visit(e->md, lp.start, lp.end, link_probe, &lp);       /* the parts of the whole link, not only the one at the point: the heading of a link whose target was clicked */
-    if (!lp.have || !lp.ht) return 0;
+    if (!lp.have || (!lp.ht && !lp.hh && !lp.hb)) return 0;                      /* `[[#Heading]]` has no target: a place in this very note (ISSUES 119 i) */
     {
-        size_t n = lp.te - lp.ts, k;
+        size_t n = lp.ht ? lp.te - lp.ts : 0, k;
         if (n >= tcap) n = tcap - 1;
-        k = ex_buffer_read(buf(e), lp.ts, target, n); target[k] = 0;
+        k = lp.ht ? ex_buffer_read(buf(e), lp.ts, target, n) : 0; target[k] = 0;
         heading[0] = 0; block[0] = 0;
         if (lp.hh) { n = lp.he - lp.hs; if (n >= hcap) n = hcap - 1; k = ex_buffer_read(buf(e), lp.hs, heading, n); heading[k] = 0; }
         if (lp.hb) { n = lp.be - lp.bs; if (n >= bcap) n = bcap - 1; k = ex_buffer_read(buf(e), lp.bs, block, n); block[k] = 0; }
     }
-    return target[0] != 0 && !strstr(target, "://");
+    return (target[0] != 0 && !strstr(target, "://")) || (!lp.ht && (heading[0] || block[0]));
 }
 
 int ex_editor_link_at(ExEditor *e, ExRenderer *r, float x, float y, char *target, size_t tcap, char *heading, size_t hcap, char *block, size_t bcap) {

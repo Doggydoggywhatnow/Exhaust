@@ -215,6 +215,8 @@ void ex_editor_prop_box_commit(ExEditor *e);                       /* writes wha
 struct ExCalendar;
 /* The calendar under the box of a date or date and time property (W6d), or NULL: read it with the functions of include/exhaust_calendar.h. */
 const struct ExCalendar *ex_editor_prop_calendar(const ExEditor *e);
+/* The pointer moved with no button (inside 0: it is not over this editor): the open calendar lights what it is over. 1 if a frame must be drawn (ISSUES 110 c). */
+int ex_editor_pointer_moved(ExEditor *e, float x, float y, int inside);
 size_t ex_editor_prop_chip_count(const ExEditor *e);
 int ex_editor_prop_chip(const ExEditor *e, size_t i, char *text, size_t cap, float *x, float *y, float *w, float *h);
 size_t ex_editor_prop_box_text(const ExEditor *e, char *out, size_t cap);

@@ -54,7 +54,7 @@ static void table_submenu(ExPanels *p, ExEditor *e, int column) {
         int act = column ? cols[i].act : rows[i].act, s = column ? cols[i].sep : rows[i].sep;
         sep |= s;
         if (!ex_editor_table_can(e, (ExTableCmd)act)) continue;
-        { PopupItem it = {l, EX_ICON_NONE, M_TBL + act, 0, sep && n > 0, 0}; items[n++] = it; }
+        { PopupItem it = {l, EX_ICON_NONE, M_TBL + act, 0, sep && n > 0, 0, NULL}; items[n++] = it; }
         sep = 0;
     }
     if (n) dialog_popup(p, g.x + (float)ex_px(ex_ui_renderer(p->ui), 200), g.y, items, n, menu_done, NULL);
@@ -114,8 +114,8 @@ int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, flo
     r = ex_ui_renderer(p->ui);
     memset(&g, 0, sizeof g);
     g.root = root; g.w = w;
-#define ITEM(label, icon, id, sep) do { PopupItem it_ = {label, icon, id, 0, sep, 0}; items[n++] = it_; } while (0)
-#define ITEM_DANGER(label, icon, id, sep) do { PopupItem it_ = {label, icon, id, 1, sep, 0}; items[n++] = it_; } while (0)
+#define ITEM(label, icon, id, sep) do { PopupItem it_ = {label, icon, id, 0, sep, 0, NULL}; items[n++] = it_; } while (0)
+#define ITEM_DANGER(label, icon, id, sep) do { PopupItem it_ = {label, icon, id, 1, sep, 0, NULL}; items[n++] = it_; } while (0)
     if (w->type == EX_WIDGET_READING && w->reading) {
         if (pointer && ex_reading_internal_link_at(w, x, y, g.target, sizeof g.target) && g.target[0]) {
             snprintf(g.full, sizeof g.full, "%s", g.target);                       /* the reading view gives the link as written already */
@@ -138,7 +138,7 @@ int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, flo
                     for (i = 0; i < g.nsug; i++) {
                         if (font) ex_text_fit(r, font, (float)ex_px(r, 16), g.sug[i], strlen(g.sug[i]), (float)ex_px(r, 200), g.lab[i], sizeof g.lab[i]);
                         else snprintf(g.lab[i], sizeof g.lab[i], "%s", g.sug[i]);
-                        ITEM(g.lab[i], EX_ICON_NONE, M_SUG0 + (int)i, 0);
+                        { PopupItem it_ = {g.lab[i], EX_ICON_NONE, M_SUG0 + (int)i, 0, 0, 0, g.sug[i]}; items[n++] = it_; }   /* the whole word for a screen reader */
                     }
                 }
             }
@@ -165,8 +165,8 @@ int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, flo
                 int first = 1;
                 for (i = 0; i < sizeof add / sizeof add[0]; i++)
                     if (ex_editor_table_can(e, (ExTableCmd)add[i].act)) { ITEM(add[i].label, EX_ICON_NONE, M_TBL + add[i].act, first); first = 0; }
-                { PopupItem it_ = {"Row", EX_ICON_NONE, M_TBL_SUB_ROW, 0, 1, 1}; items[n++] = it_; }
-                { PopupItem it_ = {"Column", EX_ICON_NONE, M_TBL_SUB_COL, 0, 0, 1}; items[n++] = it_; }
+                { PopupItem it_ = {"Row", EX_ICON_NONE, M_TBL_SUB_ROW, 0, 1, 1, NULL}; items[n++] = it_; }
+                { PopupItem it_ = {"Column", EX_ICON_NONE, M_TBL_SUB_COL, 0, 0, 1, NULL}; items[n++] = it_; }
                 if (ex_editor_table_can(e, EX_TBL_DEL_ROW)) ITEM_DANGER("Delete row", EX_ICON_TRASH, M_TBL + EX_TBL_DEL_ROW, 1);
                 if (ex_editor_table_can(e, EX_TBL_DEL_COL)) ITEM_DANGER("Delete column", EX_ICON_TRASH, M_TBL + EX_TBL_DEL_COL, !ex_editor_table_can(e, EX_TBL_DEL_ROW));
             } else ITEM("Insert table", EX_ICON_NONE, M_TBL_INSERT, 1);

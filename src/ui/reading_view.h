@@ -36,7 +36,8 @@ void ex_readingview_set_page_scale(ExReadingView *v, float f);   /* the readable
 float ex_readingview_scroll_y(const ExReadingView *v);
 void ex_readingview_set_scroll(ExReadingView *v, float y);
 void ex_readingview_set_table_foot(ExReadingView *v, float em);   /* room under every table, in em (the editor's Add row strip) */
-void ex_readingview_restore_scroll(ExReadingView *v, float y);   /* go to y after the first layout that has room to scroll (a restored session) */
+void ex_readingview_restore_scroll(ExReadingView *v, float y);
+void ex_readingview_scroll_to_heading(ExReadingView *v, const char *name);   /* after the next layout, the heading whose text is `name` (ASCII case ignored) is at the top (ISSUES 119 i) */   /* go to y after the first layout that has room to scroll (a restored session) */
 /* Lays out (if needed) for the viewport width and draws. */
 void ex_readingview_draw(ExReadingView *v, ExRenderer *r, const ExTheme *t, float base_size);
 /* Mouse: returns 1 if the press is on something clickable (it is then captured until the release, which follows the link or toggles the callout). */

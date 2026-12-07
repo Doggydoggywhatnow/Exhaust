@@ -124,7 +124,7 @@ void dialog_choice(ExPanels *p, const char *title, const char **labels, size_t n
 void dialog_confirm(ExPanels *p, const char *title, const char *message, const char *b1, const char *b2, const char *b3, void (*cb)(ExPanels *, int, void *), void *arg);
 /* A popup menu at a window position (pixels): entries with an icon, separators between groups, a chevron for a submenu, a red
  * entry for something that deletes. Opens next to the pointer, kept inside the window; Escape or a click outside closes it. */
-typedef struct PopupItem { const char *label; int icon; int id; int danger, sep_before, submenu; } PopupItem;
+typedef struct PopupItem { const char *label; int icon; int id; int danger, sep_before, submenu; const char *full; } PopupItem;   /* full: the accessible name when the label was cut to fit (NULL: the label) */
 void dialog_popup(ExPanels *p, float x, float y, const PopupItem *items, size_t n, void (*cb)(ExPanels *, int, void *), void *arg);
 /* A text field in place over a row of a list (window pixels): Enter or a click elsewhere accepts, Escape cancels. */
 void dialog_inline(ExPanels *p, float x, float y, float w, float h, const char *initial, void (*cb)(ExPanels *, const char *, void *), void *arg);
