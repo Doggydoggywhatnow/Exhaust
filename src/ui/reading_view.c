@@ -12,7 +12,7 @@
 #include "exhaust_diagramdraw.h"
 #include "exhaust_math.h"
 
-typedef enum OpKind { OP_TEXT, OP_RECT, OP_BOX, OP_CHEVRON, OP_RULE, OP_IMAGE, OP_CARD, OP_MATH, OP_DIAGRAM } OpKind;
+typedef enum OpKind { OP_TEXT, OP_RECT, OP_BOX, OP_CHEVRON, OP_RULE, OP_IMAGE, OP_CARD, OP_MATH, OP_DIAGRAM, OP_HOT } OpKind;   /* HOT: a place a click follows, drawn as nothing (a node of a diagram that is a link) */
 
 typedef struct Op {
     OpKind kind;
@@ -715,6 +715,21 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
                     op.kind = OP_DIAGRAM; op.diag = dg; op.size = L.base * fit; op.w = dw * fit; op.h = dh * fit; op.x = L.x_left + (avail - op.w) / 2.0f; op.y = L.y + dpad;
                     op.fg = EX_COLOR_TEXT; op.bg = -1; op.link = -1; op.toggle = -1;
                     push_op(&v->ops, &v->nops, &v->capops, &op);
+                    {   /* its nodes that are links: `class A internal-link` (a note) and `click A href "..."` */
+                        size_t li, nl = ex_diagram_link_count(dg);
+                        float px = demi * fit;
+                        for (li = 0; li < nl; li++) {
+                            float lx, ly, lw, lh;
+                            const char *target;
+                            int external;
+                            Op hot;
+                            if (!ex_diagram_link(dg, li, &lx, &ly, &lw, &lh, &target, &external) || !(target = own(v, target))) continue;
+                            memset(&hot, 0, sizeof hot);
+                            hot.kind = OP_HOT; hot.x = op.x + lx * px; hot.y = op.y + ly * px; hot.w = lw * px; hot.h = lh * px; hot.fg = -1; hot.bg = -1; hot.toggle = -1;
+                            hot.link = add_link(v, external ? EX_RSK_LINK_EXTERNAL : EX_RSK_LINK_INTERNAL, target);
+                            push_op(&v->ops, &v->nops, &v->capops, &hot);
+                        }
+                    }
                     L.y += op.h + 2.0f * dpad;
                     break;
                 }
@@ -1270,7 +1285,7 @@ static void draw_page(ExReadingView *v, ExRenderer *r, const ExTheme *t, float b
             ex_text_draw(r, o->font, o->size, x + 12.0f * ex_renderer_scale(r), ty, fit, strlen(fit), ex_theme_color(t, o->media == 6 ? EX_COLOR_TEXT_MUTED : EX_COLOR_LINK));
             break;
         }
-        case OP_RECT: break;
+        case OP_RECT: case OP_HOT: break;
         }
     }
     ex_set_clip(r, 0, 0, -1, -1);

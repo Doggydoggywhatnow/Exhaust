@@ -361,7 +361,7 @@ target_include_directories(exhaust_export PUBLIC include)
 target_include_directories(exhaust_export PRIVATE src/text)
 target_link_libraries(exhaust_export PUBLIC exhaust_buffer harfbuzz exhaust_text zlib_static exhaust_markdown exhaust_diagram exhaust_image exhaust_theme exhaust_platform)
 
-add_library(exhaust_diagram STATIC src/diagram/diagram.c src/diagram/layered.c src/diagram/flowchart.c src/diagram/sequence.c src/diagram/classdiagram.c src/diagram/statediagram.c src/diagram/erdiagram.c src/diagram/pie.c src/diagram/gantt.c)
+add_library(exhaust_diagram STATIC src/diagram/diagram.c src/diagram/layered.c src/diagram/flowchart.c src/diagram/sequence.c src/diagram/classdiagram.c src/diagram/statediagram.c src/diagram/erdiagram.c src/diagram/pie.c src/diagram/gantt.c src/diagram/style.c)
 target_include_directories(exhaust_diagram PUBLIC include PRIVATE src/diagram)
 target_link_libraries(exhaust_diagram PUBLIC exhaust_text exhaust_datefmt)
 if(NOT MSVC)

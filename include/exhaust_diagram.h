@@ -27,8 +27,10 @@ typedef enum ExDItemKind {
 typedef enum ExDColor {
     EXD_C_NONE = 0, EXD_C_TEXT, EXD_C_MUTED, EXD_C_NODE_FILL, EXD_C_NODE_STROKE, EXD_C_ACCENT, EXD_C_ACCENT_FILL, EXD_C_PANEL, EXD_C_LINE, EXD_C_LABEL_BG,
     EXD_C_NOTE_FILL, EXD_C_ERROR,
-    EXD_C_BEST,      /* text only: the theme's text or background color, whichever contrasts more with the item's `fill` role (text on a colored slice or bar) */
-    EXD_C_CAT = 16   /* EXD_C_CAT + 0 .. 12 */
+    EXD_C_BEST = 12, /* text only: the theme's text or background color, whichever contrasts more with the item's `fill` role (text on a colored slice or bar) */
+    EXD_C_LINK = 13, /* the text of a node that is a link (`class A internal-link`, `click A href "..."`) */
+    EXD_C_CAT = 16,  /* EXD_C_CAT + 0 .. 12 */
+    EXD_C_CUSTOM = 64 /* EXD_C_CUSTOM + n: the n-th color the diagram's own text gives (`style`, `classDef`, `linkStyle`); ex_diagram_custom_color */
 } ExDColor;
 
 typedef enum ExDHead {
@@ -61,7 +63,13 @@ float ex_diagram_height(const ExDiagram *d);
 const ExDItem *ex_diagram_items(const ExDiagram *d, size_t *n);
 const float *ex_diagram_points(const ExDiagram *d, size_t *n);   /* x, y pairs: n is the number of floats */
 const char *ex_diagram_text(const ExDiagram *d, const ExDItem *it);   /* NUL-terminated copy owned by the diagram */
+/* The places a click follows (Obsidian's `class A internal-link`: the node's text is a note's name; `click A href "url"`): the box of link i in em
+ * (in the diagram's own coordinates, like the items), its target, and whether it is an address rather than a note. Returns 0 past the last. */
+size_t ex_diagram_link_count(const ExDiagram *d);
+int ex_diagram_link(const ExDiagram *d, size_t i, float *x, float *y, float *w, float *h, const char **target, int *external);
 ExFont *ex_diagram_font(const ExDiagram *d);
+/* A color the diagram's text gives (role EXD_C_CUSTOM + n): 0xRRGGBBAA. Returns 0 when `role` is not one (then *rgba is left alone). */
+int ex_diagram_custom_color(const ExDiagram *d, int role, uint32_t *rgba);
 /* A listing of the whole layout, one item a line, numbers to two decimals: the "golden render output" the tests compare. Returns the length written. */
 size_t ex_diagram_dump(const ExDiagram *d, char *buf, size_t cap);
 /* The width of a text in em at the font size 1 (what the layout uses): kerning is not applied. */

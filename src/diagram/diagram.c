@@ -240,10 +240,28 @@ static void bounds(ExDiagram *d, float *x0, float *y0, float *x1, float *y1) {
 #undef UP
 }
 
+/* Text in the theme's color that sits on a shape the diagram colors itself (`rect rgb(...)`, a styled subgraph) takes the color that reads best on it. */
+static void contrast_texts(ExDiagram *d) {
+    size_t i, k;
+    if (d->ncustom == 0) return;
+    for (i = 0; i < d->n; i++) {
+        ExDItem *t = &d->items[i];
+        if (t->kind != EXD_TEXT || t->stroke != EXD_C_TEXT) continue;
+        for (k = i; k-- > 0;) {   /* the shape drawn last under the text's anchor */
+            const ExDItem *b = &d->items[k];
+            if (b->kind >= EXD_LINE || b->fill == EXD_C_NONE) continue;
+            if (t->x < b->x || t->x > b->x + b->w || t->y < b->y || t->y > b->y + b->h) continue;
+            if (b->fill >= EXD_C_CUSTOM) { t->stroke = EXD_C_BEST; t->fill = b->fill; }
+            break;
+        }
+    }
+}
+
 void dg_finalize(ExDiagram *d, float pad) {
     float x0, y0, x1, y1, dx, dy;
     size_t i;
     if (d->n == 0) { d->w = d->h = 2.0f * pad; return; }
+    contrast_texts(d);
     bounds(d, &x0, &y0, &x1, &y1);
     dx = pad - x0; dy = pad - y0;
     for (i = 0; i < d->n; i++) {
@@ -265,6 +283,35 @@ void dg_clip_box(float cx, float cy, float w, float h, int shape, float tx, floa
     *ox = cx + dx * t; *oy = cy + dy * t;
 }
 
+/* Mermaid's default link curve (d3's curveBasis, a uniform cubic B-spline that starts and ends on the end points) as a polyline: each cubic piece is
+ * cut into 8 straight pieces. Returns a new array of *nout points, or NULL (out of memory, or fewer than 3 points: draw the line as it is). */
+float *dg_basis(const float *p, int np, int *nout) {
+    enum { STEPS = 8 };
+    float *o, x0, y0, x1, y1;
+    int k, n = 0;
+    if (np < 3) return NULL;
+    o = malloc(((size_t)(np - 1) * STEPS + 4) * 2 * sizeof(float));
+    if (!o) return NULL;
+#define PUT(X, Y) (o[2 * n] = (X), o[2 * n + 1] = (Y), n++)
+#define BEZ(AX, AY, BX, BY, CX, CY) do { float sx = o[2 * n - 2], sy = o[2 * n - 1], ax_ = (AX), ay_ = (AY), bx_ = (BX), by_ = (BY), cx_ = (CX), cy_ = (CY); int s_; \
+        for (s_ = 1; s_ <= STEPS; s_++) { float t = (float)s_ / STEPS, u = 1.0f - t; \
+            PUT(u * u * u * sx + 3 * u * u * t * ax_ + 3 * u * t * t * bx_ + t * t * t * cx_, u * u * u * sy + 3 * u * u * t * ay_ + 3 * u * t * t * by_ + t * t * t * cy_); } } while (0)
+    x0 = p[0]; y0 = p[1]; x1 = p[2]; y1 = p[3];
+    PUT(x0, y0);
+    PUT((5 * x0 + x1) / 6, (5 * y0 + y1) / 6);
+    for (k = 2; k < np; k++) {
+        float x = p[2 * k], y = p[2 * k + 1];
+        BEZ((2 * x0 + x1) / 3, (2 * y0 + y1) / 3, (x0 + 2 * x1) / 3, (y0 + 2 * y1) / 3, (x0 + 4 * x1 + x) / 6, (y0 + 4 * y1 + y) / 6);
+        x0 = x1; y0 = y1; x1 = x; y1 = y;
+    }
+    BEZ((2 * x0 + x1) / 3, (2 * y0 + y1) / 3, (x0 + 2 * x1) / 3, (y0 + 2 * y1) / 3, (x0 + 5 * x1) / 6, (y0 + 5 * y1) / 6);
+    PUT(x1, y1);
+#undef BEZ
+#undef PUT
+    *nout = n;
+    return o;
+}
+
 ExDItem *dg_edge_line(ExDiagram *d, const LgGraph *g, int e, int shape_a, int shape_b, int color, int dash, int hs, int he) {
     const LgEdge *le = &g->edges[e];
     const LgNode *na = &g->nodes[le->a], *nb = &g->nodes[le->b];
@@ -281,7 +328,12 @@ ExDItem *dg_edge_line(ExDiagram *d, const LgGraph *g, int e, int shape_a, int sh
         memcpy(p, le->pts, (size_t)np * 2 * sizeof(float));
         dg_clip_box(na->x, na->y, na->w, na->h, shape_a, p[2], p[3], &p[0], &p[1]);
         dg_clip_box(nb->x, nb->y, nb->w, nb->h, shape_b, p[2 * np - 4], p[2 * np - 3], &p[2 * np - 2], &p[2 * np - 1]);
-        it = dg_line(d, p, (size_t)np, color, dash, hs, he);
+        {
+            int nc = 0;
+            float *cv = dg_basis(p, np, &nc);
+            it = cv ? dg_line(d, cv, (size_t)nc, color, dash, hs, he) : dg_line(d, p, (size_t)np, color, dash, hs, he);
+            free(cv);
+        }
         free(p);
         return it;
     }
@@ -309,6 +361,8 @@ void dg_append(ExDiagram *dst, const ExDiagram *src, float dx, float dy) {
         ExDItem *o = dg_add(dst, it->kind);
         if (!o) return;
         *o = *it;
+        if (it->fill >= EXD_C_CUSTOM && it->fill - EXD_C_CUSTOM < src->ncustom) o->fill = (uint8_t)dg_color_role(dst, src->custom[it->fill - EXD_C_CUSTOM]);       /* the colors are the other diagram's own: they go into this one's list */
+        if (it->stroke >= EXD_C_CUSTOM && it->stroke - EXD_C_CUSTOM < src->ncustom) o->stroke = (uint8_t)dg_color_role(dst, src->custom[it->stroke - EXD_C_CUSTOM]);
         if (it->kind == EXD_LINE) {
             float *tmp = malloc((size_t)it->npt * 2 * sizeof(float));
             if (!tmp) return;
@@ -339,6 +393,21 @@ static int starts_with(const char *s, size_t n, const char *w) {
     return n >= l && !strncmp(s, w, l) && (n == l || s[l] == ' ' || s[l] == '\t' || s[l] == '-' || s[l] == ';');
 }
 
+/* The title above a finished diagram: everything moves down by the title's height, and the diagram widens to the title if it is wider. */
+static void add_title(ExDiagram *d) {
+    float tw, th, dy, dx = 0, w;
+    size_t i;
+    dg_text_size(d, d->title, strlen(d->title), 1.2f, &tw, &th);
+    dy = th + 0.9f;
+    w = tw + 1.6f;
+    if (w > d->w) { dx = (w - d->w) / 2.0f; d->w = w; }
+    for (i = 0; i < d->n; i++) if (d->items[i].kind != EXD_LINE) { d->items[i].x += dx; d->items[i].y += dy; }
+    for (i = 0; i < d->npts; i += 2) { d->pts[i] += dx; d->pts[i + 1] += dy; }
+    d->h += dy;
+    dg_label(d, d->w / 2.0f, 0.8f + th / 2.0f - 0.6f, d->title, strlen(d->title), 0, 1.2f, EXD_C_TEXT, 1);
+    d->titled = 1;
+}
+
 ExDiagram *ex_diagram_parse(ExFont *font, const char *src, size_t len) {
     ExDiagram *d = calloc(1, sizeof *d);
     DgLines L;
@@ -353,7 +422,14 @@ ExDiagram *ex_diagram_parse(ExFont *font, const char *src, size_t len) {
     for (;;) {
         if (!dg_next_line(&L, &line, &ln)) { dg_fail(d, "the diagram is empty"); break; }
         if (ln == 3 && !strncmp(line, "---", 3)) {
-            while (dg_next_line(&L, &line, &ln) && !(ln == 3 && !strncmp(line, "---", 3))) {}
+            while (dg_next_line(&L, &line, &ln) && !(ln == 3 && !strncmp(line, "---", 3)))
+                if (ln > 6 && !strncmp(line, "title:", 6)) {
+                    size_t a = 6, b = ln;
+                    while (a < b && line[a] == ' ') a++;
+                    if (b - a >= 2 && (line[a] == '"' || line[a] == '\'') && line[b - 1] == line[a]) { a++; b--; }
+                    free(d->title);
+                    d->title = b > a ? dg_clean_label(line + a, b - a) : NULL;
+                }
             continue;
         }
         if (starts_with(line, ln, "flowchart") || starts_with(line, ln, "graph")) { d->kind = EXD_FLOWCHART; dg_flowchart(d, &L, line, ln); }
@@ -366,13 +442,19 @@ ExDiagram *ex_diagram_parse(ExFont *font, const char *src, size_t len) {
         else dg_fail(d, "unknown diagram type: %.*s", (int)(ln > 30 ? 30 : ln), line);
         break;
     }
+    if (!d->has_err && d->title && *d->title && !d->titled) add_title(d);
     if (d->has_err) { d->n = 0; d->npts = 0; d->ntext = 0; d->w = d->h = 1.0f; }
     return d;
 }
 
 void ex_diagram_free(ExDiagram *d) {
     if (!d) return;
-    free(d->items); free(d->pts); free(d->text);
+    {
+        size_t i;
+        for (i = 0; i < d->nlinks; i++) free(d->links[i].target);
+        free(d->links);
+    }
+    free(d->items); free(d->pts); free(d->text); free(d->title);
     free(d);
 }
 const char *ex_diagram_error(const ExDiagram *d) { return d && d->has_err ? d->err : NULL; }
@@ -382,6 +464,25 @@ float ex_diagram_height(const ExDiagram *d) { return d ? d->h : 0; }
 const ExDItem *ex_diagram_items(const ExDiagram *d, size_t *n) { if (n) *n = d ? d->n : 0; return d ? d->items : NULL; }
 const float *ex_diagram_points(const ExDiagram *d, size_t *n) { if (n) *n = d ? d->npts : 0; return d ? d->pts : NULL; }
 const char *ex_diagram_text(const ExDiagram *d, const ExDItem *it) { return d && it ? d->text + it->text : ""; }
+void dg_add_link(ExDiagram *d, size_t item, const char *target, size_t n, int external) {
+    struct DgLink *nl;
+    char *t;
+    if (item >= d->n || n == 0 || d->nlinks >= 4096) return;
+    nl = realloc(d->links, (d->nlinks + 1) * sizeof *nl);
+    if (!nl) return;
+    d->links = nl;
+    if (!(t = dg_strndup(target, n))) return;
+    nl[d->nlinks].item = item; nl[d->nlinks].target = t; nl[d->nlinks].external = external;
+    d->nlinks++;
+}
+size_t ex_diagram_link_count(const ExDiagram *d) { return d && !d->has_err ? d->nlinks : 0; }
+int ex_diagram_link(const ExDiagram *d, size_t i, float *x, float *y, float *w, float *h, const char **target, int *external) {
+    const ExDItem *it;
+    if (!d || d->has_err || i >= d->nlinks || d->links[i].item >= d->n) return 0;
+    it = &d->items[d->links[i].item];
+    *x = it->x; *y = it->y; *w = it->w; *h = it->h; *target = d->links[i].target; *external = d->links[i].external;
+    return 1;
+}
 ExFont *ex_diagram_font(const ExDiagram *d) { return d ? d->font : NULL; }
 
 /* ---- the golden listing ---- */

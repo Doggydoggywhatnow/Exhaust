@@ -6,10 +6,15 @@
 
 #include "exhaust_diagramdraw.h"
 
-typedef struct Dc { ExRenderer *r; const ExTheme *t; ExGeom *g; float em, x0, y0; float scale; } Dc;
+typedef struct Dc { ExRenderer *r; const ExTheme *t; ExGeom *g; float em, x0, y0; float scale; const ExDiagram *d; } Dc;
 
 static ExColor col(const Dc *c, int k) {
     ExColor o;
+    uint32_t rgba;
+    if (ex_diagram_custom_color(c->d, k, &rgba)) {   /* a color the diagram's own text gives (style, classDef, linkStyle) */
+        o.r = (uint8_t)(rgba >> 24); o.g = (uint8_t)(rgba >> 16); o.b = (uint8_t)(rgba >> 8); o.a = (uint8_t)rgba;
+        return o;
+    }
     switch (k) {
     case EXD_C_TEXT: return ex_theme_color(c->t, EX_COLOR_TEXT);
     case EXD_C_MUTED: return ex_theme_color(c->t, EX_COLOR_TEXT_MUTED);
@@ -22,6 +27,7 @@ static ExColor col(const Dc *c, int k) {
     case EXD_C_LABEL_BG: return ex_theme_color(c->t, EX_COLOR_BACKGROUND);
     case EXD_C_NOTE_FILL: o = ex_theme_color(c->t, EX_COLOR_HIGHLIGHT); if (o.a > 120) o.a = 120; return o;
     case EXD_C_ERROR: return ex_theme_color(c->t, EX_COLOR_ERROR);
+    case EXD_C_LINK: return ex_theme_color(c->t, EX_COLOR_LINK);
     default:
         if (k >= EXD_C_CAT) {   /* categories take the callout colors in an order that keeps neighbours apart: blue, green, yellow, orange, red, purple, teal, pink ... */
             static const unsigned char order[13] = { 0, 5, 6, 7, 9, 11, 4, 10, 1, 8, 12, 2, 3 };
@@ -281,7 +287,7 @@ void ex_diagram_draw(ExRenderer *r, const ExTheme *t, const ExDiagram *d, float 
     const ExDItem *it;
     if (!r || !t || !d || ex_diagram_error(d)) return;
     if (!geom) { geom = ex_geom_create(); if (!geom) return; ex_geom_set_feather(geom, 0.7f); }
-    c.r = r; c.t = t; c.g = geom; c.scale = size; c.em = size * ex_renderer_scale(r); c.x0 = x; c.y0 = y;
+    c.d = d; c.r = r; c.t = t; c.g = geom; c.scale = size; c.em = size * ex_renderer_scale(r); c.x0 = x; c.y0 = y;
     it = ex_diagram_items(d, &n);
     for (i = 0; i < n; i++) {
         switch (it[i].kind) {

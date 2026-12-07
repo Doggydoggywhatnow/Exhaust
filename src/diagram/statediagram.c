@@ -9,7 +9,7 @@
 #include "diagram_internal.h"
 
 enum { K_STATE, K_START, K_END, K_CHOICE, K_FORK, K_NOTE };
-typedef struct SState { char *id, *label; int kind, scope, child; char **desc; int nd, capd; float w, h; ExDiagram *sub; float subw, subh; } SState;
+typedef struct SState { char *id, *label, *cls; DgStyle own; int kind, scope, child; char **desc; int nd, capd; float w, h; ExDiagram *sub; float subw, subh; } SState;
 typedef struct STrans { int a, b, dashed, arrow; char *label; } STrans;
 typedef struct SScope { int owner, parent; int start, end; } SScope;
 typedef struct SC {
@@ -19,6 +19,7 @@ typedef struct SC {
     SScope *sc; int nsc;
     int cur, dir, in_note, note_idx;
     char *note_text; int note_target, note_side;
+    DgClasses cls;
 } SC;
 
 static int is_id_char(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80; }
@@ -132,7 +133,26 @@ static void statement(SC *c, const char *s, size_t n) {
         if (n - q >= 2 && c->cur == 0) { if (!strncmp(s + q, "LR", 2)) c->dir = 2; else if (!strncmp(s + q, "RL", 2)) c->dir = 3; else if (!strncmp(s + q, "BT", 2)) c->dir = 1; else if (!strncmp(s + q, "TB", 2) || !strncmp(s + q, "TD", 2)) c->dir = 0; else dg_fail(c->d, "unknown direction"); }
         return;
     }
-    if (kw(s, n, "classDef") || kw(s, n, "class") || kw(s, n, "style") || kw(s, n, "click") || kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "hide") || kw(s, n, "scale") || (n == 2 && s[0] == '-' && s[1] == '-')) return;
+    if (kw(s, n, "classDef")) { dg_classdef(&c->cls, s + 8, n - 8); return; }
+    if (kw(s, n, "class") || kw(s, n, "style")) {   /* `class a,b name`, `style a fill:...` */
+        int is_class = s[1] == 'l';
+        size_t q = is_class ? 5 : 5, e, k;
+        while (q < n && s[q] == ' ') q++;
+        e = q;
+        while (e < n && s[e] != ' ') e++;
+        for (k = q; k < e; ) {
+            size_t z = k;
+            int idx;
+            while (z < e && s[z] != ',') z++;
+            if (z > k && (idx = state_for(c, s + k, z - k)) >= 0) {
+                if (is_class) dg_add_classes(&c->s[idx].cls, s + e, n - e);
+                else dg_style_parse(s + e, n - e, &c->s[idx].own);
+            }
+            k = z + 1;
+        }
+        return;
+    }
+    if (kw(s, n, "click") || kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "hide") || kw(s, n, "scale") || (n == 2 && s[0] == '-' && s[1] == '-')) return;
     if (n == 1 && s[0] == '}') {
         if (c->cur == 0) { dg_fail(c->d, "} without a composite state"); return; }
         c->cur = c->sc[c->cur].parent;
@@ -199,6 +219,7 @@ static void statement(SC *c, const char *s, size_t n) {
         if (p == st) { dg_fail(c->d, "unknown line: %.*s", (int)(n > 30 ? 30 : n), s); return; }
         a = state_for(c, s + st, p - st);
         if (a < 0) return;
+        if (n - p >= 3 && !strncmp(s + p, ":::", 3)) { size_t c0 = p + 3; p = c0; while (p < n && (is_id_char((unsigned char)s[p]) || s[p] == '-')) p++; dg_add_classes(&c->s[a].cls, s + c0, p - c0); }
     }
     while (p < n && s[p] == ' ') p++;
     if (p < n && s[p] == ':') { if (a < 0) { dg_fail(c->d, "[*] has no description"); return; } add_desc(&c->s[a], s + p + 1, n - p - 1); return; }
@@ -212,6 +233,7 @@ static void statement(SC *c, const char *s, size_t n) {
             if (q == st) { dg_fail(c->d, "a state was expected after -->"); return; }
             b = state_for(c, s + st, q - st);
             if (b < 0) return;
+            if (n - q >= 3 && !strncmp(s + q, ":::", 3)) { size_t c0 = q + 3; q = c0; while (q < n && (is_id_char((unsigned char)s[q]) || s[q] == '-')) q++; dg_add_classes(&c->s[b].cls, s + c0, q - c0); }
         }
         if (a == -2) { if (b == -2) { dg_fail(c->d, "[*] --> [*] is not a transition"); return; } a = point_for(c, 0); }
         if (b == -2) b = point_for(c, 1);
@@ -266,6 +288,7 @@ static int layout_scope(SC *c, int scope, ExDiagram *out, int dir) {
     LgGraph g;
     STrans *tr = NULL;
     int *ta = NULL, *tb = NULL;
+    long *style_after = NULL;                  /* the first item each state is drawn with, for its style; -1 when it has none */
     int rc = -1;
     memset(&g, 0, sizeof g);
     idx = malloc((size_t)(c->ns ? c->ns : 1) * sizeof(int));
@@ -301,7 +324,9 @@ static int layout_scope(SC *c, int scope, ExDiagram *out, int dir) {
     g.nn = nn; g.ne = ne; g.dir = dir; g.nodesep = 1.8f; g.ranksep = 2.0f;
     g.nodes = calloc((size_t)(nn ? nn : 1), sizeof *g.nodes);
     g.edges = calloc((size_t)(ne ? ne : 1), sizeof *g.edges);
-    if (!g.nodes || !g.edges) { dg_fail(c->d, "out of memory"); goto done; }
+    style_after = malloc((size_t)(nn ? nn : 1) * sizeof *style_after);
+    if (!g.nodes || !g.edges || !style_after) { dg_fail(c->d, "out of memory"); goto done; }
+    for (i = 0; i < nn; i++) style_after[i] = -1;
     for (i = 0; i < nn; i++) { g.nodes[i].w = c->s[idx[i]].w; g.nodes[i].h = c->s[idx[i]].h; }
     for (e = 0; e < ne; e++) {
         g.edges[e].a = ta[e]; g.edges[e].b = tb[e]; g.edges[e].minlen = 1;
@@ -329,6 +354,8 @@ static int layout_scope(SC *c, int scope, ExDiagram *out, int dir) {
         SState *st = &c->s[idx[i]];
         const char *name = st->label ? st->label : st->id;
         float x = g.nodes[i].x - st->w / 2.0f, y = g.nodes[i].y - st->h / 2.0f, tw, th;
+        size_t first = out->n;
+        if (st->kind != K_START && st->kind != K_END && st->kind != K_FORK && (st->cls || st->own.has || c->cls.n)) style_after[i] = (long)first;
         switch (st->kind) {
         case K_START: dg_box(out, EXD_ELLIPSE, x, y, st->w, st->h, EXD_C_LINE, EXD_C_LINE); break;
         case K_END: dg_box(out, EXD_ELLIPSE, x, y, st->w, st->h, EXD_C_NODE_FILL, EXD_C_LINE); dg_box(out, EXD_ELLIPSE, x + 0.3f, y + 0.3f, st->w - 0.6f, st->h - 0.6f, EXD_C_LINE, EXD_C_LINE); break;
@@ -364,11 +391,25 @@ static int layout_scope(SC *c, int scope, ExDiagram *out, int dir) {
             break;
         }
     }
+    for (i = 0; i < nn; i++) {   /* the styles: the state's box and its name (classDef default, its classes, its own style) */
+        SState *st = &c->s[idx[i]];
+        size_t b0, k, t0 = 0;
+        DgStyle sty;
+        if (style_after[i] < 0) continue;
+        b0 = (size_t)style_after[i];
+        if (st->child >= 0) {   /* a composite: the panel drawn first, before the states inside it */
+            for (k = 0; k < out->n; k++) if (out->items[k].kind == EXD_ROUND && out->items[k].fill == EXD_C_PANEL && fabsf(out->items[k].x - (g.nodes[i].x - st->w / 2.0f)) < 0.01f && fabsf(out->items[k].y - (g.nodes[i].y - st->h / 2.0f)) < 0.01f) { b0 = k; break; }
+        }
+        if (b0 >= out->n) continue;
+        sty = dg_style_of(&c->cls, st->cls, &st->own);
+        for (k = b0 + 1; k < out->n && k <= b0 + 2; k++) if (out->items[k].kind == EXD_TEXT) { t0 = k; break; }
+        dg_style_box(out, &out->items[b0], t0 ? &out->items[t0] : NULL, &sty);
+    }
     lg_free(&g);
     dg_finalize(out, 0.6f);
     rc = 0;
 done:
-    free(g.nodes); free(g.edges); free(idx); free(map); free(ta); free(tb); free(tr);
+    free(g.nodes); free(g.edges); free(idx); free(map); free(ta); free(tb); free(tr); free(style_after);
     return rc;
 }
 
@@ -403,12 +444,13 @@ int dg_state(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
         }
     }
     for (i = 0; i < c.ns; i++) {
-        free(c.s[i].id); free(c.s[i].label);
+        free(c.s[i].id); free(c.s[i].label); free(c.s[i].cls);
         for (j = 0; j < c.s[i].nd; j++) free(c.s[i].desc[j]);
         free(c.s[i].desc);
         ex_diagram_free(c.s[i].sub);
     }
     for (i = 0; i < c.nt; i++) free(c.t[i].label);
     free(c.s); free(c.t); free(c.sc); free(c.note_text);
+    dg_classes_free(&c.cls);
     return d->has_err ? -1 : 0;
 }

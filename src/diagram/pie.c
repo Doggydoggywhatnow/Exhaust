@@ -71,6 +71,8 @@ int dg_pie(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
         const float R = 7.5f;
         float cx, cy, top = 0.0f, lx, ly, legend_w = 0;
         double a = 0;
+        if (!title && d->title) title = dg_strndup(d->title, strlen(d->title));   /* the front matter's title */
+        if (title) d->titled = 1;
         if (title) { float tw, th; dg_text_size(d, title, strlen(title), 1.2f, &tw, &th); top = th + 1.0f; }
         cx = R + 1.0f; cy = top + R + 1.0f;
         if (title) {

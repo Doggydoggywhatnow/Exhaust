@@ -9,7 +9,7 @@
 
 #include "diagram_internal.h"
 
-typedef struct SPart { char *id, *label; int actor; float w, h, x; } SPart;
+typedef struct SPart { char *id, *label; int actor, box; float w, h, x; } SPart;   /* box: 1 + the index of the `box` group it is in, 0 for none */
 enum { EV_MSG, EV_NOTE, EV_ACT, EV_DEACT, EV_BLOCK, EV_MID, EV_END };
 enum { NOTE_OVER, NOTE_LEFT, NOTE_RIGHT };
 typedef struct SEv {
@@ -28,6 +28,7 @@ typedef struct SC {
     SBlock *b; int nb, capb;
     int open[32], nopen;
     int autonumber, boxes;
+    struct { char *title; uint32_t color; int has_color; } grp[16]; int ngrp, cur_grp;   /* `box [color] [title]` ... `end`; cur_grp: 1 + the open one */
 } SC;
 
 static int is_id_char(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80; }
@@ -91,6 +92,7 @@ static void do_participant(SC *c, const char *s, size_t n, int actor) {
     idx = read_id(c, s, n, &p);
     if (idx < 0) { dg_fail(c->d, "a participant name was expected"); return; }
     c->p[idx].actor = actor;
+    if (c->cur_grp && !c->p[idx].box) c->p[idx].box = c->cur_grp;
     as = NULL;
     {
         size_t q = p;
@@ -198,7 +200,13 @@ static void do_statement(SC *c, const char *s, size_t n) {
     if (ci_starts(s, n, "participant")) { do_participant(c, s + 11, n - 11, 0); return; }
     if (ci_starts(s, n, "actor")) { do_participant(c, s + 5, n - 5, 1); return; }
     if (ci_starts(s, n, "create")) { size_t k = 6; while (k < n && s[k] == ' ') k++; if (ci_starts(s + k, n - k, "participant")) do_participant(c, s + k + 11, n - k - 11, 0); else if (ci_starts(s + k, n - k, "actor")) do_participant(c, s + k + 5, n - k - 5, 1); return; }
-    if (ci_starts(s, n, "destroy") || ci_starts(s, n, "title") || ci_starts(s, n, "link") || ci_starts(s, n, "links") || ci_starts(s, n, "accTitle") || ci_starts(s, n, "accDescr")) return;
+    if (ci_starts(s, n, "title")) {   /* `title Text` or `title: Text`: drawn above the diagram (ex_diagram_parse) */
+        size_t q = 5;
+        while (q < n && (s[q] == ' ' || s[q] == ':')) q++;
+        if (q < n) { free(c->d->title); c->d->title = dg_clean_label(s + q, n - q); }
+        return;
+    }
+    if (ci_starts(s, n, "destroy") || ci_starts(s, n, "link") || ci_starts(s, n, "links") || ci_starts(s, n, "accTitle") || ci_starts(s, n, "accDescr")) return;
     if (ci_starts(s, n, "autonumber")) { c->autonumber = 1; return; }
     if (ci_starts(s, n, "note")) { do_note(c, s, n); return; }
     if (ci_starts(s, n, "activate") || ci_starts(s, n, "deactivate")) {
@@ -213,12 +221,28 @@ static void do_statement(SC *c, const char *s, size_t n) {
         if (e) e->a = a;
         return;
     }
-    if (ci_starts(s, n, "box")) { if (c->nopen < 30) c->open[c->nopen++] = -1; return; }
+    if (ci_starts(s, n, "box")) {   /* a group of participants: `box Aqua Title`, `box rgb(1,2,3) Title`, `box Title`, `box transparent Title` */
+        if (c->nopen < 30) c->open[c->nopen++] = -1;
+        if (c->ngrp < 16 && !c->cur_grp) {
+            size_t q = 3, w;
+            uint32_t col = 0;
+            int depth = 0;
+            while (q < n && s[q] == ' ') q++;
+            w = q;
+            while (w < n && (depth > 0 || s[w] != ' ')) { if (s[w] == '(') depth++; else if (s[w] == ')') depth--; w++; }
+            c->grp[c->ngrp].has_color = w > q && dg_parse_color(s + q, w - q, &col);
+            c->grp[c->ngrp].color = col;
+            if (!c->grp[c->ngrp].has_color) w = q;
+            c->grp[c->ngrp].title = dg_clean_label(s + w, n - w);
+            c->cur_grp = ++c->ngrp;
+        }
+        return;
+    }
     if (ci_starts(s, n, "end")) {
         SEv *e;
         if (c->nopen == 0) { dg_fail(c->d, "end without a block"); return; }
         c->nopen--;
-        if (c->open[c->nopen] < 0) return;
+        if (c->open[c->nopen] < 0) { c->cur_grp = 0; return; }
         e = add_ev(c, EV_END);
         if (e) { e->block = c->open[c->nopen]; c->b[e->block].end_ev = c->ne - 1; }
         return;
@@ -253,6 +277,7 @@ static void free_all(SC *c) {
     int i;
     for (i = 0; i < c->np; i++) { free(c->p[i].id); free(c->p[i].label); }
     for (i = 0; i < c->ne; i++) { free(c->e[i].text); free(c->e[i].kw); }
+    for (i = 0; i < c->ngrp; i++) free(c->grp[i].title);
     free(c->p); free(c->e); free(c->b);
 }
 
@@ -344,12 +369,33 @@ int dg_sequence(ExDiagram *d, DgLines *L) {
         int *depth = calloc((size_t)np, sizeof(int)), *act_n = calloc((size_t)np, sizeof(int));
         float *act_y = calloc((size_t)np * 16, sizeof(float));
         if (!depth || !act_n || !act_y) { dg_fail(d, "out of memory"); free(depth); free(act_n); free(act_y); free(gap); free(cx); free(cons); free_all(&c); return -1; }
+        for (i = 0; i < c.ngrp; i++) {   /* `box` groups: behind everything, from above the participants to below the bottom row */
+            float x0 = 1e9f, x1 = -1e9f;
+            int any = 0;
+            for (k = 0; k < np; k++) if (c.p[k].box == i + 1) { if (cx[k] - c.p[k].w / 2.0f < x0) x0 = cx[k] - c.p[k].w / 2.0f; if (cx[k] + c.p[k].w / 2.0f > x1) x1 = cx[k] + c.p[k].w / 2.0f; any = 1; }
+            if (!any) continue;
+            {
+                size_t bi = d->n;
+                dg_box(d, EXD_RECT, x0 - 0.3f, -1.9f, x1 - x0 + 0.6f, y + H + 2.2f, EXD_C_PANEL, EXD_C_NODE_STROKE);
+                if (c.grp[i].has_color && bi < d->n) d->items[bi].fill = (uint8_t)dg_color_role(d, c.grp[i].color);
+                if (c.grp[i].title && *c.grp[i].title) {
+                    size_t ti = d->n;
+                    dg_label(d, (x0 + x1) / 2.0f, -1.0f, c.grp[i].title, strlen(c.grp[i].title), 0, 1.0f, EXD_C_TEXT, 1);
+                    if (c.grp[i].has_color && ti < d->n && bi < d->n && d->items[bi].fill >= EXD_C_CUSTOM) { d->items[ti].stroke = EXD_C_BEST; d->items[ti].fill = d->items[bi].fill; }
+                }
+            }
+        }
         for (i = 0; i < c.nb; i++) {
             SBlock *b = &c.b[i];
             float ind = (float)b->depth * 0.4f, tw, th;
             const SEv *e = &c.e[b->start_ev];
             if (b->y1 <= b->y0) b->y1 = y - 0.2f;
-            dg_box(d, EXD_RECT, left + ind, b->y0, right - left - 2.0f * ind, b->y1 - b->y0, EXD_C_NONE, EXD_C_NODE_STROKE);
+            {
+                size_t bi = d->n;
+                uint32_t col;
+                dg_box(d, EXD_RECT, left + ind, b->y0, right - left - 2.0f * ind, b->y1 - b->y0, EXD_C_NONE, EXD_C_NODE_STROKE);
+                if (!strcmp(e->kw, "rect") && bi < d->n && e->text && dg_parse_color(e->text, strlen(e->text), &col)) { d->items[bi].fill = (uint8_t)dg_color_role(d, col); d->items[bi].stroke = EXD_C_NONE; }   /* `rect rgb(...)`: a colored band */
+            }
             if (strcmp(e->kw, "rect") != 0) {
                 dg_text_size(d, e->kw, strlen(e->kw), 0.95f, &tw, &th);
                 dg_box(d, EXD_RECT, left + ind, b->y0, tw + 1.2f, 1.3f, EXD_C_PANEL, EXD_C_NODE_STROKE);

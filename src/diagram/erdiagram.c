@@ -8,9 +8,9 @@
 #include "diagram_internal.h"
 
 typedef struct EAttr { char *type, *name, *keys, *comment; } EAttr;
-typedef struct EEnt { char *id, *label; EAttr *a; int na, capa; float w, h, cw[4]; } EEnt;
+typedef struct EEnt { char *id, *label, *cls; DgStyle own; EAttr *a; int na, capa; float w, h, cw[4]; } EEnt;
 typedef struct ERel { int a, b, ha, hb, dash; char *label; } ERel;
-typedef struct EC { ExDiagram *d; EEnt *e; int ne; ERel *r; int nr, capr; int dir, in_body, depth; } EC;
+typedef struct EC { ExDiagram *d; EEnt *e; int ne; ERel *r; int nr, capr; int dir, in_body, depth; DgClasses cls; } EC;
 
 static int is_id_char(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-' || c >= 0x80; }
 
@@ -119,7 +119,7 @@ static int ent_ref(EC *c, const char *s, size_t n, size_t *pp) {
         c->e[a].label = dg_clean_label(s + p + 1, e - p - 1);
         p = e + 1;
     }
-    if (n - p >= 3 && !strncmp(s + p, ":::", 3)) { p += 3; while (p < n && (is_id_char((unsigned char)s[p]) || s[p] == ',')) p++; }
+    if (n - p >= 3 && !strncmp(s + p, ":::", 3)) { size_t c0 = p + 3; p = c0; while (p < n && (is_id_char((unsigned char)s[p]) || s[p] == ',')) p++; dg_add_classes(&c->e[a].cls, s + c0, p - c0); }
     *pp = p;
     return a;
 }
@@ -147,7 +147,23 @@ static void statement(EC *c, const char *s, size_t n) {
     }
     if (kw(s, n, "subgraph")) { c->depth++; return; }               /* groups: their entities are drawn, the box around them is not (ISSUES 68) */
     if (n == 3 && !strncmp(s, "end", 3) && c->depth > 0) { c->depth--; return; }
-    if (kw(s, n, "style") || kw(s, n, "class") || kw(s, n, "classDef") || kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "title") || (n >= 9 && !strncmp(s, "accTitle:", 9)) || (n >= 9 && !strncmp(s, "accDescr:", 9)) || (n >= 6 && !strncmp(s, "title:", 6))) return;
+    if (kw(s, n, "classDef")) { dg_classdef(&c->cls, s + 8, n - 8); return; }
+    if (kw(s, n, "style") || kw(s, n, "class")) {   /* `style A fill:...`, `class A,B name` */
+        int is_class = s[1] == 'l';
+        size_t q = 5, e, k;
+        while (q < n && s[q] == ' ') q++;
+        e = q;
+        while (e < n && s[e] != ' ') e++;
+        for (k = q; k < e; ) {
+            size_t z = k;
+            int idx;
+            while (z < e && s[z] != ',') z++;
+            if (z > k && (idx = ent_for(c, s + k, z - k)) >= 0) { if (is_class) dg_add_classes(&c->e[idx].cls, s + e, n - e); else dg_style_parse(s + e, n - e, &c->e[idx].own); }
+            k = z + 1;
+        }
+        return;
+    }
+    if ( kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "title") || (n >= 9 && !strncmp(s, "accTitle:", 9)) || (n >= 9 && !strncmp(s, "accDescr:", 9)) || (n >= 6 && !strncmp(s, "title:", 6))) return;
     a = ent_ref(c, s, n, &p);
     if (a == -2) { dg_fail(c->d, "unknown line: %.*s", (int)(n > 30 ? 30 : n), s); return; }
     if (a < 0) return;
@@ -234,6 +250,8 @@ int dg_er(ExDiagram *d, DgLines *L) {
         const EEnt *en = &c.e[i];
         const char *name = en->label ? en->label : en->id;
         float x = g.nodes[i].x - en->w / 2.0f, y = g.nodes[i].y - en->h / 2.0f, tw, th, yy;
+        size_t b0 = d->n, q;
+        DgStyle sty = dg_style_of(&c.cls, en->cls, &en->own);
         dg_text_size(d, name, strlen(name), 1.0f, &tw, &th);
         dg_box(d, EXD_RECT, x, y, en->w, en->h, EXD_C_NODE_FILL, EXD_C_NODE_STROKE);
         dg_label(d, x + en->w / 2.0f, y + 0.5f + dg_line_height() / 2.0f, name, strlen(name), 0, 1.0f, EXD_C_TEXT, 1);
@@ -252,6 +270,15 @@ int dg_er(ExDiagram *d, DgLines *L) {
                 cx0 += en->cw[k] + 1.0f;
             }
         }
+        if (sty.has && b0 < d->n) {   /* the style: the box, every text in it and the dividing line */
+            DgStyle textonly = sty;
+            textonly.has &= ~(unsigned)DGS_BOLD;
+            dg_style_box(d, &d->items[b0], NULL, &sty);
+            for (q = b0 + 1; q < d->n; q++) {
+                if (d->items[q].kind == EXD_TEXT) dg_style_box(d, &d->items[b0], &d->items[q], &textonly);
+                else if (d->items[q].kind == EXD_LINE) dg_style_line(d, &d->items[q], &sty);
+            }
+        }
     }
     lg_free(&g);
     dg_finalize(d, 0.8f);
@@ -259,9 +286,10 @@ done:
     free(g.nodes); free(g.edges);
     for (i = 0; i < c.ne; i++) {
         for (j = 0; j < c.e[i].na; j++) { free(c.e[i].a[j].type); free(c.e[i].a[j].name); free(c.e[i].a[j].keys); free(c.e[i].a[j].comment); }
-        free(c.e[i].a); free(c.e[i].id); free(c.e[i].label);
+        free(c.e[i].a); free(c.e[i].id); free(c.e[i].label); free(c.e[i].cls);
     }
     for (i = 0; i < c.nr; i++) free(c.r[i].label);
     free(c.e); free(c.r);
+    dg_classes_free(&c.cls);
     return d->has_err ? -1 : 0;
 }

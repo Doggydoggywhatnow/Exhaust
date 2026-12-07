@@ -850,8 +850,220 @@ static void test_gantt_dates(void) {
     ex_diagram_free(d);
 }
 
+/* ===== styles, titles, curves and links (Mermaid like Obsidian, batch 2) ===== */
+static const ExDItem *shape_under(const View *v, const char *text) {   /* the shape drawn last under a text's anchor */
+    const ExDItem *t = find_text(v, text);
+    size_t i, k;
+    if (!t) return NULL;
+    k = (size_t)(t - v->it);
+    for (i = k; i-- > 0;) if (is_shape(&v->it[i]) && inside(&v->it[i], t->x, t->y, 0.01f)) return &v->it[i];
+    return NULL;
+}
+static uint32_t custom_of(const ExDiagram *d, int role) { uint32_t c = 0; return ex_diagram_custom_color(d, role, &c) ? c : 0; }
+static int line_custom(const View *v, uint32_t rgba) {
+    size_t i; int c = 0;
+    for (i = 0; i < v->n; i++) if (v->it[i].kind == EXD_LINE && v->it[i].stroke >= EXD_C_CUSTOM && custom_of(v->d, v->it[i].stroke) == rgba) c++;
+    return c;
+}
+static int g_link_hits; static char g_link_target[64]; static int g_link_kind;
+static void on_link(ExRSpanKind kind, const char *target, void *user) { (void)user; g_link_hits++; g_link_kind = (int)kind; snprintf(g_link_target, sizeof g_link_target, "%s", target ? target : ""); }
+
+static void test_styles(void) {
+    ExDiagram *d;
+    View v;
+    const ExDItem *b, *t;
+    /* flowchart: classDef, class, :::, style, linkStyle, classDef default */
+    d = parse("flowchart LR\nclassDef hot fill:#f00,color:#fff\nclassDef default stroke:#123456\nA[Alpha] --> B[Beta]\nB --> C[Gamma]:::hot\nclass A hot\nstyle B stroke:#00f,stroke-width:4px\nlinkStyle 1 stroke:#0f0,stroke-dasharray: 5 5\n");
+    CHECK(!ex_diagram_error(d));
+    v = view(d);
+    b = shape_under(&v, "Alpha"); t = find_text(&v, "Alpha");
+    CHECK(b && custom_of(d, b->fill) == 0xFF0000FFu);
+    CHECK(t && custom_of(d, t->stroke) == 0xFFFFFFFFu);
+    b = shape_under(&v, "Gamma");
+    CHECK(b && custom_of(d, b->fill) == 0xFF0000FFu);
+    b = shape_under(&v, "Beta");
+    CHECK(b && custom_of(d, b->stroke) == 0x0000FFFFu && b->width > 0.2f && b->width < 0.3f);
+    CHECK(b && b->fill == EXD_C_NODE_FILL);
+    CHECK(shape_under(&v, "Alpha") && custom_of(d, shape_under(&v, "Alpha")->stroke) == 0x123456FFu);   /* the default class */
+    CHECK(line_custom(&v, 0x00FF00FFu) == 1);
+    ex_diagram_free(d);
+    /* state, class and ER diagrams */
+    d = parse("stateDiagram-v2\nclassDef bad fill:#f00\n[*] --> Calm\nCalm --> Angry:::bad\nstyle Calm fill:rgb(0,0,255)\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d));
+    CHECK(shape_under(&v, "Angry") && custom_of(d, shape_under(&v, "Angry")->fill) == 0xFF0000FFu);
+    CHECK(shape_under(&v, "Calm") && custom_of(d, shape_under(&v, "Calm")->fill) == 0x0000FFFFu);
+    ex_diagram_free(d);
+    d = parse("classDiagram\nclass Animal\nclass Duck\nAnimal <|-- Duck\nstyle Animal fill:#0f0\nclassDef blue fill:#00f\nclass Duck:::blue\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d));
+    CHECK(shape_under(&v, "Animal") && custom_of(d, shape_under(&v, "Animal")->fill) == 0x00FF00FFu);
+    CHECK(shape_under(&v, "Duck") && custom_of(d, shape_under(&v, "Duck")->fill) == 0x0000FFFFu);
+    ex_diagram_free(d);
+    d = parse("erDiagram\nCUSTOMER ||--o{ ORDER : places\nstyle CUSTOMER fill:hsl(120, 100%, 50%)\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d));
+    CHECK(shape_under(&v, "CUSTOMER") && custom_of(d, shape_under(&v, "CUSTOMER")->fill) == 0x00FF00FFu);
+    ex_diagram_free(d);
+    /* sequence: `rect` colors a band, `box` groups participants with a color and a title; text on a light color takes the dark text */
+    d = parse("sequenceDiagram\nbox Aqua Team\nparticipant A\nparticipant B\nend\nparticipant C\nrect rgb(250, 250, 250)\nA->>C: hello\nend\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d));
+    CHECK(shape_under(&v, "Team") && custom_of(d, shape_under(&v, "Team")->fill) == 0x00FFFFFFu);
+    t = find_text(&v, "hello");
+    CHECK(shape_under(&v, "hello") && custom_of(d, shape_under(&v, "hello")->fill) == 0xFAFAFAFFu);
+    CHECK(t && t->stroke == EXD_C_BEST);
+    {   /* the group spans A and B, not C */
+        const ExDItem *g = shape_under(&v, "Team"), *a = node_box(&v, "A"), *c = node_box(&v, "C");
+        CHECK(g && a && c && a->x >= g->x && a->x + a->w <= g->x + g->w && c->x > g->x + g->w);
+    }
+    ex_diagram_free(d);
+}
+
+static void test_titles_curves_links(void) {
+    ExDiagram *d;
+    View v;
+    const ExDItem *t;
+    size_t i;
+    float x, y, w, h;
+    const char *target;
+    int ext;
+    /* the front matter's title, above everything */
+    d = parse("---\ntitle: \"My: flow\"\nconfig:\n  theme: dark\n---\nflowchart TD\nA --> B\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d));
+    t = find_text(&v, "My: flow");
+    CHECK(t != NULL);
+    if (t) for (i = 0; i < v.n; i++) if (&v.it[i] != t && v.it[i].kind != EXD_LINE) CHECK(v.it[i].y > t->y);
+    ex_diagram_free(d);
+    d = parse("sequenceDiagram\ntitle Hello there\nA->>B: x\n");
+    v = view(d);
+    CHECK(find_text(&v, "Hello there") != NULL);
+    ex_diagram_free(d);
+    d = parse("---\ntitle: Slices\n---\npie\n\"a\" : 1\n\"b\" : 2\n");   /* a pie draws the title itself, once */
+    v = view(d);
+    CHECK(count_texts(&v, "Slices") == 1);
+    ex_diagram_free(d);
+    /* links are curved: a link over two ranks is a smooth line of many points */
+    d = parse("flowchart TD\nA --> B --> C\nA --> C\n");
+    v = view(d);
+    {
+        int curved = 0;
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_LINE && v.it[i].npt > 8) curved++;
+        CHECK(curved >= 1);
+    }
+    ex_diagram_free(d);
+    /* Obsidian's internal links and Mermaid's click href */
+    d = parse("flowchart LR\nA[Start here] --> B[Site] --> C[Script] --> D[Plain]\nclass A internal-link;\nclick B href \"https://example.org\"\nclick C call alert()\nclick D \"Other note\"\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d));
+    CHECK(ex_diagram_link_count(d) == 3);
+    CHECK(ex_diagram_link(d, 0, &x, &y, &w, &h, &target, &ext) && !strcmp(target, "Start here") && ext == 0);
+    t = find_text(&v, "Start here");
+    CHECK(t && t->x >= x && t->x <= x + w && t->y >= y && t->y <= y + h && t->stroke == EXD_C_LINK);
+    CHECK(ex_diagram_link(d, 1, &x, &y, &w, &h, &target, &ext) && !strcmp(target, "https://example.org") && ext == 1);
+    CHECK(ex_diagram_link(d, 2, &x, &y, &w, &h, &target, &ext) && !strcmp(target, "Other note") && ext == 0);
+    CHECK(!ex_diagram_link(d, 3, &x, &y, &w, &h, &target, &ext));
+    t = find_text(&v, "Script");
+    CHECK(t && t->stroke == EXD_C_TEXT);
+    ex_diagram_free(d);
+    {   /* a click in the reading view follows the node's link */
+        const char *src = "```mermaid\nflowchart LR\nA[Start here] --> B[Other]\nclass A internal-link\n```\n";
+        ExRenderer *r;
+        ExTheme theme;
+        ExReadingView *rv;
+        int px, py, tried = 0;
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+        r = ex_renderer_create("mermaid-links", 600, 300);
+        CHECK(r != NULL);
+        if (!r) return;
+        ex_theme_init_builtin(&theme, EX_THEME_DARK);
+        rv = ex_readingview_create(src, strlen(src));
+        ex_readingview_set_viewport(rv, 0, 0, 600, 300);
+        ex_readingview_set_link_handler(rv, on_link, NULL);
+        ex_readingview_draw(rv, r, &theme, 16.0f);
+        g_link_hits = 0;
+        for (py = 0; py < 300; py += 4)
+            for (px = 0; px < 600; px += 4) {
+                ex_readingview_mouse(rv, EX_MOUSE_DOWN, (float)px, (float)py);
+                ex_readingview_mouse(rv, EX_MOUSE_UP, (float)px, (float)py);
+                tried++;
+            }
+        CHECK(g_link_hits > 10 && g_link_hits < tried / 10);
+        CHECK(!strcmp(g_link_target, "Start here") && g_link_kind == EX_RSK_LINK_INTERNAL);
+        ex_readingview_free(rv);
+        ex_renderer_destroy(r);
+    }
+}
+
+/* subgraphs are blocks: a box never covers a node outside it, and `direction` inside a subgraph with no link across its edge is kept */
+static int boxes_clear(const char *src) {
+    ExDiagram *d = parse(src);
+    View v = view(d);
+    size_t i, k;
+    int bad = 0;
+    if (ex_diagram_error(d)) { ex_diagram_free(d); return 0; }
+    for (i = 0; i < v.n; i++) {
+        const ExDItem *b = &v.it[i];
+        if (b->kind != EXD_ROUND || b->fill != EXD_C_PANEL) continue;
+        for (k = 0; k < v.n; k++) {
+            const ExDItem *o = &v.it[k];
+            int cross, in;
+            if (k == i || !is_shape(o) || (o->fill != EXD_C_NODE_FILL && o->fill != EXD_C_PANEL)) continue;
+            cross = o->x < b->x + b->w - 0.05f && b->x < o->x + o->w - 0.05f && o->y < b->y + b->h - 0.05f && b->y < o->y + o->h - 0.05f;
+            in = o->x >= b->x - 0.05f && o->y >= b->y - 0.05f && o->x + o->w <= b->x + b->w + 0.05f && o->y + o->h <= b->y + b->h + 0.05f;
+            if (o->fill == EXD_C_PANEL) in = in || (b->x >= o->x - 0.05f && b->y >= o->y - 0.05f && b->x + b->w <= o->x + o->w + 0.05f && b->y + b->h <= o->y + o->h + 0.05f);
+            if (cross && !in) bad++;
+        }
+    }
+    ex_diagram_free(d);
+    return bad == 0;
+}
+static void test_clusters(void) {
+    ExDiagram *d;
+    View v;
+    CHECK(boxes_clear("flowchart LR\nsubgraph Client\nUI[Web app]\nCache[(Local cache)]\nend\nsubgraph Services\nAPI[API gateway]\nAuth[Auth service]\nOrders[Order service]\nend\n"
+                      "subgraph Storage\nDB[(Orders DB)]\nend\nUI --> API\nUI --> Cache\nAPI --> Auth\nAPI --> Orders\nOrders --> DB\nAuth -. token .-> UI\n"));
+    CHECK(boxes_clear("flowchart TB\nc1-->a2\nsubgraph one\na1-->a2\nend\nsubgraph two\nb1-->b2\nend\nsubgraph three\nc1-->c2\nend\none --> two\nthree --> two\ntwo --> c2\n"));
+    CHECK(boxes_clear("flowchart TB\nA --> B\nsubgraph S1\nB --> C\nsubgraph S2\nC --> D\nend\nend\nA --> E --> D\nE --> F\n"));
+    /* a link from outside to a node in a subgraph comes in beside the other nodes, not through them */
+    d = parse("flowchart TB\nc1-->a2\nsubgraph one\na1-->a2\nend\n");
+    v = view(d);
+    {
+        const ExDItem *a1 = node_box(&v, "a1");
+        size_t i;
+        int through = 0;
+        for (i = 0; i < v.n && a1; i++) {
+            uint32_t k;
+            if (v.it[i].kind != EXD_LINE) continue;
+            for (k = 0; k < v.it[i].npt; k++) if (inside(a1, v.pts[2 * (v.it[i].pt0 + k)], v.pts[2 * (v.it[i].pt0 + k) + 1], -0.05f)) through++;
+        }
+        CHECK(a1 && through == 0);
+    }
+    ex_diagram_free(d);
+    /* `direction LR` in a subgraph of a top-to-bottom chart: its nodes side by side */
+    d = parse("flowchart TB\nsubgraph S\ndirection LR\nP --> Q --> R\nend\nT --> U\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d));
+    {
+        const ExDItem *p = node_box(&v, "P"), *q = node_box(&v, "Q"), *t = node_box(&v, "T"), *u = node_box(&v, "U");
+        CHECK(p && q && t && u && fabsf(cy(p) - cy(q)) < 0.01f && cx(q) > cx(p) + 1.0f);
+        CHECK(t && u && cy(u) > cy(t) + 1.0f);
+    }
+    ex_diagram_free(d);
+    /* a link across the subgraph's edge: its direction is the chart's, as in Mermaid */
+    d = parse("flowchart TB\nsubgraph S\ndirection LR\nP --> Q\nend\nX --> P\n");
+    v = view(d);
+    { const ExDItem *p = node_box(&v, "P"), *q = node_box(&v, "Q"); CHECK(p && q && cy(q) > cy(p) + 1.0f); }
+    ex_diagram_free(d);
+}
+
 static void test_more(void) {
     test_syntax();
+    test_styles();
+    test_titles_curves_links();
+    test_clusters();
     test_gantt_dates();
     test_golden("class1"); test_golden("state1"); test_golden("er1"); test_golden("pie1"); test_golden("gantt1");
     test_class();

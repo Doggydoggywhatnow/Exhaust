@@ -8,6 +8,7 @@
 
 #define DG_MAX_INPUT 40000
 #define DG_MAX_NODES 600
+#define EXD_MAX_CUSTOM 160
 
 struct ExDiagram {
     ExFont *font;
@@ -18,6 +19,10 @@ struct ExDiagram {
     float w, h;
     char err[120];
     int has_err;
+    uint32_t custom[EXD_MAX_CUSTOM]; int ncustom;   /* colors the text gives: role EXD_C_CUSTOM + i */
+    struct DgLink { size_t item; char *target; int external; } *links; size_t nlinks;   /* ex_diagram_link: item is the box of the node */
+    char *title;   /* the front matter's `title:` (or a type's own `title` line); drawn above the diagram unless the type drew it (titled) */
+    int titled;
 };
 
 /* line-by-line reading of the source: blank lines and comment lines (%%) are skipped, the line is trimmed */
@@ -43,6 +48,28 @@ char *dg_strndup(const char *s, size_t n);
 /* moves everything so the content starts at (pad, pad) and sets the size */
 void dg_finalize(ExDiagram *d, float pad);
 
+/* ---- styles (2026-12-07): `style`, `classDef`, `class`, `:::`, `linkStyle` ---- */
+enum { DGS_FILL = 1, DGS_STROKE = 2, DGS_COLOR = 4, DGS_WIDTH = 8, DGS_DASH = 16, DGS_BOLD = 32, DGS_ITALIC = 64 };
+typedef struct DgStyle { unsigned has; uint32_t fill, stroke, color; float width; int dash, bold; } DgStyle;   /* width in px of Mermaid (16 px = 1 em) */
+int dg_parse_color(const char *s, size_t n, uint32_t *rgba);           /* #rgb #rgba #rrggbb #rrggbbaa rgb() rgba() hsl() a CSS name, transparent, none; 1 if read */
+void dg_style_parse(const char *s, size_t n, DgStyle *st);             /* `fill:#f9f,stroke:#333,stroke-width:4px,color:#fff,stroke-dasharray: 5 5`, merged into st */
+void dg_style_merge(DgStyle *into, const DgStyle *from);
+int dg_color_role(ExDiagram *d, uint32_t rgba);                        /* the role of a custom color (EXD_C_CUSTOM + n), or EXD_C_NONE for a transparent one */
+/* the style of a shape and its text: the fill, the outline and its width and dashes, the text's color (the best of text and background on a custom fill
+ * when the style names no color) and weight */
+void dg_style_box(ExDiagram *d, ExDItem *box, ExDItem *text, const DgStyle *st);
+void dg_style_line(ExDiagram *d, ExDItem *line, const DgStyle *st);
+/* named classes (classDef) */
+typedef struct DgClasses { char **name; DgStyle *st; int n; } DgClasses;
+void dg_classdef(DgClasses *c, const char *s, size_t n);               /* the text after `classDef`: `name[,name] styles` */
+const DgStyle *dg_class_get(const DgClasses *c, const char *name, size_t n);
+void dg_classes_free(DgClasses *c);
+/* the style of a thing with these classes (names separated by spaces or commas, NULL for none) and its own style: `default` first, then the classes,
+ * then its own */
+DgStyle dg_style_of(const DgClasses *c, const char *classes, const DgStyle *own);
+/* adds the names of `s` (separated by commas or spaces) to the list *list (malloc'ed, separated by spaces) */
+void dg_add_classes(char **list, const char *s, size_t n);
+
 int dg_flowchart(ExDiagram *d, DgLines *L, const char *first_line, size_t first_len);
 int dg_sequence(ExDiagram *d, DgLines *L);
 int dg_class(ExDiagram *d, DgLines *L);
@@ -62,6 +89,8 @@ typedef struct LgGraph {
 } LgGraph;
 /* shared by the graph-like types (class, state, entity-relationship) */
 void dg_clip_box(float cx, float cy, float w, float h, int shape, float tx, float ty, float *ox, float *oy);   /* shape: EXD_RECT (any box), EXD_ELLIPSE or EXD_DIAMOND */
+void dg_add_link(ExDiagram *d, size_t item, const char *target, size_t n, int external);
+float *dg_basis(const float *p, int np, int *nout);
 ExDItem *dg_edge_line(ExDiagram *d, const LgGraph *g, int e, int shape_a, int shape_b, int color, int dash, int hs, int he);   /* a link as a line from node a to node b */
 void dg_edge_label(ExDiagram *d, float cx, float cy, const char *s, float size);    /* a text on a background that hides the line under it */
 void dg_append(ExDiagram *dst, const ExDiagram *src, float dx, float dy);           /* copies the items of another diagram, moved */

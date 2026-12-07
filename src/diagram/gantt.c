@@ -352,6 +352,8 @@ int dg_gantt(ExDiagram *d, DgLines *L) {
     }
     if (ex_weekends) c.ex_dow |= wkend_fri ? (1 << 5) | (1 << 6) : (1 << 6) | 1;
     if (d->has_err) goto done;
+    if (!c.title && d->title) c.title = dg_strndup(d->title, strlen(d->title));   /* the front matter's title */
+    if (c.title) d->titled = 1;
     if (c.nt == 0) {   /* an empty chart: its title, or nothing to draw */
         if (c.title) dg_label(d, 0, 0.6f, c.title, strlen(c.title), 1, 1.2f, EXD_C_TEXT, 1);
         dg_finalize(d, 0.8f);

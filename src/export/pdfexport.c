@@ -688,7 +688,7 @@ static void tick(Ctx *c, const Pg *g, const Item *it) {
 
 /* ---- diagrams ---- */
 
-typedef struct Dg { Ctx *c; const Pg *g; float em, x0, y0; } Dg;
+typedef struct Dg { Ctx *c; const Pg *g; float em, x0, y0; const ExDiagram *dg; } Dg;
 
 static int dcolor_token(int k) {
     switch (k) {
@@ -700,6 +700,7 @@ static int dcolor_token(int k) {
     case EXD_C_LABEL_BG: return EX_COLOR_BACKGROUND;
     case EXD_C_NOTE_FILL: return EX_COLOR_HIGHLIGHT;
     case EXD_C_ERROR: return EX_COLOR_ERROR;
+    case EXD_C_LINK: return EX_COLOR_LINK;
     default:
         if (k >= EXD_C_CAT) {
             static const unsigned char order[13] = { 0, 5, 6, 7, 9, 11, 4, 10, 1, 8, 12, 2, 3 };
@@ -709,6 +710,13 @@ static int dcolor_token(int k) {
     }
 }
 static ExPdfColor dcol(const Dg *d, int k) {
+    uint32_t rgba;
+    if (ex_diagram_custom_color(d->dg, k, &rgba)) {   /* the diagram's own color, over the page's background by its alpha */
+        ExPdfColor o, bg = tok(d->c, EX_COLOR_BACKGROUND);
+        float a = (float)(rgba & 255u) / 255.0f;
+        o.r = ((float)(rgba >> 24) / 255.0f) * a + bg.r * (1 - a); o.g = ((float)((rgba >> 16) & 255u) / 255.0f) * a + bg.g * (1 - a); o.b = ((float)((rgba >> 8) & 255u) / 255.0f) * a + bg.b * (1 - a);
+        return o;
+    }
     if (k == EXD_C_ACCENT_FILL) return tint(d->c, EX_COLOR_ACCENT, 70);
     if (k == EXD_C_NOTE_FILL) return tint(d->c, EX_COLOR_HIGHLIGHT, 120);
     return tok(d->c, dcolor_token(k));
@@ -877,7 +885,7 @@ static void draw_diagram(Ctx *c, const Pg *g, const Item *it) {
     Dg d;
     size_t n, i;
     const ExDItem *di = ex_diagram_items(it->dg, &n);
-    d.c = c; d.g = g; d.em = it->size; d.x0 = it->x; d.y0 = it->y;
+    d.c = c; d.g = g; d.em = it->size; d.x0 = it->x; d.y0 = it->y; d.dg = it->dg;
     for (i = 0; i < n; i++) {
         switch (di[i].kind) {
         case EXD_LINE: d_line(&d, it->dg, &di[i]); break;

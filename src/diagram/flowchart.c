@@ -1,5 +1,7 @@
 /* Mermaid flowcharts (6d-ii): `flowchart TD`, `graph LR` and the rest of that family: node shapes, link styles with labels and heads, chains and `&`,
- * subgraphs. Class, style, click and link-style lines are read and ignored. The layout is the layered one of layered.c. */
+ * subgraphs; `classDef`, `class`, `:::`, `style` and `linkStyle` color them, `class A internal-link` and `click A href "..."` make a node a link
+ * (ex_diagram_link). The layout is the layered one of layered.c; links are curved (dg_basis). */
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,9 +9,9 @@
 
 #include "diagram_internal.h"
 
-typedef struct FNode { char *id, *label; int shape; int sub; float w, h; } FNode;
+typedef struct FNode { char *id, *label, *cls, *href; int shape; int sub; float w, h; DgStyle own; } FNode;
 typedef struct FEdge { int a, b, style, hend, hstart; char *label; } FEdge;
-typedef struct FSub { char *id, *title; int parent, depth; float x0, y0, x1, y1; int has; } FSub;
+typedef struct FSub { char *id, *title, *cls; int parent, depth, dir; float x0, y0, x1, y1; int has; DgStyle own; } FSub;
 typedef struct FC {
     ExDiagram *d;
     FNode *n; int nn, capn;
@@ -17,6 +19,8 @@ typedef struct FC {
     FSub *s; int ns, caps;
     int cur_sub, dir;
     char **eids; int neids;      /* the ids given to links (`A e1@--> B`), so that `e1@{ ... }` is not read as a node */
+    DgClasses cls;               /* classDef */
+    struct { int idx; DgStyle st; } *ls; int nls;   /* linkStyle: the link's number (-1 for default) and its style */
 } FC;
 
 #define SH_RECT EXD_RECT
@@ -167,7 +171,12 @@ static int parse_node(FC *c, const char *s, size_t n, size_t *pos) {
             break;
         }
     }
-    if (n - p >= 3 && !strncmp(s + p, ":::", 3)) { p += 3; while (p < n && is_id_char((unsigned char)s[p])) p++; }
+    if (n - p >= 3 && !strncmp(s + p, ":::", 3)) {
+        size_t c0;
+        p += 3; c0 = p;
+        while (p < n && (is_id_char((unsigned char)s[p]) || s[p] == '-')) p++;
+        dg_add_classes(&c->n[idx].cls, s + c0, p - c0);
+    }
     if (n - p >= 2 && s[p] == '@' && s[p + 1] == '{') {
         size_t e = attr_end(s, n, p + 1);
         char *shape, *label;
@@ -308,6 +317,7 @@ static void do_subgraph(FC *c, const char *s, size_t n) {
     memset(sb, 0, sizeof *sb);
     sb->id = id; sb->title = title; sb->parent = c->cur_sub;
     sb->depth = c->cur_sub >= 0 ? c->s[c->cur_sub].depth + 1 : 0;
+    sb->dir = -1;
     c->cur_sub = c->ns - 1;
 }
 
@@ -331,6 +341,112 @@ static int parse_group(FC *c, const char *s, size_t n, size_t *p, int **grp, int
     }
 }
 
+static int find_sub(FC *c, const char *id, size_t n) {
+    int i;
+    for (i = 0; i < c->ns; i++) if (strlen(c->s[i].id) == n && !memcmp(c->s[i].id, id, n)) return i;
+    return -1;
+}
+
+/* `class a,b name`: the class goes to those nodes or subgraphs */
+/* `click A href "url"`, `click A "url" "tooltip" _blank`: the node opens the address. `click A callback` and `click A call f()` run scripts: never. */
+static void do_click(FC *c, const char *s, size_t n) {
+    size_t p = 0, i0, i1, q;
+    int idx;
+    while (p < n && s[p] == ' ') p++;
+    i0 = p;
+    while (p < n && s[p] != ' ') p++;
+    i1 = p;
+    while (p < n && s[p] == ' ') p++;
+    if (n - p >= 5 && !strncmp(s + p, "href ", 5)) { p += 5; while (p < n && s[p] == ' ') p++; }
+    if (p >= n || s[p] != '"' || i1 == i0) return;
+    q = ++p;
+    while (q < n && s[q] != '"') q++;
+    if (q >= n || q == p || (idx = find_node(c, s + i0, i1 - i0)) < 0) return;
+    free(c->n[idx].href);
+    c->n[idx].href = dg_strndup(s + p, q - p);
+}
+
+static int has_class(const char *list, const char *name) {
+    size_t l = strlen(name);
+    const char *p = list;
+    while (p && *p) {
+        const char *e;
+        while (*p == ' ') p++;
+        e = p;
+        while (*e && *e != ' ') e++;
+        if ((size_t)(e - p) == l && !strncmp(p, name, l)) return 1;
+        p = e;
+    }
+    return 0;
+}
+
+static void do_class(FC *c, const char *s, size_t n) {
+    size_t p = 0, ids0, ids1, k;
+    while (p < n && s[p] == ' ') p++;
+    ids0 = p;
+    while (p < n && s[p] != ' ') p++;
+    ids1 = p;
+    while (p < n && s[p] == ' ') p++;
+    if (p >= n) return;
+    for (k = ids0; k < ids1; ) {
+        size_t e = k;
+        int idx;
+        while (e < ids1 && s[e] != ',') e++;
+        if (e > k) {
+            if ((idx = find_sub(c, s + k, e - k)) >= 0) dg_add_classes(&c->s[idx].cls, s + p, n - p);
+            else if ((idx = node_for(c, s + k, e - k)) >= 0) dg_add_classes(&c->n[idx].cls, s + p, n - p);
+        }
+        k = e + 1;
+    }
+}
+
+/* `style id fill:...` */
+static void do_style(FC *c, const char *s, size_t n) {
+    size_t p = 0, e;
+    int idx;
+    while (p < n && s[p] == ' ') p++;
+    e = p;
+    while (e < n && s[e] != ' ') e++;
+    if (e == p) return;
+    if ((idx = find_sub(c, s + p, e - p)) >= 0) dg_style_parse(s + e, n - e, &c->s[idx].own);
+    else if ((idx = node_for(c, s + p, e - p)) >= 0) dg_style_parse(s + e, n - e, &c->n[idx].own);
+}
+
+/* `linkStyle 0,2 stroke:...` or `linkStyle default ...` (a link's number counts every link, in the order written) */
+static void do_linkstyle(FC *c, const char *s, size_t n) {
+    size_t p = 0, e;
+    DgStyle st;
+    while (p < n && s[p] == ' ') p++;
+    e = p;
+    while (e < n && s[e] != ' ') e++;
+    memset(&st, 0, sizeof st);
+    dg_style_parse(s + e, n - e, &st);
+    while (p < e) {
+        size_t q = p;
+        int idx = -2;
+        while (q < e && s[q] != ',') q++;
+        if (q - p == 7 && !strncmp(s + p, "default", 7)) idx = -1;
+        else if (q > p && s[p] >= '0' && s[p] <= '9') idx = atoi(s + p);
+        if (idx >= -1) {
+            void *t = realloc(c->ls, (size_t)(c->nls + 1) * sizeof *c->ls);
+            if (!t) return;
+            c->ls = t;
+            c->ls[c->nls].idx = idx; c->ls[c->nls].st = st;
+            c->nls++;
+        }
+        p = q + 1;
+    }
+}
+
+static DgStyle link_style(const FC *c, int i) {
+    DgStyle st;
+    int k;
+    memset(&st, 0, sizeof st);
+    for (k = 0; k < c->nls; k++) if (c->ls[k].idx == -1) dg_style_merge(&st, &c->ls[k].st);
+    for (k = 0; k < c->nls; k++) if (c->ls[k].idx == i) dg_style_merge(&st, &c->ls[k].st);
+    return st;
+}
+
 static void do_statement(FC *c, const char *s, size_t n) {
     size_t p = 0;
     int *prev = NULL, nprev = 0;
@@ -339,8 +455,21 @@ static void do_statement(FC *c, const char *s, size_t n) {
     s += p; n -= p; p = 0;
     if (starts_kw(s, n, "subgraph")) { do_subgraph(c, s, n); return; }
     if (n == 3 && !strncmp(s, "end", 3)) { if (c->cur_sub >= 0) c->cur_sub = c->s[c->cur_sub].parent; return; }
-    if (starts_kw(s, n, "direction") || starts_kw(s, n, "classDef") || starts_kw(s, n, "class") || starts_kw(s, n, "style") || starts_kw(s, n, "linkStyle") ||
-        starts_kw(s, n, "click") || starts_kw(s, n, "accTitle") || starts_kw(s, n, "accDescr") || starts_kw(s, n, "title")) return;
+    if (starts_kw(s, n, "classDef")) { dg_classdef(&c->cls, s + 8, n - 8); return; }
+    if (starts_kw(s, n, "class")) { do_class(c, s + 5, n - 5); return; }
+    if (starts_kw(s, n, "style")) { do_style(c, s + 5, n - 5); return; }
+    if (starts_kw(s, n, "linkStyle")) { do_linkstyle(c, s + 9, n - 9); return; }
+    if (starts_kw(s, n, "click")) { do_click(c, s + 5, n - 5); return; }
+    if (starts_kw(s, n, "direction")) {   /* inside a subgraph: its own direction (kept only while no link crosses its edge, as in Mermaid) */
+        size_t q = 9;
+        while (q < n && s[q] == ' ') q++;
+        if (c->cur_sub >= 0 && n - q >= 2) {
+            int dir = !strncmp(s + q, "TB", 2) || !strncmp(s + q, "TD", 2) ? 0 : !strncmp(s + q, "BT", 2) ? 1 : !strncmp(s + q, "LR", 2) ? 2 : !strncmp(s + q, "RL", 2) ? 3 : -1;
+            c->s[c->cur_sub].dir = dir;
+        }
+        return;
+    }
+    if (starts_kw(s, n, "accTitle") || starts_kw(s, n, "accDescr") || starts_kw(s, n, "title")) return;
     {   /* `e1@{ animate: true }`: the attributes of a link or a subgraph, not a node */
         size_t q = 0;
         while (q < n && is_id_char((unsigned char)s[q])) q++;
@@ -404,9 +533,11 @@ static void size_node(FC *c, FNode *nd) {
 
 static void free_all(FC *c) {
     int i;
-    for (i = 0; i < c->nn; i++) { free(c->n[i].id); free(c->n[i].label); }
+    for (i = 0; i < c->nn; i++) { free(c->n[i].id); free(c->n[i].label); free(c->n[i].cls); free(c->n[i].href); }
     for (i = 0; i < c->ne; i++) free(c->e[i].label);
-    for (i = 0; i < c->ns; i++) { free(c->s[i].id); free(c->s[i].title); }
+    for (i = 0; i < c->ns; i++) { free(c->s[i].id); free(c->s[i].title); free(c->s[i].cls); }
+    dg_classes_free(&c->cls);
+    free(c->ls);
     for (i = 0; i < c->neids; i++) free(c->eids[i]);
     free(c->n); free(c->e); free(c->s); free(c->eids);
 }
@@ -422,14 +553,180 @@ static int balanced(const char *s, size_t n) {
     return depth <= 0 && !quote;
 }
 
+/* ---- the layout, a block for each subgraph ---- */
+typedef struct Route { float *pts; int npts; float lx, ly; int owner; float pa[2], pb[2]; int pa_sub, pb_sub; } Route;
+/* owner: the subgraph whose layout made it (-1 the chart, -2 none); pa, pb: where it leaves the outermost block round its start and its end (the
+ * anchor in that block's layout, *_sub the block; -1 none) */
+typedef struct Lay { float *nx, *ny; Route *r; } Lay;
+#define ANCHOR (INT_MIN / 2)
+
+static void free_layout(FC *c, Lay *L) {
+    int i;
+    if (L->r) for (i = 0; i < c->ne; i++) free(L->r[i].pts);
+    free(L->r); free(L->nx); free(L->ny);
+    memset(L, 0, sizeof *L);
+}
+/* whether subgraph s is anc or inside it (-1 is the chart, which holds everything) */
+static int sub_within(const FC *c, int s, int anc) {
+    int guard = 0;
+    if (anc < 0) return 1;
+    while (s >= 0 && guard++ <= c->ns) { if (s == anc) return 1; s = c->s[s].parent; }
+    return 0;
+}
+/* what stands for subgraph s's node i in the layout of subgraph `level`: -1 - k for the child subgraph k that holds it, i itself, or INT_MIN if
+ * the node is not inside `level` */
+static int rep_of(const FC *c, int i, int level) {
+    int s = c->n[i].sub, prev = -1, guard = 0;
+    while (s != level && guard++ <= c->ns) { if (s < 0) return INT_MIN; prev = s; s = c->s[s].parent; }
+    if (s != level) return INT_MIN;
+    return prev < 0 ? i : -1 - prev;
+}
+static void move_inside(FC *c, Lay *L, int k, float dx, float dy) {   /* moves everything subgraph k holds */
+    int i, j;
+    for (i = 0; i < c->nn; i++) if (c->n[i].sub >= 0 && sub_within(c, c->n[i].sub, k)) { L->nx[i] += dx; L->ny[i] += dy; }
+    for (i = 0; i < c->ns; i++) if (sub_within(c, i, k) && c->s[i].has) { c->s[i].x0 += dx; c->s[i].x1 += dx; c->s[i].y0 += dy; c->s[i].y1 += dy; }
+    for (i = 0; i < c->ne; i++) {
+        Route *r = &L->r[i];
+        if (r->owner >= 0 && sub_within(c, r->owner, k)) {
+            for (j = 0; j < r->npts; j++) { r->pts[2 * j] += dx; r->pts[2 * j + 1] += dy; }
+            r->lx += dx; r->ly += dy;
+        }
+        if (r->pa_sub >= 0 && sub_within(c, r->pa_sub, k)) { r->pa[0] += dx; r->pa[1] += dy; }
+        if (r->pb_sub >= 0 && sub_within(c, r->pb_sub, k)) { r->pb[0] += dx; r->pb[1] += dy; }
+    }
+}
+static void grow(float *bx0, float *by0, float *bx1, float *by1, int *any, float x0, float y0, float x1, float y1) {
+    if (!*any) { *bx0 = x0; *by0 = y0; *bx1 = x1; *by1 = y1; *any = 1; return; }
+    if (x0 < *bx0) *bx0 = x0;
+    if (y0 < *by0) *by0 = y0;
+    if (x1 > *bx1) *bx1 = x1;
+    if (y1 > *by1) *by1 = y1;
+}
+/* Where a link from node (x, y) inside block sb towards (tx, ty) outside it crosses the block's edge: straight out along the side that faces the target.
+ * Writes the point and returns 2 (floats written), or 0 when the target is inside the block's span. */
+static int border_point(const FSub *sb, float x, float y, float tx, float ty, float *out) {
+    if (tx > sb->x1) { out[0] = sb->x1; out[1] = y; return 2; }
+    if (tx < sb->x0) { out[0] = sb->x0; out[1] = y; return 2; }
+    if (ty > sb->y1) { out[0] = x; out[1] = sb->y1; return 2; }
+    if (ty < sb->y0) { out[0] = x; out[1] = sb->y0; return 2; }
+    return 0;
+}
+
+/* whether an anchor at (ax, ay) is on the side of node (x, y) that the route outside, at (tx, ty), comes from (a link the outer layout turned round
+ * to break a cycle comes from the other side: it leaves straight out instead) */
+static int faces(float x, float y, float ax, float ay, float tx, float ty) { return (ax - x) * (tx - x) + (ay - y) * (ty - y) > 0; }
+
+/* Lays out what subgraph `level` (-1: the chart) holds, in its own coordinates; returns the box around it in *b* (for a subgraph, its drawn box). */
+static int layout_level(FC *c, Lay *L, int level, int dir, int depth, float *bx0, float *by0, float *bx1, float *by1) {
+    LgGraph g;
+    int *member = NULL, nm = 0, i, k, rc = -1, any = 0, *slot = NULL, *eidx = NULL, ne = 0;
+    memset(&g, 0, sizeof g);
+    *bx0 = *by0 = *bx1 = *by1 = 0;
+    if (depth > 64) return -1;
+    member = malloc((size_t)(c->nn + c->ns + c->ne + 1) * sizeof(int));   /* node i, -1 - k for subgraph k, or ANCHOR - j for link j's anchor */
+    slot = malloc((size_t)(c->nn + c->ns + 1) * sizeof(int));     /* slot[i] for node i, slot[c->nn + k] for subgraph k: its index in the layout */
+    eidx = malloc((size_t)(2 * c->ne + 1) * sizeof(int));
+    if (!member || !slot || !eidx) goto done;
+    for (i = 0; i < c->nn + c->ns; i++) slot[i] = -1;
+    for (k = 0; k < c->ns; k++) if (c->s[k].parent == level) {   /* the subgraphs inside, each a block */
+        int kd = c->s[k].dir, j, crosses = 0;
+        float x0, y0, x1, y1;
+        int has_node = 0;
+        for (j = 0; j < c->nn; j++) if (c->n[j].sub >= 0 && sub_within(c, c->n[j].sub, k)) { has_node = 1; break; }
+        if (!has_node) continue;
+        for (j = 0; j < c->ne && kd >= 0; j++) {
+            int ia = c->n[c->e[j].a].sub >= 0 && sub_within(c, c->n[c->e[j].a].sub, k), ib = c->n[c->e[j].b].sub >= 0 && sub_within(c, c->n[c->e[j].b].sub, k);
+            if (ia != ib) crosses = 1;
+        }
+        if (layout_level(c, L, k, kd >= 0 && !crosses ? kd : dir, depth + 1, &x0, &y0, &x1, &y1)) goto done;
+        slot[c->nn + k] = nm; member[nm++] = -1 - k;
+    }
+    for (i = 0; i < c->nn; i++) if (c->n[i].sub == level) { slot[i] = nm; member[nm++] = i; }
+    if (nm == 0) { rc = 0; goto done; }
+    if (level >= 0) {   /* a link that crosses this block's edge gets an anchor inside it, before (a link coming in) or after (going out) its node */
+        int real = nm;
+        for (i = 0; i < c->ne; i++) {
+            int ia = c->n[c->e[i].a].sub >= 0 && sub_within(c, c->n[c->e[i].a].sub, level), ib = c->n[c->e[i].b].sub >= 0 && sub_within(c, c->n[c->e[i].b].sub, level);
+            if (ia != ib && c->e[i].style != 3) member[nm++] = ANCHOR - i;
+        }
+        (void)real;
+    }
+    g.nn = nm; g.dir = dir; g.nodesep = 1.6f; g.ranksep = 1.9f;
+    g.nodes = calloc((size_t)nm, sizeof *g.nodes);
+    g.edges = calloc((size_t)(2 * c->ne + 1), sizeof *g.edges);
+    if (!g.nodes || !g.edges) goto done;
+    for (k = 0; k < nm; k++) {
+        if (member[k] >= 0) { g.nodes[k].w = c->n[member[k]].w; g.nodes[k].h = c->n[member[k]].h; }
+        else if (member[k] <= ANCHOR) { g.nodes[k].w = 0.2f; g.nodes[k].h = 0.2f; }
+        else { const FSub *sb = &c->s[-1 - member[k]]; g.nodes[k].w = sb->x1 - sb->x0; g.nodes[k].h = sb->y1 - sb->y0; }
+    }
+    for (i = 0; i < c->ne; i++) {   /* the links between two different members of this level */
+        int ra = rep_of(c, c->e[i].a, level), rb = rep_of(c, c->e[i].b, level), sa, sb2;
+        if (ra == INT_MIN || rb == INT_MIN || ra == rb) continue;
+        sa = ra >= 0 ? slot[ra] : slot[c->nn + (-1 - ra)];
+        sb2 = rb >= 0 ? slot[rb] : slot[c->nn + (-1 - rb)];
+        if (sa < 0 || sb2 < 0) continue;
+        g.edges[ne].a = sa; g.edges[ne].b = sb2; g.edges[ne].minlen = 1;
+        if (c->e[i].label) { float tw, th; dg_text_size(c->d, c->e[i].label, strlen(c->e[i].label), 0.9f, &tw, &th); g.edges[ne].lw = tw + 0.6f; g.edges[ne].lh = th + 0.3f; }
+        eidx[ne++] = i;
+    }
+    for (k = 0; k < nm; k++) if (member[k] <= ANCHOR) {   /* the anchors' links: from the anchor to the node inside (or back) */
+        int j = ANCHOR - member[k], ia = c->n[c->e[j].a].sub >= 0 && sub_within(c, c->n[c->e[j].a].sub, level);
+        int inner = ia ? c->e[j].a : c->e[j].b, r = rep_of(c, inner, level), sr = r >= 0 ? slot[r] : (r == INT_MIN ? -1 : slot[c->nn + (-1 - r)]);
+        if (sr < 0) continue;
+        g.edges[ne].a = ia ? sr : k; g.edges[ne].b = ia ? k : sr; g.edges[ne].minlen = 1;
+        eidx[ne++] = -1;
+    }
+    g.ne = ne;
+    if (lg_layout(&g)) goto done;
+    for (k = 0; k < nm; k++) {
+        float x = g.nodes[k].x, y = g.nodes[k].y;
+        if (member[k] >= 0) { L->nx[member[k]] = x; L->ny[member[k]] = y; grow(bx0, by0, bx1, by1, &any, x - g.nodes[k].w / 2.0f, y - g.nodes[k].h / 2.0f, x + g.nodes[k].w / 2.0f, y + g.nodes[k].h / 2.0f); }
+        else if (member[k] <= ANCHOR) {
+            int j = ANCHOR - member[k], ia = c->n[c->e[j].a].sub >= 0 && sub_within(c, c->n[c->e[j].a].sub, level);
+            Route *r = &L->r[j];
+            if (ia) { r->pa[0] = x; r->pa[1] = y; r->pa_sub = level; } else { r->pb[0] = x; r->pb[1] = y; r->pb_sub = level; }
+            grow(bx0, by0, bx1, by1, &any, x, y, x, y);
+        }
+        else {
+            FSub *sb = &c->s[-1 - member[k]];
+            move_inside(c, L, -1 - member[k], x - (sb->x0 + sb->x1) / 2.0f, y - (sb->y0 + sb->y1) / 2.0f);
+            grow(bx0, by0, bx1, by1, &any, sb->x0, sb->y0, sb->x1, sb->y1);
+        }
+    }
+    for (k = 0; k < ne; k++) {
+        Route *r;
+        if (eidx[k] < 0) continue;   /* an anchor's link */
+        r = &L->r[eidx[k]];
+        free(r->pts);
+        r->pts = g.edges[k].pts; r->npts = g.edges[k].npts; g.edges[k].pts = NULL; g.edges[k].npts = 0;
+        r->lx = g.edges[k].lx; r->ly = g.edges[k].ly; r->owner = level;
+        if (c->e[eidx[k]].label) grow(bx0, by0, bx1, by1, &any, r->lx - g.edges[k].lw / 2.0f, r->ly - g.edges[k].lh / 2.0f, r->lx + g.edges[k].lw / 2.0f, r->ly + g.edges[k].lh / 2.0f);
+    }
+    if (level >= 0) {   /* this subgraph's box: room at the sides, its title above, and as wide as the title */
+        FSub *sb = &c->s[level];
+        float tw, th;
+        dg_text_size(c->d, sb->title, strlen(sb->title), 1.0f, &tw, &th);
+        sb->x0 = *bx0 - 1.0f; sb->x1 = *bx1 + 1.0f; sb->y0 = *by0 - 2.0f; sb->y1 = *by1 + 1.0f;
+        if (sb->x1 - sb->x0 < tw + 2.0f) { float more = tw + 2.0f - (sb->x1 - sb->x0); sb->x0 -= more / 2.0f; sb->x1 += more / 2.0f; }
+        sb->has = 1;
+        *bx0 = sb->x0; *by0 = sb->y0; *bx1 = sb->x1; *by1 = sb->y1;
+    }
+    rc = 0;
+done:
+    lg_free(&g);
+    free(g.nodes); free(g.edges); free(member); free(slot); free(eidx);
+    return rc;
+}
+
 int dg_flowchart(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
     FC c;
-    LgGraph g;
+    Lay lay;
     const char *line;
     size_t ln, p = 0;
     int i;
     memset(&c, 0, sizeof c);
-    memset(&g, 0, sizeof g);
+    memset(&lay, 0, sizeof lay);
     c.d = d; c.cur_sub = -1;
     while (p < flen && first[p] != ' ' && first[p] != '\t' && first[p] != ';') p++;     /* flowchart | graph */
     skip_ws(first, flen, &p);
@@ -485,46 +782,17 @@ int dg_flowchart(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
     }
     if (d->has_err) { free_all(&c); return -1; }
     if (c.nn == 0) { d->w = d->h = 2.0f; free_all(&c); return 0; }
-    /* sizes and the layout */
+    /* sizes and the layout: every subgraph is laid out on its own and then placed as one block in the graph around it (Mermaid's renderer does the
+     * same), so a subgraph's box never covers a node outside it */
     for (i = 0; i < c.nn; i++) size_node(&c, &c.n[i]);
-    g.nn = c.nn; g.ne = c.ne; g.dir = c.dir; g.nodesep = 1.6f; g.ranksep = 1.9f;
-    g.nodes = calloc((size_t)c.nn, sizeof *g.nodes);
-    g.edges = calloc((size_t)(c.ne ? c.ne : 1), sizeof *g.edges);
-    if (!g.nodes || !g.edges) { dg_fail(d, "out of memory"); free(g.nodes); free(g.edges); free_all(&c); return -1; }
-    for (i = 0; i < c.nn; i++) { g.nodes[i].w = c.n[i].w; g.nodes[i].h = c.n[i].h; }
-    for (i = 0; i < c.ne; i++) {
-        g.edges[i].a = c.e[i].a; g.edges[i].b = c.e[i].b; g.edges[i].minlen = 1;
-        if (c.e[i].label) { float tw, th; dg_text_size(d, c.e[i].label, strlen(c.e[i].label), 0.9f, &tw, &th); g.edges[i].lw = tw + 0.6f; g.edges[i].lh = th + 0.3f; }
-    }
-    if (lg_layout(&g)) { dg_fail(d, "the diagram is too large to lay out"); lg_free(&g); free(g.nodes); free(g.edges); free_all(&c); return -1; }
-    /* subgraph boxes: nodes first, then every box grows to hold the boxes inside it */
+    lay.nx = calloc((size_t)c.nn, sizeof(float)); lay.ny = calloc((size_t)c.nn, sizeof(float));
+    lay.r = calloc((size_t)(c.ne ? c.ne : 1), sizeof *lay.r);
+    if (!lay.nx || !lay.ny || !lay.r) { dg_fail(d, "out of memory"); free_layout(&c, &lay); free_all(&c); return -1; }
+    for (i = 0; i < c.ne; i++) { lay.r[i].owner = -2; lay.r[i].pa_sub = lay.r[i].pb_sub = -1; }
     for (i = 0; i < c.ns; i++) c.s[i].has = 0;
-    for (i = 0; i < c.nn; i++) {
-        int s = c.n[i].sub;
-        while (s >= 0) {
-            FSub *sb = &c.s[s];
-            float x0 = g.nodes[i].x - c.n[i].w / 2.0f, x1 = g.nodes[i].x + c.n[i].w / 2.0f, y0 = g.nodes[i].y - c.n[i].h / 2.0f, y1 = g.nodes[i].y + c.n[i].h / 2.0f;
-            if (!sb->has) { sb->x0 = x0; sb->x1 = x1; sb->y0 = y0; sb->y1 = y1; sb->has = 1; }
-            else { if (x0 < sb->x0) sb->x0 = x0; if (x1 > sb->x1) sb->x1 = x1; if (y0 < sb->y0) sb->y0 = y0; if (y1 > sb->y1) sb->y1 = y1; }
-            s = sb->parent;
-        }
-    }
     {
-        int depth, k;
-        for (depth = 8; depth >= 0; depth--)
-            for (k = 0; k < c.ns; k++) {
-                FSub *sb = &c.s[k];
-                float tw, th;
-                if (sb->depth != depth || !sb->has) continue;
-                dg_text_size(d, sb->title, strlen(sb->title), 1.0f, &tw, &th);
-                sb->x0 -= 1.0f; sb->x1 += 1.0f; sb->y0 -= 2.0f; sb->y1 += 1.0f;
-                if (sb->x1 - sb->x0 < tw + 2.0f) { float grow = tw + 2.0f - (sb->x1 - sb->x0); sb->x0 -= grow / 2.0f; sb->x1 += grow / 2.0f; }
-                if (sb->parent >= 0) {
-                    FSub *pr = &c.s[sb->parent];
-                    if (!pr->has) { pr->x0 = sb->x0; pr->x1 = sb->x1; pr->y0 = sb->y0; pr->y1 = sb->y1; pr->has = 1; }
-                    else { if (sb->x0 < pr->x0) pr->x0 = sb->x0; if (sb->x1 > pr->x1) pr->x1 = sb->x1; if (sb->y0 < pr->y0) pr->y0 = sb->y0; if (sb->y1 > pr->y1) pr->y1 = sb->y1; }
-                }
-            }
+        float bx0, by0, bx1, by1;
+        if (layout_level(&c, &lay, -1, c.dir, 0, &bx0, &by0, &bx1, &by1)) { dg_fail(d, "the diagram is too large to lay out"); free_layout(&c, &lay); free_all(&c); return -1; }
     }
     /* items, in drawing order: subgraph boxes (outer first), links, nodes, link labels */
     {
@@ -533,12 +801,16 @@ int dg_flowchart(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
             for (k = 0; k < c.ns; k++) {
                 FSub *sb = &c.s[k];
                 if (sb->depth != depth || !sb->has) continue;
+                size_t bi = d->n, ti;
+                DgStyle st = dg_style_of(&c.cls, sb->cls, &sb->own);
                 dg_box(d, EXD_ROUND, sb->x0, sb->y0, sb->x1 - sb->x0, sb->y1 - sb->y0, EXD_C_PANEL, EXD_C_NODE_STROKE);
+                ti = d->n;
                 dg_label(d, sb->x0 + 0.8f, sb->y0 + 1.0f, sb->title, strlen(sb->title), 1, 1.0f, EXD_C_TEXT, 1);
+                if (d->n == ti + 1 && ti == bi + 1) dg_style_box(d, &d->items[bi], &d->items[ti], &st);
             }
     }
     for (i = 0; i < c.ne; i++) {
-        const LgEdge *le = &g.edges[i];
+        const Route *le = &lay.r[i];
         const FEdge *fe = &c.e[i];
         float *pts;
         int np, k;
@@ -546,10 +818,11 @@ int dg_flowchart(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
         if (fe->style == 3) continue;
         if (fe->a == fe->b) {   /* a link from a node to itself: a loop on its right */
             const FNode *nd = &c.n[fe->a];
-            float cx = g.nodes[fe->a].x, cy = g.nodes[fe->a].y, hw = nd->w / 2.0f, q[8];
+            float cx = lay.nx[fe->a], cy = lay.ny[fe->a], hw = nd->w / 2.0f, q[8];
             q[0] = cx + hw; q[1] = cy - nd->h * 0.25f; q[2] = cx + hw + 1.0f; q[3] = q[1]; q[4] = q[2]; q[5] = cy + nd->h * 0.25f; q[6] = cx + hw; q[7] = q[5];
             it = dg_line(d, q, 4, EXD_C_LINE, fe->style == 1, fe->hstart, fe->hend ? fe->hend : EXD_H_NONE);
             if (it && fe->style == 2) it->width = 0.2f;
+            if (it) { DgStyle st = link_style(&c, i); dg_style_line(d, it, &st); }
             continue;
         }
         np = le->npts;
@@ -557,30 +830,67 @@ int dg_flowchart(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
         pts = malloc((size_t)np * 2 * sizeof(float));
         if (!pts) continue;
         memcpy(pts, le->pts, (size_t)np * 2 * sizeof(float));
+        {   /* a route laid out between blocks ends at the block: it leaves the block straight out of the node's side, then goes on to the node */
+            float *q = malloc((size_t)(np + 4) * 2 * sizeof(float));
+            int ra = rep_of(&c, fe->a, le->owner), rb = rep_of(&c, fe->b, le->owner), m = 0, j;
+            if (!q) { free(pts); continue; }
+            q[m++] = lay.nx[fe->a]; q[m++] = lay.ny[fe->a];
+            if (ra < 0 && ra != INT_MIN) {
+                float sx = lay.nx[fe->a], sy = lay.ny[fe->a];
+                if (le->pa_sub == -1 - ra && faces(sx, sy, le->pa[0], le->pa[1], pts[2], pts[3])) { sx = le->pa[0]; sy = le->pa[1]; q[m++] = sx; q[m++] = sy; }
+                m += border_point(&c.s[-1 - ra], sx, sy, pts[2], pts[3], q + m);
+            }
+            for (j = 1; j < np - 1; j++) { q[m++] = pts[2 * j]; q[m++] = pts[2 * j + 1]; }
+            if (rb < 0 && rb != INT_MIN) {
+                float sx = lay.nx[fe->b], sy = lay.ny[fe->b], t[2];
+                int got, use = le->pb_sub == -1 - rb && faces(sx, sy, le->pb[0], le->pb[1], pts[2 * (np - 2)], pts[2 * (np - 2) + 1]);
+                if (use) { sx = le->pb[0]; sy = le->pb[1]; }
+                got = border_point(&c.s[-1 - rb], sx, sy, pts[2 * (np - 2)], pts[2 * (np - 2) + 1], t);
+                if (got) { q[m++] = t[0]; q[m++] = t[1]; }
+                if (use) { q[m++] = sx; q[m++] = sy; }
+            }
+            q[m++] = lay.nx[fe->b]; q[m++] = lay.ny[fe->b];
+            free(pts); pts = q; np = m / 2;
+        }
         clip(&c.n[fe->a], pts[0], pts[1], pts[2], pts[3], &pts[0], &pts[1]);
         clip(&c.n[fe->b], pts[2 * (np - 1)], pts[2 * (np - 1) + 1], pts[2 * (np - 2)], pts[2 * (np - 2) + 1], &pts[2 * (np - 1)], &pts[2 * (np - 1) + 1]);
         (void)k;
+        {
+            int nc = 0;
+            float *cv = dg_basis(pts, np, &nc);   /* Mermaid's default curve */
+            if (cv) { free(pts); pts = cv; np = nc; }
+        }
         it = dg_line(d, pts, (size_t)np, EXD_C_LINE, fe->style == 1 ? 1 : 0, fe->hstart, fe->hend);
         if (it && fe->style == 2) it->width = 0.2f;
+        if (it) { DgStyle st = link_style(&c, i); dg_style_line(d, it, &st); }
         free(pts);
     }
     for (i = 0; i < c.nn; i++) {
         const FNode *nd = &c.n[i];
         const char *lab = nd->label ? nd->label : nd->id;
-        dg_box(d, nd->shape, g.nodes[i].x - nd->w / 2.0f, g.nodes[i].y - nd->h / 2.0f, nd->w, nd->h, EXD_C_NODE_FILL, EXD_C_NODE_STROKE);
-        dg_label(d, g.nodes[i].x, first_line_y(g.nodes[i].y + (nd->shape == EXD_CYLINDER ? 0.3f : 0.0f), lab, 1.0f), lab, strlen(lab), 0, 1.0f, EXD_C_TEXT, 0);
+        size_t bi = d->n, ti;
+        DgStyle st = dg_style_of(&c.cls, nd->cls, &nd->own);
+        dg_box(d, nd->shape, lay.nx[i] - nd->w / 2.0f, lay.ny[i] - nd->h / 2.0f, nd->w, nd->h, EXD_C_NODE_FILL, EXD_C_NODE_STROKE);
+        ti = d->n;
+        dg_label(d, lay.nx[i], first_line_y(lay.ny[i] + (nd->shape == EXD_CYLINDER ? 0.3f : 0.0f), lab, 1.0f), lab, strlen(lab), 0, 1.0f, EXD_C_TEXT, 0);
+        if (d->n == ti + 1 && ti == bi + 1) {
+            int internal = has_class(nd->cls, "internal-link");   /* Obsidian: the node's text names a note */
+            if ((internal || nd->href) && d->items[ti].stroke == EXD_C_TEXT && !(st.has & DGS_COLOR)) d->items[ti].stroke = EXD_C_LINK;
+            dg_style_box(d, &d->items[bi], &d->items[ti], &st);
+            if (internal) dg_add_link(d, bi, lab, strlen(lab), 0);
+            else if (nd->href) dg_add_link(d, bi, nd->href, strlen(nd->href), strstr(nd->href, "://") || !strncmp(nd->href, "mailto:", 7));   /* no scheme: a note */
+        }
     }
     for (i = 0; i < c.ne; i++) {
         const FEdge *fe = &c.e[i];
-        const LgEdge *le = &g.edges[i];
+        const Route *le = &lay.r[i];
         float tw, th;
-        if (!fe->label || fe->style == 3 || fe->a == fe->b) continue;
+        if (!fe->label || fe->style == 3 || fe->a == fe->b || le->npts < 2) continue;
         dg_text_size(d, fe->label, strlen(fe->label), 0.9f, &tw, &th);
         dg_box(d, EXD_RECT, le->lx - tw / 2.0f - 0.2f, le->ly - th / 2.0f - 0.1f, tw + 0.4f, th + 0.2f, EXD_C_LABEL_BG, 0);
         dg_label(d, le->lx, first_line_y(le->ly, fe->label, 0.9f), fe->label, strlen(fe->label), 0, 0.9f, EXD_C_MUTED, 0);
     }
-    lg_free(&g);
-    free(g.nodes); free(g.edges);
+    free_layout(&c, &lay);
     free_all(&c);
     dg_finalize(d, 0.8f);
     return 0;

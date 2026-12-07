@@ -8,9 +8,9 @@
 
 #include "diagram_internal.h"
 
-typedef struct CClass { char *id, *label, *annot; char **attrs, **meths; int na, nm, capa, capm; float w, h, nameh; } CClass;
+typedef struct CClass { char *id, *label, *annot, *cls; DgStyle own; char **attrs, **meths; int na, nm, capa, capm; float w, h, nameh; } CClass;
 typedef struct CRel { int a, b, dash, hs, he; char *label, *ca, *cb; } CRel;
-typedef struct CC { ExDiagram *d; CClass *c; int nc; CRel *r; int nr, capr; int dir, in_body, ns_depth; } CC;
+typedef struct CC { ExDiagram *d; CClass *c; int nc; CRel *r; int nr, capr; int dir, in_body, ns_depth; DgClasses cls; } CC;
 
 static int is_id_char(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80 || c == '~' || c == '.' ; }
 
@@ -143,7 +143,27 @@ static void statement(CC *c, const char *s, size_t n) {
     }
     if (kw(s, n, "namespace")) { c->ns_depth++; return; }
     if (n == 1 && s[0] == '}') { if (c->ns_depth > 0) c->ns_depth--; return; }
-    if (kw(s, n, "note") || kw(s, n, "style") || kw(s, n, "classDef") || kw(s, n, "cssClass") || kw(s, n, "click") || kw(s, n, "callback") || kw(s, n, "link") || kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "title")) return;
+    if (kw(s, n, "classDef")) { dg_classdef(&c->cls, s + 8, n - 8); return; }
+    if (kw(s, n, "style") || kw(s, n, "cssClass")) {   /* `style Name fill:...`, `cssClass "A,B" name` */
+        int css = s[0] == 'c';
+        size_t q = css ? 8 : 5, e, k;
+        while (q < n && s[q] == ' ') q++;
+        if (q < n && s[q] == '"') { q++; e = q; while (e < n && s[e] != '"') e++; } else { e = q; while (e < n && s[e] != ' ') e++; }
+        for (k = q; k < e; ) {
+            size_t z = k, a0;
+            int idx;
+            while (z < e && s[z] != ',') z++;
+            a0 = k;
+            while (a0 < z && s[a0] == ' ') a0++;
+            if (z > a0 && (idx = class_for(c, s + a0, z - a0)) >= 0) {
+                size_t r0 = e < n && s[e] == '"' ? e + 1 : e;
+                if (css) dg_add_classes(&c->c[idx].cls, s + r0, n - r0); else dg_style_parse(s + r0, n - r0, &c->c[idx].own);
+            }
+            k = z + 1;
+        }
+        return;
+    }
+    if (kw(s, n, "note") || kw(s, n, "click") || kw(s, n, "callback") || kw(s, n, "link") || kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "title")) return;
     if (kw(s, n, "class")) {
         size_t q = 5, e;
         int idx;
@@ -159,7 +179,7 @@ static void statement(CC *c, const char *s, size_t n) {
             while (close < n && s[close] != ']') close++;
             if (close < n) { free(c->c[idx].label); c->c[idx].label = dg_clean_label(s + e + 1, close - e - 1); e = close + 1; while (e < n && s[e] == ' ') e++; }
         }
-        if (n - e >= 3 && !strncmp(s + e, ":::", 3)) { e += 3; while (e < n && is_id_char((unsigned char)s[e])) e++; while (e < n && s[e] == ' ') e++; }
+        if (n - e >= 3 && !strncmp(s + e, ":::", 3)) { size_t c0 = e + 3; e = c0; while (e < n && (is_id_char((unsigned char)s[e]) || s[e] == '-')) e++; dg_add_classes(&c->c[idx].cls, s + c0, e - c0); while (e < n && s[e] == ' ') e++; }
         if (e < n && s[e] == '{') { c->in_body = idx; if (n > e + 1) { const char *rest = s + e + 1; size_t rn = n - e - 1; while (rn && rest[rn - 1] == ' ') rn--; if (rn && rest[rn - 1] == '}') { c->in_body = -1; rn--; } if (rn) add_member(&c->c[idx], rest, rn); } }
         return;
     }
@@ -269,6 +289,8 @@ int dg_class(ExDiagram *d, DgLines *L) {
         const CClass *k = &c.c[i];
         float x = g.nodes[i].x - k->w / 2.0f, y = g.nodes[i].y - k->h / 2.0f, yy = y;
         const char *name = k->label ? k->label : k->id;
+        size_t b0 = d->n, q;
+        DgStyle sty = dg_style_of(&c.cls, k->cls, &k->own);
         dg_box(d, EXD_RECT, x, y, k->w, k->h, EXD_C_NODE_FILL, EXD_C_NODE_STROKE);
         if (k->annot) {
             char *t = malloc(strlen(k->annot) + 5);
@@ -287,18 +309,28 @@ int dg_class(ExDiagram *d, DgLines *L) {
             }
             for (j = 0; j < k->nm; j++) dg_label(d, x + 0.8f, yy + 0.35f + (float)j * 1.3f + 0.65f, k->meths[j], strlen(k->meths[j]), 1, 1.0f, EXD_C_TEXT, 0);
         }
+        if (sty.has && b0 < d->n) {   /* the style: the box, every text in it (their weight stays) and the dividing lines */
+            DgStyle textonly = sty;
+            textonly.has &= ~(unsigned)DGS_BOLD;
+            dg_style_box(d, &d->items[b0], NULL, &sty);
+            for (q = b0 + 1; q < d->n; q++) {
+                if (d->items[q].kind == EXD_TEXT) dg_style_box(d, &d->items[b0], &d->items[q], &textonly);
+                else if (d->items[q].kind == EXD_LINE) dg_style_line(d, &d->items[q], &sty);
+            }
+        }
     }
     lg_free(&g);
     dg_finalize(d, 0.8f);
 done:
     free(g.nodes); free(g.edges);
     for (i = 0; i < c.nc; i++) {
-        free(c.c[i].id); free(c.c[i].label); free(c.c[i].annot);
+        free(c.c[i].id); free(c.c[i].label); free(c.c[i].annot); free(c.c[i].cls);
         for (j = 0; j < c.c[i].na; j++) free(c.c[i].attrs[j]);
         for (j = 0; j < c.c[i].nm; j++) free(c.c[i].meths[j]);
         free(c.c[i].attrs); free(c.c[i].meths);
     }
     for (i = 0; i < c.nr; i++) { free(c.r[i].label); free(c.r[i].ca); free(c.r[i].cb); }
     free(c.c); free(c.r);
+    dg_classes_free(&c.cls);
     return d->has_err ? -1 : 0;
 }
