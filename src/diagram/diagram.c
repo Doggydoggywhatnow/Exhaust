@@ -16,6 +16,18 @@ int dg_next_line(DgLines *L, const char **line, size_t *len) {
         while (n > 0 && (s[n - 1] == '\r' || s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
         while (n > 0 && (*s == ' ' || *s == '\t')) { s++; n--; }
         if (n == 0 || (n >= 2 && s[0] == '%' && s[1] == '%')) continue;
+        {   /* a comment after the statement: ` %% text` (not a %%{ directive, not inside quotes) */
+            size_t i;
+            int q = 0;
+            for (i = 1; i + 1 < n; i++) {
+                if (s[i] == '"') q = !q;
+                else if (!q && s[i] == '%' && s[i + 1] == '%' && (s[i - 1] == ' ' || s[i - 1] == '\t') && !(i + 2 < n && s[i + 2] == '{')) {
+                    n = i;
+                    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
+                    break;
+                }
+            }
+        }
         *line = s; *len = n;
         return 1;
     }
@@ -150,13 +162,35 @@ void dg_text_size(ExDiagram *d, const char *s, size_t n, float size, float *w, f
 }
 
 char *dg_clean_label(const char *s, size_t n) {
-    char *o = malloc(n + 1);
+    char *o = malloc(n + 4);                     /* a numbered character (#9829;, at least 4 bytes of source) is never longer than its source, but keep room */
     size_t i = 0, k = 0;
+    int md = 0;
     if (!o) return NULL;
-    while (i < n && (s[i] == ' ')) i++;
-    while (n > i && (s[n - 1] == ' ')) n--;
+    while (i < n && (s[i] == ' ' || s[i] == '\n' || s[i] == '\r' || s[i] == '\t')) i++;
+    while (n > i && (s[n - 1] == ' ' || s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == '\t')) n--;
     if (n >= i + 2 && s[i] == '"' && s[n - 1] == '"') { i++; n--; }
+    if (n >= i + 2 && s[i] == '`' && s[n - 1] == '`') { i++; n--; md = 1; }       /* a Markdown string: "`**bold** text`"; its markers go (the label is drawn in one style) */
     while (i < n) {
+        if (s[i] == '\r') { i++; continue; }
+        if (s[i] == '\n') {                                                       /* a label written over several lines of the source: a break, without the next line's indent */
+            o[k++] = '\n'; i++;
+            while (i < n && (s[i] == ' ' || s[i] == '\t')) i++;
+            continue;
+        }
+        if (md && (s[i] == '*' || s[i] == '_') && (s[i] == '*' || i == 0 || s[i - 1] == ' ' || (i + 1 < n && s[i + 1] == ' ') || i + 1 == n || s[i - 1] == '_' || (i + 1 < n && s[i + 1] == '_'))) { i++; continue; }
+        if (s[i] == '#' && i + 2 < n && s[i + 1] >= '0' && s[i + 1] <= '9') {    /* #9829; is a character by its number */
+            size_t j = i + 1;
+            unsigned long cp = 0;
+            while (j < n && s[j] >= '0' && s[j] <= '9' && cp < 0x110000) cp = cp * 10 + (unsigned long)(s[j++] - '0');
+            if (j < n && s[j] == ';' && cp > 0 && cp < 0x110000 && !(cp >= 0xD800 && cp < 0xE000)) {
+                if (cp < 0x80) o[k++] = (char)cp;
+                else if (cp < 0x800) { o[k++] = (char)(0xC0 | (cp >> 6)); o[k++] = (char)(0x80 | (cp & 0x3F)); }
+                else if (cp < 0x10000) { o[k++] = (char)(0xE0 | (cp >> 12)); o[k++] = (char)(0x80 | ((cp >> 6) & 0x3F)); o[k++] = (char)(0x80 | (cp & 0x3F)); }
+                else { o[k++] = (char)(0xF0 | (cp >> 18)); o[k++] = (char)(0x80 | ((cp >> 12) & 0x3F)); o[k++] = (char)(0x80 | ((cp >> 6) & 0x3F)); o[k++] = (char)(0x80 | (cp & 0x3F)); }
+                i = j + 1;
+                continue;
+            }
+        }
         if (s[i] == '<') {
             size_t j = i + 1;
             while (j < n && s[j] != '>') j++;

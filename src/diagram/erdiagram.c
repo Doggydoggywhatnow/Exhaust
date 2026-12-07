@@ -10,7 +10,7 @@
 typedef struct EAttr { char *type, *name, *keys, *comment; } EAttr;
 typedef struct EEnt { char *id, *label; EAttr *a; int na, capa; float w, h, cw[4]; } EEnt;
 typedef struct ERel { int a, b, ha, hb, dash; char *label; } ERel;
-typedef struct EC { ExDiagram *d; EEnt *e; int ne; ERel *r; int nr, capr; int dir, in_body; } EC;
+typedef struct EC { ExDiagram *d; EEnt *e; int ne; ERel *r; int nr, capr; int dir, in_body, depth; } EC;
 
 static int is_id_char(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-' || c >= 0x80; }
 
@@ -71,70 +71,106 @@ static void add_attr(EC *c, EEnt *en, const char *s, size_t n) {
     }
 }
 
-static int card(char x, char y, int left) {   /* the two characters of a cardinality; left: the form written before the line */
-    if (left) {
-        if (x == '|' && y == '|') return EXD_H_ONLY_ONE;
-        if (x == '|' && y == 'o') return EXD_H_ZERO_ONE;
-        if (x == '}' && y == '|') return EXD_H_ONE_MANY;
-        if (x == '}' && y == 'o') return EXD_H_ZERO_MANY;
-    } else {
-        if (x == '|' && y == '|') return EXD_H_ONLY_ONE;
-        if (x == 'o' && y == '|') return EXD_H_ZERO_ONE;
-        if (x == '|' && y == '{') return EXD_H_ONE_MANY;
-        if (x == 'o' && y == '{') return EXD_H_ZERO_MANY;
+static int card(char x, char y) {   /* the two characters of a cardinality, written on either side of the line (Mermaid reads |o and o| alike) */
+    if (x == '|' && y == '|') return EXD_H_ONLY_ONE;
+    if ((x == '|' && y == 'o') || (x == 'o' && y == '|')) return EXD_H_ZERO_ONE;
+    if ((x == '}' && y == '|') || (x == '|' && y == '{')) return EXD_H_ONE_MANY;
+    if ((x == '}' && y == 'o') || (x == 'o' && y == '{')) return EXD_H_ZERO_MANY;
+    return 0;
+}
+
+/* a cardinality in words (`only one`, `zero or more`, `1+`, `many(0)`); returns its mark and moves *p past it, or 0 */
+static int card_words(const char *s, size_t n, size_t *p) {
+    static const struct { const char *w; int h; } words[] = {
+        {"only one", EXD_H_ONLY_ONE}, {"one or zero", EXD_H_ZERO_ONE}, {"zero or one", EXD_H_ZERO_ONE}, {"one or more", EXD_H_ONE_MANY}, {"one or many", EXD_H_ONE_MANY},
+        {"many(1)", EXD_H_ONE_MANY}, {"1+", EXD_H_ONE_MANY}, {"zero or more", EXD_H_ZERO_MANY}, {"zero or many", EXD_H_ZERO_MANY}, {"many(0)", EXD_H_ZERO_MANY}, {"0+", EXD_H_ZERO_MANY},
+        {"1", EXD_H_ONLY_ONE},
+    };
+    size_t k;
+    for (k = 0; k < sizeof words / sizeof words[0]; k++) {
+        size_t l = strlen(words[k].w);
+        if (n - *p >= l && !strncmp(s + *p, words[k].w, l) && (*p + l == n || s[*p + l] == ' ')) { *p += l; return words[k].h; }
     }
     return 0;
 }
 
+/* an entity: a name (letters, digits, - and _, or a quoted text), then an optional [alias] and :::class */
+static int ent_ref(EC *c, const char *s, size_t n, size_t *pp) {
+    size_t p = *pp, st = p;
+    int a;
+    if (p < n && s[p] == '"') {
+        size_t e = p + 1;
+        while (e < n && s[e] != '"') e++;
+        if (e >= n) { dg_fail(c->d, "a quoted name is not closed"); return -1; }
+        a = ent_for(c, s + p + 1, e - p - 1);
+        if (a >= 0 && !c->e[a].label) c->e[a].label = dg_clean_label(s + p, e + 1 - p);
+        p = e + 1;
+    } else {
+        while (p < n && is_id_char((unsigned char)s[p]) && !(s[p] == '-' && p + 1 < n && (s[p + 1] == '-' || s[p + 1] == '|' || s[p + 1] == 'o' || s[p + 1] == '}'))) p++;
+        if (p == st) return -2;
+        a = ent_for(c, s + st, p - st);
+    }
+    if (a < 0) return -1;
+    if (p < n && s[p] == '[') {   /* an alias: p[Person] */
+        size_t e = p;
+        while (e < n && s[e] != ']') e++;
+        if (e >= n) { dg_fail(c->d, "an alias is not closed"); return -1; }
+        free(c->e[a].label);
+        c->e[a].label = dg_clean_label(s + p + 1, e - p - 1);
+        p = e + 1;
+    }
+    if (n - p >= 3 && !strncmp(s + p, ":::", 3)) { p += 3; while (p < n && (is_id_char((unsigned char)s[p]) || s[p] == ',')) p++; }
+    *pp = p;
+    return a;
+}
+
+static int kw(const char *s, size_t n, const char *w) { size_t l = strlen(w); return n >= l && !strncmp(s, w, l) && (n == l || s[l] == ' ' || s[l] == '\t'); }
+
 static void statement(EC *c, const char *s, size_t n) {
-    size_t p = 0, st;
+    size_t p = 0;
     int a, b;
     while (n && (*s == ' ' || *s == '\t')) { s++; n--; }
-    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
+    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == ';')) n--;
     if (!n) return;
     if (c->in_body >= 0) {
         if (n == 1 && s[0] == '}') { c->in_body = -1; return; }
         add_attr(c, &c->e[c->in_body], s, n);
         return;
     }
-    if (n >= 9 && !strncmp(s, "erDiagram", 9)) return;
-    if (n >= 9 && !strncmp(s, "direction", 9)) {
+    if (kw(s, n, "erDiagram")) return;
+    if (kw(s, n, "direction")) {
         size_t q = 9;
         while (q < n && s[q] == ' ') q++;
+        if (c->depth > 0) return;                                  /* a direction inside a group is for that group (not drawn as groups yet) */
         if (n - q >= 2) { if (!strncmp(s + q, "LR", 2)) c->dir = 2; else if (!strncmp(s + q, "RL", 2)) c->dir = 3; else if (!strncmp(s + q, "BT", 2)) c->dir = 1; else if (!strncmp(s + q, "TB", 2) || !strncmp(s + q, "TD", 2)) c->dir = 0; else dg_fail(c->d, "unknown direction"); }
         return;
     }
-    if ((n >= 5 && !strncmp(s, "style", 5)) || (n >= 5 && !strncmp(s, "class", 5)) || (n >= 8 && !strncmp(s, "classDef", 8)) || (n >= 8 && !strncmp(s, "accTitle", 8)) || (n >= 8 && !strncmp(s, "accDescr", 8)) || (n >= 5 && !strncmp(s, "title", 5))) return;
-    st = p;
-    while (p < n && is_id_char((unsigned char)s[p])) p++;
-    if (p == st) { dg_fail(c->d, "unknown line: %.*s", (int)(n > 30 ? 30 : n), s); return; }
-    a = ent_for(c, s + st, p - st);
+    if (kw(s, n, "subgraph")) { c->depth++; return; }               /* groups: their entities are drawn, the box around them is not (ISSUES 68) */
+    if (n == 3 && !strncmp(s, "end", 3) && c->depth > 0) { c->depth--; return; }
+    if (kw(s, n, "style") || kw(s, n, "class") || kw(s, n, "classDef") || kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "title") || (n >= 9 && !strncmp(s, "accTitle:", 9)) || (n >= 9 && !strncmp(s, "accDescr:", 9)) || (n >= 6 && !strncmp(s, "title:", 6))) return;
+    a = ent_ref(c, s, n, &p);
+    if (a == -2) { dg_fail(c->d, "unknown line: %.*s", (int)(n > 30 ? 30 : n), s); return; }
     if (a < 0) return;
-    if (p < n && s[p] == '[') {   /* an alias: p[Person] */
-        size_t e = p;
-        while (e < n && s[e] != ']') e++;
-        if (e >= n) { dg_fail(c->d, "an alias is not closed"); return; }
-        free(c->e[a].label);
-        c->e[a].label = dg_clean_label(s + p + 1, e - p - 1);
-        p = e + 1;
-    }
     while (p < n && s[p] == ' ') p++;
     if (p >= n) return;
-    if (s[p] == '{') { c->in_body = a; if (n > p + 1) { size_t rn = n - p - 1; const char *rest = s + p + 1; while (rn && rest[rn - 1] == ' ') rn--; if (rn && rest[rn - 1] == '}') { c->in_body = -1; rn--; } if (rn) add_attr(c, &c->e[a], rest, rn); } return; }
-    {   /* a relationship */
-        const char *op = s + p;
-        size_t ol = 0;
-        int ha, hb, dash;
-        while (p + ol < n && s[p + ol] != ' ') ol++;
-        if (ol != 6 || !((op[2] == '-' && op[3] == '-') || (op[2] == '.' && op[3] == '.'))) { dg_fail(c->d, "a relationship such as ||--o{ was expected: %.*s", (int)(n - p > 12 ? 12 : n - p), s + p); return; }
-        ha = card(op[0], op[1], 1); hb = card(op[4], op[5], 0); dash = op[2] == '.';
-        if (!ha || !hb) { dg_fail(c->d, "unknown cardinality in %.6s", op); return; }
-        p += 6;
+    if (s[p] == '{') { c->in_body = a; if (n > p + 1) { size_t rn = n - p - 1; const char *rest = s + p + 1; while (rn && (rest[rn - 1] == ' ' || rest[rn - 1] == '\t')) rn--; while (rn && (rest[0] == ' ' || rest[0] == '\t')) { rest++; rn--; } if (rn && rest[rn - 1] == '}') { c->in_body = -1; rn--; } while (rn && rest[rn - 1] == ' ') rn--; if (rn) add_attr(c, &c->e[a], rest, rn); } return; }
+    {   /* a relationship: ||--o{ (or ..), or words: `only one to zero or more`, `optionally to` for a dashed line */
+        int ha = 0, hb = 0, dash = 0;
+        if (n - p >= 6 && ((s[p + 2] == '-' && s[p + 3] == '-') || (s[p + 2] == '.' && s[p + 3] == '.'))) {
+            ha = card(s[p], s[p + 1]); hb = card(s[p + 4], s[p + 5]); dash = s[p + 2] == '.';
+            if (!ha || !hb) { dg_fail(c->d, "unknown cardinality in %.6s", s + p); return; }
+            p += 6;
+        } else if ((ha = card_words(s, n, &p)) != 0) {
+            while (p < n && s[p] == ' ') p++;
+            if (kw(s + p, n - p, "optionally")) { dash = 1; p += 10; while (p < n && s[p] == ' ') p++; }
+            if (!kw(s + p, n - p, "to")) { dg_fail(c->d, "`to` was expected in the relationship"); return; }
+            p += 2;
+            while (p < n && s[p] == ' ') p++;
+            if (!(hb = card_words(s, n, &p))) { dg_fail(c->d, "a cardinality was expected after `to`"); return; }
+        } else { dg_fail(c->d, "a relationship such as ||--o{ was expected: %.*s", (int)(n - p > 12 ? 12 : n - p), s + p); return; }
         while (p < n && s[p] == ' ') p++;
-        st = p;
-        while (p < n && is_id_char((unsigned char)s[p])) p++;
-        if (p == st) { dg_fail(c->d, "an entity was expected after the relationship"); return; }
-        b = ent_for(c, s + st, p - st);
+        b = ent_ref(c, s, n, &p);
+        if (b == -2) { dg_fail(c->d, "an entity was expected after the relationship"); return; }
         if (b < 0) return;
         while (p < n && s[p] == ' ') p++;
         {

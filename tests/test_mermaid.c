@@ -750,15 +750,109 @@ static void test_gantt(void) {
         ex_diagram_free(g);
         g = parse("gantt\naxisFormat %a %A %j %y %e\nT : 2024-01-01, 2d");
         gv = view(g);
-        CHECK(!ex_diagram_error(g) && find_text(&gv, "Mon Monday 1 24 1") && find_text(&gv, "Tue Tuesday 2 24 2"));
+        CHECK(!ex_diagram_error(g) && find_text(&gv, "Mon Monday 001 24 1") && find_text(&gv, "Tue Tuesday 002 24 2"));
         ex_diagram_free(g);
     }
     CHECK(no_error("gantt\nsection S\nA : a, 2024-01-01, 2024-01-05\nC : c, 2024-01-10, 1w\nB : after a, until c\nD : milestone, 2024-01-03, 0d\nE : crit, 3h"));
-    CHECK(has_error("gantt\ndateFormat DD-MM-YYYY\nA : 2024-01-01, 1d") && has_error("gantt\nA : 2024-01-05, 2024-01-01") && has_error("gantt\nA : after nothing, 1d") && has_error("gantt\nA no colon")
-          && has_error("gantt\nA : abc") && has_error("gantt\ntitle only") && has_error("gantt\nA : 2024-13-01, 1d") && has_error("gantt\nA : x, y, z, w, v, u, t, s, r") && has_error("gantt\nA : 2024-01-01"));
+    CHECK(has_error("gantt\nA no colon") && has_error("gantt\nA : abc") && has_error("gantt\nA : 2024-13-01, 1d") && has_error("gantt\nA : x, y, z, w, v, u, t, s, r")
+          && has_error("gantt\ndateFormat YYYY-MM-DD\nA : a, after b, 1d\nB : b, after a, 1d"));
+    /* what Mermaid accepts (2026-12-07): an ISO date whatever dateFormat says, an `after` of an unknown id (today), a title alone (an empty chart) */
+    CHECK(no_error("gantt\ndateFormat DD-MM-YYYY\nA : 2024-01-01, 1d") && no_error("gantt\nA : after nothing, 1d") && no_error("gantt\ntitle only") && no_error("gantt\ndateFormat DD-MM-YYYY\nA : 05-01-2024, 1d"));
+}
+
+/* the syntax Mermaid's own documentation uses, which the first renderer refused (2026-12-07: every example of the seven kinds in Mermaid's docs parses) */
+static void test_syntax(void) {
+    ExDiagram *d;
+    View v;
+    /* flowchart: @{ shape, label }, a label over several lines, a Markdown string, a numbered character, a link's id and its attributes, a comment after a statement */
+    d = parse("flowchart LR\n  A@{ shape: cyl, label: \"Data base\" }\n  B[\"`The **cat**\n    in the hat`\"]\n  C[\"I #9829; it\"]\n  A e1@--> B %% a comment\n  e1@{ animate: true }\n  B --> C\n  D@{ shape: lean-r,\n      label: \"Two lines of attributes\" }");
+    v = view(d);
+    CHECK(!ex_diagram_error(d));
+    CHECK(node_box(&v, "Data base") && node_box(&v, "Data base")->kind == EXD_CYLINDER);
+    CHECK(find_text(&v, "The cat\nin the hat") != NULL);
+    CHECK(find_text(&v, "I \xE2\x99\xA5 it") != NULL);
+    CHECK(node_box(&v, "Two lines of attributes") && node_box(&v, "Two lines of attributes")->kind == EXD_PARALLELOGRAM);
+    CHECK(!find_text(&v, "e1") && count_kind(&v, EXD_LINE) == 2);
+    ex_diagram_free(d);
+    /* entity-relationship: words for cardinalities, a quoted name, :::class, groups, no spaces around the relation */
+    d = parse("erDiagram\n  CAR only one to zero or more DRIVER : allows\n  PERSON many(0) optionally to 1+ DRIVER : is\n  \"This is quoted\"\n  subgraph G [A group]\n    X:::cls ||--o{ Y : has\n  end\n  id1||--||id2 : label\n  classDef cls fill:#f96");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && find_text(&v, "This is quoted") && find_text(&v, "allows") && find_text(&v, "is") && find_text(&v, "id1") && find_text(&v, "id2") && !find_text(&v, "G"));
+    {
+        size_t i; int dashed = 0;
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_LINE && v.it[i].dash == 1) dashed++;
+        CHECK(dashed == 1);
+    }
+    ex_diagram_free(d);
+    /* class: names in backticks, a relation with a head at both ends, a lollipop */
+    d = parse("classDiagram\n  class `Animal Class!`\n  `Animal Class!` --> `Car Class`\n  Animal <|--|> Zebra\n  bar ()-- foo");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && find_text(&v, "Animal Class!") && find_text(&v, "Car Class") && find_text(&v, "Zebra"));
+    {
+        size_t i; int both = 0, lolly = 0;
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_LINE) { if (v.it[i].head_start == EXD_H_TRIANGLE && v.it[i].head_end == EXD_H_TRIANGLE) both++; if (v.it[i].head_start == EXD_H_CIRCLE || v.it[i].head_end == EXD_H_CIRCLE) lolly++; }
+        CHECK(both == 1 && lolly == 1);
+    }
+    ex_diagram_free(d);
+    /* sequence: a message with a head at both ends, central connections */
+    d = parse("sequenceDiagram\n  Alice<<->>John: both\n  Alice()->>()John: hi");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && find_msg(&v, 0, EXD_H_ARROW, 0) && find_msg(&v, 0, EXD_H_ARROW, 0)->head_start == EXD_H_ARROW && find_msg(&v, 0, EXD_H_ARROW, 1) && find_msg(&v, 0, EXD_H_ARROW, 1)->head_start == 0);
+    ex_diagram_free(d);
+    CHECK(no_error("stateDiagram-v2\n  [*] --> Still\n  Still --> Moving %% another comment\n  Moving --> [*]"));
+}
+
+static float tick_x(const View *v, const char *label) { const ExDItem *t = find_text(v, label); return t ? t->x : -1.0f; }
+
+/* gantt: any dateFormat, times of day, after and until that name a later task, excluded days, inclusive ends, vertical markers, compact rows, tick intervals */
+static void test_gantt_dates(void) {
+    ExDiagram *d, *e;
+    View v, w;
+    const ExDItem *a, *b;
+    d = parse("gantt\n  dateFormat HH:mm\n  axisFormat %H:%M\n  Start : milestone, m1, 17:49, 2m\n  Task A : 10m\n  Task B : 5m\n  Line : vert, v1, 17:55, 0m");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && find_text(&v, "17:50") && find_text(&v, "Task A") && find_text(&v, "Line"));
+    ex_diagram_free(d);
+    d = parse("gantt\n  dateFormat DD.MM.YYYY\n  axisFormat %d %b\n  A : a, 01.03.2024, until b\n  B : b, 05.03.2024, 2d");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && find_text(&v, "01 Mar") && find_text(&v, "05 Mar"));
+    ex_diagram_free(d);
+    CHECK(no_error("gantt\n  dateFormat X\n  axisFormat %s\n  71 : 0, 71\n  36 : 0, 36"));
+    CHECK(no_error("gantt\n  dateFormat YYYY\n  A : a1, 1900, 1930\n  B : after a1, 5y"));
+    /* a 2-day task that starts on a Friday ends on Tuesday when weekends are excluded */
+    d = parse("gantt\n  dateFormat YYYY-MM-DD\n  axisFormat %a\n  tickInterval 1day\n  todayMarker off\n  excludes weekends\n  A : 2024-01-05, 2d");
+    e = parse("gantt\n  dateFormat YYYY-MM-DD\n  axisFormat %a\n  tickInterval 1day\n  todayMarker off\n  A : 2024-01-05, 2d");
+    v = view(d); w = view(e);
+    CHECK(!ex_diagram_error(d) && find_text(&v, "Tue") && !find_text(&w, "Tue") && find_text(&w, "Sun"));
+    ex_diagram_free(d); ex_diagram_free(e);
+    /* weekend friday: Friday and Saturday are the weekend, so a task from Thursday for 2 days ends on Monday */
+    d = parse("gantt\n  dateFormat YYYY-MM-DD\n  axisFormat %a\n  tickInterval 1day\n  excludes weekends\n  weekend friday\n  A : 2024-01-04, 2d");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && find_text(&v, "Mon") && !find_text(&v, "Tue"));
+    ex_diagram_free(d);
+    /* inclusiveEndDates: an end date counts as a whole day */
+    d = parse("gantt\n  dateFormat YYYY-MM-DD\n  axisFormat %d\n  tickInterval 1day\n  inclusiveEndDates\n  A : 2024-01-01, 2024-01-03");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && find_text(&v, "04"));
+    ex_diagram_free(d);
+    /* compact: two tasks that do not overlap share a row */
+    d = parse("gantt\n  dateFormat YYYY-MM-DD\n  displayMode compact\n  A : 2024-01-01, 2d\n  B : 2024-01-05, 2d");
+    e = parse("gantt\n  dateFormat YYYY-MM-DD\n  A : 2024-01-01, 2d\n  B : 2024-01-05, 2d");
+    v = view(d); w = view(e);
+    a = node_box(&v, "A"); b = node_box(&v, "B");
+    CHECK(!ex_diagram_error(d) && ex_diagram_height(d) < ex_diagram_height(e) - 1.0f);
+    (void)a; (void)b;
+    ex_diagram_free(d); ex_diagram_free(e);
+    /* tickInterval 1week starts the weeks on `weekday` */
+    d = parse("gantt\n  dateFormat YYYY-MM-DD\n  axisFormat %a %d\n  tickInterval 1week\n  weekday monday\n  A : 2024-01-03, 20d");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && find_text(&v, "Mon 08") && find_text(&v, "Mon 15") && tick_x(&v, "Mon 08") < tick_x(&v, "Mon 15"));
+    ex_diagram_free(d);
 }
 
 static void test_more(void) {
+    test_syntax();
+    test_gantt_dates();
     test_golden("class1"); test_golden("state1"); test_golden("er1"); test_golden("pie1"); test_golden("gantt1");
     test_class();
     test_state();

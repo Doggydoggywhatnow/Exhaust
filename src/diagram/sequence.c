@@ -13,7 +13,7 @@ typedef struct SPart { char *id, *label; int actor; float w, h, x; } SPart;
 enum { EV_MSG, EV_NOTE, EV_ACT, EV_DEACT, EV_BLOCK, EV_MID, EV_END };
 enum { NOTE_OVER, NOTE_LEFT, NOTE_RIGHT };
 typedef struct SEv {
-    int type, a, b, dash, head, side, number;
+    int type, a, b, dash, head, head2, side, number;   /* head2: a head at the sender's end too (<<->>) */
     char *text, *kw;
     float y, h;       /* the middle of the line (message) or the top (note, block), and the height it takes */
     int block;        /* EV_BLOCK/MID/END: the index of the block */
@@ -101,7 +101,7 @@ static void do_participant(SC *c, const char *s, size_t n, int actor) {
 
 static int arrow_at(const char *s, size_t n, size_t p, size_t *len, int *dash, int *head) {
     static const struct { const char *t; int dash, head; } forms[] = {
-        {"-->>", 1, EXD_H_ARROW}, {"->>", 0, EXD_H_ARROW}, {"--x", 1, EXD_H_CROSS}, {"-x", 0, EXD_H_CROSS}, {"--)", 1, EXD_H_OPEN}, {"-)", 0, EXD_H_OPEN},
+        {"<<-->>", 3, EXD_H_ARROW}, {"<<->>", 2, EXD_H_ARROW}, {"-->>", 1, EXD_H_ARROW}, {"->>", 0, EXD_H_ARROW}, {"--x", 1, EXD_H_CROSS}, {"-x", 0, EXD_H_CROSS}, {"--)", 1, EXD_H_OPEN}, {"-)", 0, EXD_H_OPEN},
         {"-->", 1, EXD_H_NONE}, {"->", 0, EXD_H_NONE},
     };
     size_t i;
@@ -114,21 +114,24 @@ static int arrow_at(const char *s, size_t n, size_t p, size_t *len, int *dash, i
 
 static void do_message(SC *c, const char *s, size_t n) {
     size_t p = 0, al;
-    int a, b, dash, head, on = 0, off = 0;
+    int a, b, dash, head, on = 0, off = 0, both = 0;
     SEv *e;
     a = read_id(c, s, n, &p);
     if (a < 0) { dg_fail(c->d, "unknown line: %.*s", (int)(n > 30 ? 30 : n), s); return; }
+    if (n - p >= 2 && s[p] == '(' && s[p + 1] == ')') p += 2;         /* a central connection, `Alice()->>John`: read, drawn as a plain message */
     while (p < n && s[p] == ' ') p++;
     if (!arrow_at(s, n, p, &al, &dash, &head)) { dg_fail(c->d, "an arrow was expected: %.*s", (int)(n > 30 ? 30 : n), s); return; }
     p += al;
+    if (dash >= 2) { both = 1; dash -= 2; }
     if (p < n && s[p] == '+') { on = 1; p++; } else if (p < n && s[p] == '-') { off = 1; p++; }
     while (p < n && s[p] == ' ') p++;
+    if (n - p >= 2 && s[p] == '(' && s[p + 1] == ')') p += 2;
     b = read_id(c, s, n, &p);
     if (b < 0) { dg_fail(c->d, "a participant was expected after the arrow"); return; }
     while (p < n && s[p] == ' ') p++;
     e = add_ev(c, EV_MSG);
     if (!e) return;
-    e->a = a; e->b = b; e->dash = dash; e->head = head; e->act_on_target = on; e->act_off_sender = off;
+    e->a = a; e->b = b; e->dash = dash; e->head = head; e->head2 = both ? head : 0; e->act_on_target = on; e->act_off_sender = off;
     if (p < n && s[p] == ':') { p++; e->text = dg_clean_label(s + p, n - p); }
     else e->text = dg_strndup("", 0);
     if (c->autonumber) {
@@ -408,13 +411,13 @@ int dg_sequence(ExDiagram *d, DgLines *L) {
                 if (e->a == e->b) {
                     float q[8], bar = act_n[e->a] > 0 ? 0.25f : 0.0f;
                     q[0] = xa + bar; q[1] = e->y; q[2] = xa + 1.4f; q[3] = e->y; q[4] = xa + 1.4f; q[5] = e->y + 1.0f; q[6] = xa + bar; q[7] = e->y + 1.0f;
-                    it = dg_line(d, q, 4, EXD_C_LINE, e->dash, 0, e->head);
+                    it = dg_line(d, q, 4, EXD_C_LINE, e->dash, e->head2, e->head);
                     (void)it;
                     if (e->text && *e->text) dg_label(d, xa + 1.7f, e->y + 0.5f - (th / 0.95f > 1.25f ? (th - 1.2f) / 2.0f : 0.0f) + (th > 1.3f ? 0.0f : 0.0f), e->text, strlen(e->text), 1, 0.95f, EXD_C_TEXT, 0);
                 } else {
                     float q[4], dir = xb > xa ? 1.0f : -1.0f, from_bar = act_n[e->a] > 0 ? 0.25f : 0.0f, to_bar = act_n[e->b] > 0 ? 0.25f : 0.0f;
                     q[0] = xa + dir * from_bar; q[1] = e->y; q[2] = xb - dir * to_bar; q[3] = e->y;
-                    dg_line(d, q, 2, EXD_C_LINE, e->dash, 0, e->head);
+                    dg_line(d, q, 2, EXD_C_LINE, e->dash, e->head2, e->head);
                     if (e->text && *e->text) dg_label(d, (xa + xb) / 2.0f, e->y - 0.3f - th + 0.5f * dg_line_height() * 0.95f, e->text, strlen(e->text), 0, 0.95f, EXD_C_TEXT, 0);
                 }
                 if (e->act_off_sender && act_n[e->a] > 0) act_n[e->a]--;

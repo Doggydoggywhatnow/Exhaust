@@ -69,13 +69,44 @@ static void add_member(CClass *k, const char *s, size_t n) {
     }
 }
 
+/* a class name at s[*p]: letters (with ~generic~ and .), or any text between backticks (`Animal Class!`); sets the name's start and length */
+static int name_at(const char *s, size_t n, size_t *p, size_t *st, size_t *len) {
+    if (*p < n && s[*p] == '`') {
+        size_t q = *p + 1;
+        while (q < n && s[q] != '`') q++;
+        if (q >= n || q == *p + 1) return 0;
+        *st = *p + 1; *len = q - *p - 1; *p = q + 1;
+        return 1;
+    }
+    *st = *p;
+    while (*p < n && is_id_char((unsigned char)s[*p])) (*p)++;
+    *len = *p - *st;
+    return *len > 0;
+}
+
+/* a relation `<|--`, `*..`, `()--`, `<|--|>` ...: a head on each side (or none) and a solid -- or dashed .. line; returns 1 and moves *p */
+static int rel_at(const char *s, size_t n, size_t *p, int *hs, int *he, int *dash) {
+    size_t q = *p;
+    *hs = *he = *dash = 0;
+    if (n - q >= 2 && s[q] == '<' && s[q + 1] == '|') { *hs = EXD_H_TRIANGLE; q += 2; }
+    else if (n - q >= 2 && s[q] == '(' && s[q + 1] == ')') { *hs = EXD_H_CIRCLE; q += 2; }
+    else if (q < n && s[q] == '*') { *hs = EXD_H_DIAMOND_FILLED; q++; }
+    else if (q < n && s[q] == 'o' && q + 1 < n && (s[q + 1] == '-' || s[q + 1] == '.')) { *hs = EXD_H_DIAMOND; q++; }
+    else if (q < n && s[q] == '<') { *hs = EXD_H_OPEN; q++; }
+    if (n - q >= 2 && s[q] == '-' && s[q + 1] == '-') q += 2;
+    else if (n - q >= 2 && s[q] == '.' && s[q + 1] == '.') { *dash = 1; q += 2; }
+    else return 0;
+    if (n - q >= 2 && s[q] == '|' && s[q + 1] == '>') { *he = EXD_H_TRIANGLE; q += 2; }
+    else if (n - q >= 2 && s[q] == '(' && s[q + 1] == ')') { *he = EXD_H_CIRCLE; q += 2; }
+    else if (q < n && s[q] == '*') { *he = EXD_H_DIAMOND_FILLED; q++; }
+    else if (q < n && s[q] == 'o' && (q + 1 == n || s[q + 1] == ' ' || s[q + 1] == '"')) { *he = EXD_H_DIAMOND; q++; }
+    else if (q < n && s[q] == '>') { *he = EXD_H_OPEN; q++; }
+    *p = q;
+    return 1;
+}
+
 static int kw(const char *s, size_t n, const char *w) { size_t l = strlen(w); return n >= l && !strncmp(s, w, l) && (n == l || s[l] == ' ' || s[l] == '\t' || s[l] == '{'); }
 
-static const struct { const char *op; int hs, he, dash; } relops[] = {
-    {"<|--", EXD_H_TRIANGLE, 0, 0}, {"--|>", 0, EXD_H_TRIANGLE, 0}, {"<|..", EXD_H_TRIANGLE, 0, 1}, {"..|>", 0, EXD_H_TRIANGLE, 1},
-    {"*--", EXD_H_DIAMOND_FILLED, 0, 0}, {"--*", 0, EXD_H_DIAMOND_FILLED, 0}, {"o--", EXD_H_DIAMOND, 0, 0}, {"--o", 0, EXD_H_DIAMOND, 0},
-    {"<--", EXD_H_OPEN, 0, 0}, {"-->", 0, EXD_H_OPEN, 0}, {"<..", EXD_H_OPEN, 0, 1}, {"..>", 0, EXD_H_OPEN, 1}, {"--", 0, 0, 0}, {"..", 0, 0, 1},
-};
 
 static int add_rel(CC *c, int a, int b, int hs, int he, int dash, char *ca, char *cb, char *label) {
     CRel *r;
@@ -92,7 +123,7 @@ static int add_rel(CC *c, int a, int b, int hs, int he, int dash, char *ca, char
 
 static void statement(CC *c, const char *s, size_t n) {
     size_t p = 0, st;
-    int a, b, k;
+    int a, b;
     while (n && (*s == ' ' || *s == '\t')) { s++; n--; }
     while (n && (s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
     if (!n) return;
@@ -116,11 +147,11 @@ static void statement(CC *c, const char *s, size_t n) {
     if (kw(s, n, "class")) {
         size_t q = 5, e;
         int idx;
+        size_t nst, nl;
         while (q < n && s[q] == ' ') q++;
         e = q;
-        while (e < n && is_id_char((unsigned char)s[e])) e++;
-        if (e == q) { dg_fail(c->d, "a class name was expected"); return; }
-        idx = class_for(c, s + q, e - q);
+        if (!name_at(s, n, &e, &nst, &nl)) { dg_fail(c->d, "a class name was expected"); return; }
+        idx = class_for(c, s + nst, nl);
         if (idx < 0) return;
         while (e < n && s[e] == ' ') e++;
         if (e < n && s[e] == '[') {   /* class A["label"] */
@@ -139,38 +170,32 @@ static void statement(CC *c, const char *s, size_t n) {
         while (e < s + n && !(e[0] == '>' && e[1] == '>')) e++;
         if (e >= s + n) { dg_fail(c->d, "an annotation is not closed"); return; }
         q = (size_t)(e - s) + 2;
+        size_t nl = 0;
         while (q < n && s[q] == ' ') q++;
-        st = q;
-        while (q < n && is_id_char((unsigned char)s[q])) q++;
-        idx = class_for(c, s + st, q - st);
+        if (!name_at(s, n, &q, &st, &nl)) { dg_fail(c->d, "a class name was expected after the annotation"); return; }
+        idx = class_for(c, s + st, nl);
         if (idx >= 0) { free(c->c[idx].annot); c->c[idx].annot = dg_strndup(s + 2, (size_t)(e - s - 2)); }
         return;
     }
     /* Name : member    or    A rel B */
-    st = p;
-    while (p < n && is_id_char((unsigned char)s[p])) p++;
-    if (p == st) { dg_fail(c->d, "unknown line: %.*s", (int)(n > 30 ? 30 : n), s); return; }
-    a = class_for(c, s + st, p - st);
+    {
+        size_t nl;
+        if (!name_at(s, n, &p, &st, &nl)) { dg_fail(c->d, "unknown line: %.*s", (int)(n > 30 ? 30 : n), s); return; }
+        a = class_for(c, s + st, nl);
+    }
     if (a < 0) return;
     while (p < n && s[p] == ' ') p++;
     if (p < n && s[p] == ':') { add_member(&c->c[a], s + p + 1, n - p - 1); return; }
     {   /* relation */
         char *ca = NULL, *cb = NULL, *label = NULL;
-        size_t os, oe;
-        int hs = 0, he = 0, dash = 0, found = 0;
+        int hs = 0, he = 0, dash = 0;
+        size_t nl;
         if (p < n && s[p] == '"') { size_t q = p + 1; while (q < n && s[q] != '"') q++; if (q >= n) { dg_fail(c->d, "a cardinality is not closed"); return; } ca = dg_strndup(s + p + 1, q - p - 1); p = q + 1; while (p < n && s[p] == ' ') p++; }
-        os = p;
-        while (p < n && (s[p] == '<' || s[p] == '>' || s[p] == '|' || s[p] == '*' || s[p] == 'o' || s[p] == '-' || s[p] == '.')) p++;
-        oe = p;
-        for (k = 0; k < (int)(sizeof relops / sizeof relops[0]); k++)
-            if (strlen(relops[k].op) == oe - os && !strncmp(s + os, relops[k].op, oe - os)) { hs = relops[k].hs; he = relops[k].he; dash = relops[k].dash; found = 1; break; }
-        if (!found) { dg_fail(c->d, "a relation was expected: %.*s", (int)(n > 30 ? 30 : n), s); free(ca); return; }
+        if (!rel_at(s, n, &p, &hs, &he, &dash)) { dg_fail(c->d, "a relation was expected: %.*s", (int)(n > 30 ? 30 : n), s); free(ca); return; }
         while (p < n && s[p] == ' ') p++;
         if (p < n && s[p] == '"') { size_t q = p + 1; while (q < n && s[q] != '"') q++; if (q >= n) { dg_fail(c->d, "a cardinality is not closed"); free(ca); return; } cb = dg_strndup(s + p + 1, q - p - 1); p = q + 1; while (p < n && s[p] == ' ') p++; }
-        st = p;
-        while (p < n && is_id_char((unsigned char)s[p])) p++;
-        if (p == st) { dg_fail(c->d, "a class name was expected after the relation"); free(ca); free(cb); return; }
-        b = class_for(c, s + st, p - st);
+        if (!name_at(s, n, &p, &st, &nl)) { dg_fail(c->d, "a class name was expected after the relation"); free(ca); free(cb); return; }
+        b = class_for(c, s + st, nl);
         if (b < 0) { free(ca); free(cb); return; }
         while (p < n && s[p] == ' ') p++;
         if (p < n && s[p] == ':') label = dg_clean_label(s + p + 1, n - p - 1);

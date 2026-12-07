@@ -16,6 +16,7 @@ typedef struct FC {
     FEdge *e; int ne, cape;
     FSub *s; int ns, caps;
     int cur_sub, dir;
+    char **eids; int neids;      /* the ids given to links (`A e1@--> B`), so that `e1@{ ... }` is not read as a node */
 } FC;
 
 #define SH_RECT EXD_RECT
@@ -53,7 +54,88 @@ static const struct { const char *open, *close, *close2; int shape; } shapes[] =
     {"{", "}", NULL, EXD_DIAMOND}, {"(", ")", NULL, EXD_ROUND}, {"[", "]", NULL, EXD_RECT}, {">", "]", NULL, EXD_FLAG},
 };
 
-/* one node reference: id, an optional shape with its text, an optional :::class */
+/* The shapes of the `A@{ shape: name }` syntax, by every name Mermaid gives them; a shape Exhaust has no outline of is drawn as the nearest one. */
+static const struct { const char *name; int shape; } named_shapes[] = {
+    {"rect", EXD_RECT}, {"proc", EXD_RECT}, {"process", EXD_RECT}, {"rectangle", EXD_RECT}, {"div-rect", EXD_RECT}, {"div-proc", EXD_RECT}, {"divided-rectangle", EXD_RECT},
+    {"divided-process", EXD_RECT}, {"lin-rect", EXD_SUBROUTINE}, {"lin-proc", EXD_SUBROUTINE}, {"lined-rectangle", EXD_SUBROUTINE}, {"lined-process", EXD_SUBROUTINE}, {"shaded-process", EXD_SUBROUTINE},
+    {"notch-rect", EXD_RECT}, {"card", EXD_RECT}, {"notched-rectangle", EXD_RECT}, {"st-rect", EXD_RECT}, {"procs", EXD_RECT}, {"processes", EXD_RECT}, {"stacked-rectangle", EXD_RECT},
+    {"tag-rect", EXD_RECT}, {"tag-proc", EXD_RECT}, {"tagged-rectangle", EXD_RECT}, {"tagged-process", EXD_RECT}, {"win-pane", EXD_RECT}, {"internal-storage", EXD_RECT}, {"window-pane", EXD_RECT},
+    {"sl-rect", EXD_TRAPEZOID_ALT}, {"manual-input", EXD_TRAPEZOID_ALT}, {"sloped-rectangle", EXD_TRAPEZOID_ALT}, {"bow-rect", EXD_STADIUM}, {"stored-data", EXD_STADIUM}, {"bow-tie-rectangle", EXD_STADIUM},
+    {"rounded", EXD_ROUND}, {"event", EXD_ROUND}, {"stadium", EXD_STADIUM}, {"pill", EXD_STADIUM}, {"terminal", EXD_STADIUM},
+    {"subproc", EXD_SUBROUTINE}, {"subprocess", EXD_SUBROUTINE}, {"subroutine", EXD_SUBROUTINE}, {"fr-rect", EXD_SUBROUTINE}, {"framed-rectangle", EXD_SUBROUTINE},
+    {"cyl", EXD_CYLINDER}, {"cylinder", EXD_CYLINDER}, {"database", EXD_CYLINDER}, {"db", EXD_CYLINDER}, {"das", EXD_CYLINDER}, {"h-cyl", EXD_CYLINDER}, {"horizontal-cylinder", EXD_CYLINDER},
+    {"direct-access-storage", EXD_CYLINDER}, {"lin-cyl", EXD_CYLINDER}, {"disk", EXD_CYLINDER}, {"lined-cylinder", EXD_CYLINDER}, {"datastore", EXD_CYLINDER}, {"data-store", EXD_CYLINDER},
+    {"circle", EXD_ELLIPSE}, {"circ", EXD_ELLIPSE}, {"sm-circ", EXD_ELLIPSE}, {"start", EXD_ELLIPSE}, {"small-circle", EXD_ELLIPSE}, {"f-circ", EXD_ELLIPSE}, {"filled-circle", EXD_ELLIPSE}, {"junction", EXD_ELLIPSE},
+    {"cross-circ", EXD_ELLIPSE}, {"summary", EXD_ELLIPSE}, {"crossed-circle", EXD_ELLIPSE},
+    {"dbl-circ", EXD_DOUBLE_CIRCLE}, {"double-circle", EXD_DOUBLE_CIRCLE}, {"framed-circle", EXD_DOUBLE_CIRCLE}, {"fr-circ", EXD_DOUBLE_CIRCLE}, {"stop", EXD_DOUBLE_CIRCLE},
+    {"diam", EXD_DIAMOND}, {"diamond", EXD_DIAMOND}, {"decision", EXD_DIAMOND}, {"question", EXD_DIAMOND},
+    {"hex", EXD_HEXAGON}, {"hexagon", EXD_HEXAGON}, {"prepare", EXD_HEXAGON},
+    {"lean-r", EXD_PARALLELOGRAM}, {"lean-right", EXD_PARALLELOGRAM}, {"in-out", EXD_PARALLELOGRAM}, {"lean-l", EXD_PARALLELOGRAM_ALT}, {"lean-left", EXD_PARALLELOGRAM_ALT}, {"out-in", EXD_PARALLELOGRAM_ALT},
+    {"trap-b", EXD_TRAPEZOID}, {"priority", EXD_TRAPEZOID}, {"trapezoid", EXD_TRAPEZOID}, {"trapezoid-bottom", EXD_TRAPEZOID},
+    {"trap-t", EXD_TRAPEZOID_ALT}, {"manual", EXD_TRAPEZOID_ALT}, {"inv-trapezoid", EXD_TRAPEZOID_ALT}, {"trapezoid-top", EXD_TRAPEZOID_ALT},
+    {"odd", EXD_FLAG}, {"flag", EXD_FLAG}, {"paper-tape", EXD_FLAG}, {"curv-trap", EXD_STADIUM}, {"curved-trapezoid", EXD_STADIUM}, {"display", EXD_STADIUM}, {"delay", EXD_STADIUM}, {"half-rounded-rectangle", EXD_STADIUM},
+    {"doc", EXD_RECT}, {"document", EXD_RECT}, {"lin-doc", EXD_RECT}, {"lined-document", EXD_RECT}, {"docs", EXD_RECT}, {"documents", EXD_RECT}, {"st-doc", EXD_RECT}, {"stacked-document", EXD_RECT},
+    {"tag-doc", EXD_RECT}, {"tagged-document", EXD_RECT}, {"tri", EXD_DIAMOND}, {"extract", EXD_DIAMOND}, {"triangle", EXD_DIAMOND}, {"flip-tri", EXD_DIAMOND}, {"manual-file", EXD_DIAMOND}, {"flipped-triangle", EXD_DIAMOND},
+    {"hourglass", EXD_DIAMOND}, {"collate", EXD_DIAMOND}, {"notch-pent", EXD_HEXAGON}, {"loop-limit", EXD_HEXAGON}, {"notched-pentagon", EXD_HEXAGON},
+    {"bolt", EXD_RECT}, {"com-link", EXD_RECT}, {"lightning-bolt", EXD_RECT}, {"brace", EXD_RECT}, {"brace-l", EXD_RECT}, {"comment", EXD_RECT}, {"brace-r", EXD_RECT}, {"braces", EXD_RECT},
+    {"fork", EXD_RECT}, {"join", EXD_RECT}, {"text", EXD_RECT}, {"icon", EXD_RECT}, {"image", EXD_RECT},
+};
+
+/* the value of `key` in an attribute block `{ key: value, key: "value" }` (malloc'ed, quotes taken off), or NULL */
+static char *attr_value(const char *s, size_t n, const char *key) {
+    size_t p = 0, kl = strlen(key);
+    int quote = 0;
+    while (p < n) {
+        size_t k0;
+        while (p < n && (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r' || s[p] == ',' || s[p] == '{')) p++;
+        k0 = p;
+        while (p < n && s[p] != ':' && s[p] != ',' && s[p] != '}') p++;
+        if (p >= n || s[p] != ':') { p++; continue; }
+        {
+            size_t ke = p, v0, v1;
+            while (ke > k0 && (s[ke - 1] == ' ' || s[ke - 1] == '\t')) ke--;
+            p++;
+            while (p < n && (s[p] == ' ' || s[p] == '\t')) p++;
+            v0 = p; quote = 0;
+            if (p < n && (s[p] == '"' || s[p] == '\'')) {
+                char q = s[p++];
+                v0 = p;
+                while (p < n && s[p] != q) p++;
+                v1 = p;
+                if (p < n) p++;
+                quote = 1;
+            } else {
+                while (p < n && s[p] != ',' && s[p] != '}' && s[p] != '\n') p++;
+                v1 = p;
+                while (v1 > v0 && (s[v1 - 1] == ' ' || s[v1 - 1] == '\t' || s[v1 - 1] == '\r')) v1--;
+            }
+            if (ke - k0 == kl && !memcmp(s + k0, key, kl)) return quote ? dg_clean_label(s + v0 - 1, v1 - v0 + 2) : dg_strndup(s + v0, v1 - v0);
+        }
+    }
+    return NULL;
+}
+
+/* the end of an attribute block that starts at s[p] == '{' (the index after its '}'), or 0 when it is not closed */
+static size_t attr_end(const char *s, size_t n, size_t p) {
+    int depth = 0;
+    char q = 0;
+    for (; p < n; p++) {
+        if (q) { if (s[p] == q) q = 0; continue; }
+        if (s[p] == '"') q = s[p];
+        else if (s[p] == '{') depth++;
+        else if (s[p] == '}' && --depth == 0) return p + 1;
+    }
+    return 0;
+}
+
+static int is_eid(const FC *c, const char *id, size_t n) {
+    int i;
+    for (i = 0; i < c->neids; i++) if (strlen(c->eids[i]) == n && !memcmp(c->eids[i], id, n)) return 1;
+    for (i = 0; i < c->ns; i++) if (strlen(c->s[i].id) == n && !memcmp(c->s[i].id, id, n)) return 1;   /* a subgraph's own attributes (`one@{ view: collapsed }`) */
+    return 0;
+}
+
+/* one node reference: id, an optional shape with its text, an optional :::class, an optional @{ shape: ..., label: ... } */
 static int parse_node(FC *c, const char *s, size_t n, size_t *pos) {
     size_t p = *pos, st = p;
     int idx;
@@ -86,6 +168,19 @@ static int parse_node(FC *c, const char *s, size_t n, size_t *pos) {
         }
     }
     if (n - p >= 3 && !strncmp(s + p, ":::", 3)) { p += 3; while (p < n && is_id_char((unsigned char)s[p])) p++; }
+    if (n - p >= 2 && s[p] == '@' && s[p + 1] == '{') {
+        size_t e = attr_end(s, n, p + 1);
+        char *shape, *label;
+        if (!e) { dg_fail(c->d, "an @{ ... } is not closed: %.*s", (int)(n - st > 30 ? 30 : n - st), s + st); return -1; }
+        shape = attr_value(s + p + 1, e - p - 1, "shape");
+        label = attr_value(s + p + 1, e - p - 1, "label");
+        if (shape) {
+            for (k = 0; k < sizeof named_shapes / sizeof named_shapes[0]; k++) if (!strcmp(shape, named_shapes[k].name)) { c->n[idx].shape = named_shapes[k].shape; break; }
+            free(shape);
+        }
+        if (label) { free(c->n[idx].label); c->n[idx].label = label; }
+        p = e;
+    }
     if (c->cur_sub >= 0 && c->n[idx].sub < 0) c->n[idx].sub = c->cur_sub;
     *pos = p;
     return idx;
@@ -114,11 +209,20 @@ static int head_char(const char *s, size_t n, size_t p, int *head) {   /* an arr
 }
 
 /* a link; returns 0 on success with its parts, -1 when no link starts here */
-static int parse_link(const char *s, size_t n, size_t *pos, int *style, int *hs, int *he, char **label) {
+static int parse_link(FC *c, const char *s, size_t n, size_t *pos, int *style, int *hs, int *he, char **label) {
     size_t p = *pos, tl0 = 0, tl1 = 0;
     int has_text = 0, h = 0;
     *style = 0; *hs = 0; *he = 0; *label = NULL;
     if (p >= n) return -1;
+    {   /* a link's id: `A e1@--> B` */
+        size_t q = p;
+        while (q < n && is_id_char((unsigned char)s[q])) q++;
+        if (q > p && q + 1 < n && s[q] == '@' && s[q + 1] != '{') {
+            char **t = realloc(c->eids, (size_t)(c->neids + 1) * sizeof *t);
+            if (t) { c->eids = t; t[c->neids] = dg_strndup(s + p, q - p); if (t[c->neids]) c->neids++; }
+            p = q + 1;
+        }
+    }
     if (s[p] == '<') { *hs = EXD_H_ARROW; p++; }
     else if ((s[p] == 'o' || s[p] == 'x') && p + 1 < n && (s[p + 1] == '-' || s[p + 1] == '=')) { *hs = s[p] == 'o' ? EXD_H_CIRCLE : EXD_H_CROSS; p++; }
     if (p + 2 < n + 0 && s[p] == '~' && s[p + 1] == '~' && s[p + 2] == '~') { *style = 3; while (p < n && s[p] == '~') p++; }
@@ -237,13 +341,18 @@ static void do_statement(FC *c, const char *s, size_t n) {
     if (n == 3 && !strncmp(s, "end", 3)) { if (c->cur_sub >= 0) c->cur_sub = c->s[c->cur_sub].parent; return; }
     if (starts_kw(s, n, "direction") || starts_kw(s, n, "classDef") || starts_kw(s, n, "class") || starts_kw(s, n, "style") || starts_kw(s, n, "linkStyle") ||
         starts_kw(s, n, "click") || starts_kw(s, n, "accTitle") || starts_kw(s, n, "accDescr") || starts_kw(s, n, "title")) return;
+    {   /* `e1@{ animate: true }`: the attributes of a link or a subgraph, not a node */
+        size_t q = 0;
+        while (q < n && is_id_char((unsigned char)s[q])) q++;
+        if (q > 0 && q + 1 < n && s[q] == '@' && s[q + 1] == '{' && is_eid(c, s, q)) return;
+    }
     if (parse_group(c, s, n, &p, &prev, &nprev)) return;
     for (;;) {
         int style, hs, he, *grp, ng, i, j;
         char *label;
         skip_ws(s, n, &p);
         if (p >= n) break;
-        if (parse_link(s, n, &p, &style, &hs, &he, &label)) { dg_fail(c->d, "a link was expected: %.*s", (int)(n - p > 24 ? 24 : n - p), s + p); break; }
+        if (parse_link(c, s, n, &p, &style, &hs, &he, &label)) { dg_fail(c->d, "a link was expected: %.*s", (int)(n - p > 24 ? 24 : n - p), s + p); break; }
         skip_ws(s, n, &p);
         if (parse_group(c, s, n, &p, &grp, &ng)) { free(label); break; }
         for (i = 0; i < nprev && !c->d->has_err; i++) for (j = 0; j < ng && !c->d->has_err; j++) add_edge(c, prev[i], grp[j], style, hs, he, label);
@@ -298,7 +407,19 @@ static void free_all(FC *c) {
     for (i = 0; i < c->nn; i++) { free(c->n[i].id); free(c->n[i].label); }
     for (i = 0; i < c->ne; i++) free(c->e[i].label);
     for (i = 0; i < c->ns; i++) { free(c->s[i].id); free(c->s[i].title); }
-    free(c->n); free(c->e); free(c->s);
+    for (i = 0; i < c->neids; i++) free(c->eids[i]);
+    free(c->n); free(c->e); free(c->s); free(c->eids);
+}
+
+/* are the brackets and quotes of a statement closed? */
+static int balanced(const char *s, size_t n) {
+    size_t i;
+    int depth = 0, quote = 0;
+    for (i = 0; i < n; i++) {
+        if (s[i] == '"') quote = !quote;
+        else if (!quote) { if (s[i] == '[' || s[i] == '(' || s[i] == '{') depth++; else if (s[i] == ']' || s[i] == ')' || s[i] == '}') depth--; }
+    }
+    return depth <= 0 && !quote;
 }
 
 int dg_flowchart(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
@@ -343,6 +464,13 @@ int dg_flowchart(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
     }
     while (!d->has_err && dg_next_line(L, &line, &ln)) {
         size_t a = 0;
+        if (!balanced(line, ln)) {   /* a label or an @{ } written over several lines: the statement goes on in the next lines (at most 60) */
+            DgLines save = *L;
+            const char *l2;
+            size_t n2, tries = 0, ext = ln;
+            while (tries++ < 60 && dg_next_line(L, &l2, &n2)) { ext = (size_t)(l2 + n2 - line); if (balanced(line, ext)) break; }
+            if (balanced(line, ext)) ln = ext; else *L = save;
+        }
         for (a = 0; a <= ln && !d->has_err; ) {   /* statements are separated by ; outside quotes and brackets */
             size_t b = a;
             int depth = 0, quote = 0;
