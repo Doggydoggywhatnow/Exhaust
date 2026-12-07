@@ -28,6 +28,7 @@ struct ExDiagram {
 /* line-by-line reading of the source: blank lines and comment lines (%%) are skipped, the line is trimmed */
 typedef struct DgLines { const char *s; size_t n, pos; } DgLines;
 int dg_next_line(DgLines *L, const char **line, size_t *len);
+int dg_indent(const DgLines *L, const char *line);   /* the indentation of a line dg_next_line returned (a tab counts 4) */
 
 void dg_fail(ExDiagram *d, const char *fmt, ...);
 ExDItem *dg_add(ExDiagram *d, int kind);                                    /* a zeroed item of this kind (NULL when out of memory), at the end */
@@ -42,6 +43,7 @@ ExDItem *dg_label(ExDiagram *d, float x, float y, const char *s, size_t n, int a
 /* text in em at font size 1: width of the widest line, height of all lines (1.25 per line) */
 void dg_text_size(ExDiagram *d, const char *s, size_t n, float size, float *w, float *h);
 float dg_line_height(void);
+float dg_first_line_y(float cy, const char *s, float size);   /* the anchor of a label centred on cy: the middle of its first line */
 /* a label cleaned for drawing: <br> becomes a line break, other tags go, #quot; #amp; #lt; #gt; are decoded, surrounding quotes go. malloc'ed. */
 char *dg_clean_label(const char *s, size_t n);
 char *dg_strndup(const char *s, size_t n);
@@ -77,6 +79,10 @@ int dg_state(ExDiagram *d, DgLines *L, const char *first_line, size_t first_len)
 int dg_er(ExDiagram *d, DgLines *L);
 int dg_pie(ExDiagram *d, DgLines *L, const char *first_line, size_t first_len);
 int dg_gantt(ExDiagram *d, DgLines *L);
+int dg_mindmap(ExDiagram *d, DgLines *L);
+int dg_timeline(ExDiagram *d, DgLines *L);
+int dg_journey(ExDiagram *d, DgLines *L);
+int dg_quadrant(ExDiagram *d, DgLines *L);
 
 /* a layered graph layout shared by the flowchart, the class, the state and the entity-relationship diagrams */
 typedef struct LgNode { float w, h; float x, y; } LgNode;    /* x, y: the centre after the layout */

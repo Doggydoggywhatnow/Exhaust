@@ -8,6 +8,13 @@
 #include "diagram_internal.h"
 
 /* ---- reading lines ---- */
+int dg_indent(const DgLines *L, const char *line) {
+    const char *p = line;
+    int n = 0;
+    while (p > L->s && p[-1] != '\n') { p--; n += *p == '\t' ? 4 : 1; }
+    return n;
+}
+
 int dg_next_line(DgLines *L, const char **line, size_t *len) {
     while (L->pos < L->n) {
         const char *s = L->s + L->pos, *e = memchr(s, '\n', L->n - L->pos);
@@ -110,6 +117,12 @@ ExDItem *dg_label(ExDiagram *d, float x, float y, const char *s, size_t n, int a
     if (!it) return NULL;
     it->x = x; it->y = y; it->text = at; it->tlen = (uint32_t)n; it->align = (uint8_t)align; it->size = size; it->stroke = (uint8_t)color; it->bold = (uint8_t)bold;
     return it;
+}
+
+float dg_first_line_y(float cy, const char *s, float size) {
+    int lines = 1;
+    for (; *s; s++) if (*s == '\n') lines++;
+    return cy - (float)(lines - 1) * dg_line_height() * size / 2.0f;
 }
 
 char *dg_strndup(const char *s, size_t n) {
@@ -439,6 +452,10 @@ ExDiagram *ex_diagram_parse(ExFont *font, const char *src, size_t len) {
         else if (starts_with(line, ln, "erDiagram")) { d->kind = EXD_ER; dg_er(d, &L); }
         else if (starts_with(line, ln, "pie")) { d->kind = EXD_PIE; dg_pie(d, &L, line, ln); }
         else if (starts_with(line, ln, "gantt")) { d->kind = EXD_GANTT; dg_gantt(d, &L); }
+        else if (starts_with(line, ln, "mindmap")) { d->kind = EXD_MINDMAP; dg_mindmap(d, &L); }
+        else if (starts_with(line, ln, "timeline")) { d->kind = EXD_TIMELINE; dg_timeline(d, &L); }
+        else if (starts_with(line, ln, "journey")) { d->kind = EXD_JOURNEY; dg_journey(d, &L); }
+        else if (starts_with(line, ln, "quadrantChart")) { d->kind = EXD_QUADRANT; dg_quadrant(d, &L); }
         else dg_fail(d, "unknown diagram type: %.*s", (int)(ln > 30 ? 30 : ln), line);
         break;
     }

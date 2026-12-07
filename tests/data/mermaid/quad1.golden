@@ -1,0 +1,29 @@
+diagram 11 33.71 29.59
+rect 20.91 3.20 12.00 12.00 fill=3 stroke=0
+text 26.91 4.40 al=0 sz=1.00 fg=1 b=1 "We should expand"
+rect 8.91 3.20 12.00 12.00 fill=7 stroke=0
+text 14.91 4.40 al=0 sz=1.00 fg=1 b=1 "Need to promote"
+rect 8.91 15.20 12.00 12.00 fill=3 stroke=0
+text 14.91 16.40 al=0 sz=1.00 fg=1 b=1 "Re-evaluate"
+rect 20.91 15.20 12.00 12.00 fill=7 stroke=0
+text 26.91 16.40 al=0 sz=1.00 fg=1 b=1 "May be improved"
+line fg=4 dash=0 hs=0 he=0: 20.91,3.20 20.91,27.20
+line fg=4 dash=0 hs=0 he=0: 8.91,15.20 32.91,15.20
+rect 8.91 3.20 24.00 24.00 fill=0 stroke=4
+text 14.91 28.20 al=0 sz=0.95 fg=1 b=0 "Low Reach"
+text 26.91 28.20 al=0 sz=0.95 fg=1 b=0 "High Reach"
+text 8.31 21.20 al=2 sz=0.95 fg=1 b=0 "Low Engagement"
+text 8.31 9.20 al=2 sz=0.95 fg=1 b=0 "High Engagement"
+ellipse 15.66 12.35 0.90 0.90 fill=5 stroke=4
+text 16.11 14.00 al=0 sz=0.85 fg=1 b=0 "Campaign A"
+ellipse 19.26 21.23 0.90 0.90 fill=5 stroke=4
+text 19.71 22.88 al=0 sz=0.85 fg=1 b=0 "Campaign B"
+ellipse 22.14 10.19 0.90 0.90 fill=5 stroke=4
+text 22.59 11.84 al=0 sz=0.85 fg=1 b=0 "Campaign C"
+ellipse 27.18 18.59 0.90 0.90 fill=5 stroke=4
+text 27.63 20.24 al=0 sz=0.85 fg=1 b=0 "Campaign D"
+ellipse 18.06 18.59 0.90 0.90 fill=5 stroke=4
+text 18.51 20.24 al=0 sz=0.85 fg=1 b=0 "Campaign E"
+ellipse 16.86 8.03 0.90 0.90 fill=5 stroke=4
+text 17.31 9.68 al=0 sz=0.85 fg=1 b=0 "Campaign F"
+text 16.85 0.95 al=0 sz=1.20 fg=1 b=1 "Reach and engagement of campaigns"

@@ -1,0 +1,60 @@
+diagram 10 43.55 18.40
+ellipse 0.80 5.60 0.80 0.80 fill=16 stroke=16
+text 2.00 6.00 al=1 sz=0.92 fg=1 b=0 "Me"
+ellipse 0.80 7.00 0.80 0.80 fill=17 stroke=17
+text 2.00 7.40 al=1 sz=0.92 fg=1 b=0 "Cat"
+round 5.19 3.20 22.20 1.60 fill=16 stroke=16
+text 16.29 4.00 al=0 sz=0.95 fg=12 b=1 "Go to work"
+round 27.99 3.20 14.77 1.60 fill=17 stroke=17
+text 35.37 4.00 al=0 sz=0.95 fg=12 b=1 "Go home"
+line fg=8 dash=2 hs=0 he=0: 8.69,8.40 8.69,17.60
+round 5.19 5.20 7.00 3.20 fill=16 stroke=16
+text 8.69 7.10 al=0 sz=0.92 fg=12 b=0 "Make tea"
+ellipse 5.59 5.50 0.70 0.70 fill=16 stroke=4
+ellipse 7.69 9.60 2.00 2.00 fill=17 stroke=4
+line fg=4 dash=0 hs=0 he=0: 8.24,10.65 8.69,11.25 9.14,10.65
+ellipse 8.24 10.10 0.22 0.22 fill=4 stroke=4
+ellipse 8.92 10.10 0.22 0.22 fill=4 stroke=4
+text 10.19 10.60 al=1 sz=0.85 fg=2 b=0 "5"
+line fg=8 dash=2 hs=0 he=0: 16.29,8.40 16.29,17.60
+round 12.79 5.20 7.00 3.20 fill=16 stroke=16
+text 16.29 7.10 al=0 sz=0.92 fg=12 b=0 "Go upstairs"
+ellipse 13.19 5.50 0.70 0.70 fill=16 stroke=4
+ellipse 15.29 12.00 2.00 2.00 fill=18 stroke=4
+line fg=4 dash=0 hs=0 he=0: 15.84,13.35 16.29,13.35 16.74,13.35
+ellipse 15.84 12.50 0.22 0.22 fill=4 stroke=4
+ellipse 16.52 12.50 0.22 0.22 fill=4 stroke=4
+text 17.79 13.00 al=1 sz=0.85 fg=2 b=0 "3"
+line fg=2 dash=1 hs=0 he=0: 9.69,10.60 15.29,13.00
+line fg=8 dash=2 hs=0 he=0: 23.89,8.40 23.89,17.60
+round 20.39 5.20 7.00 3.20 fill=16 stroke=16
+text 23.89 7.10 al=0 sz=0.92 fg=12 b=0 "Do work"
+ellipse 20.79 5.50 0.70 0.70 fill=16 stroke=4
+ellipse 21.69 5.50 0.70 0.70 fill=17 stroke=4
+ellipse 22.89 14.40 2.00 2.00 fill=20 stroke=4
+line fg=4 dash=0 hs=0 he=0: 23.44,16.05 23.89,15.45 24.34,16.05
+ellipse 23.44 14.90 0.22 0.22 fill=4 stroke=4
+ellipse 24.12 14.90 0.22 0.22 fill=4 stroke=4
+text 25.39 15.40 al=1 sz=0.85 fg=2 b=0 "1"
+line fg=2 dash=1 hs=0 he=0: 17.29,13.00 22.89,15.40
+line fg=8 dash=2 hs=0 he=0: 31.57,8.40 31.57,17.60
+round 27.99 5.20 7.17 3.20 fill=17 stroke=17
+text 31.57 7.10 al=0 sz=0.92 fg=12 b=0 "Go downstairs"
+ellipse 28.39 5.50 0.70 0.70 fill=16 stroke=4
+ellipse 30.57 9.60 2.00 2.00 fill=17 stroke=4
+line fg=4 dash=0 hs=0 he=0: 31.12,10.65 31.57,11.25 32.02,10.65
+ellipse 31.12 10.10 0.22 0.22 fill=4 stroke=4
+ellipse 31.80 10.10 0.22 0.22 fill=4 stroke=4
+text 33.07 10.60 al=1 sz=0.85 fg=2 b=0 "5"
+line fg=2 dash=1 hs=0 he=0: 24.89,15.40 30.57,10.60
+line fg=8 dash=2 hs=0 he=0: 39.25,8.40 39.25,17.60
+round 35.75 5.20 7.00 3.20 fill=17 stroke=17
+text 39.25 7.10 al=0 sz=0.92 fg=12 b=0 "Sit down"
+ellipse 36.15 5.50 0.70 0.70 fill=16 stroke=4
+ellipse 38.25 9.60 2.00 2.00 fill=17 stroke=4
+line fg=4 dash=0 hs=0 he=0: 38.80,10.65 39.25,11.25 39.70,10.65
+ellipse 38.80 10.10 0.22 0.22 fill=4 stroke=4
+ellipse 39.48 10.10 0.22 0.22 fill=4 stroke=4
+text 40.75 10.60 al=1 sz=0.85 fg=2 b=0 "5"
+line fg=2 dash=1 hs=0 he=0: 32.57,10.60 38.25,10.60
+text 21.78 0.95 al=0 sz=1.20 fg=1 b=1 "My working day"

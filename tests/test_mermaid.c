@@ -1059,11 +1059,81 @@ static void test_clusters(void) {
     ex_diagram_free(d);
 }
 
+/* ===== new kinds (2026-12-07): mind map, timeline, user journey, quadrant chart ===== */
+static void test_new_kinds(void) {
+    ExDiagram *d;
+    View v;
+    const ExDItem *a, *b, *r;
+    test_golden("mind1"); test_golden("time1"); test_golden("journey1"); test_golden("quad1");
+    /* mind map: depth from the indentation, the root in the middle, branches on both sides, children beside their parent */
+    d = parse("mindmap\n  Root\n    A\n      A1\n      A2\n    B\n    C\n      C1\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_MINDMAP && !ex_diagram_error(d));
+    r = shape_under(&v, "Root"); a = shape_under(&v, "A"); b = shape_under(&v, "B");
+    CHECK(r && a && b && cx(a) > cx(r) && cx(b) < cx(r));        /* A to the right, B (the shorter side then) to the left */
+    {
+        const ExDItem *a1 = shape_under(&v, "A1"), *a2 = shape_under(&v, "A2"), *c1 = shape_under(&v, "C1"), *c = shape_under(&v, "C");
+        CHECK(a1 && a2 && a && cx(a1) > cx(a) && fabsf(a1->x - a2->x) < 0.01f && cy(a1) < cy(a2));
+        CHECK(c && c1 && cx(c) < cx(r) && cx(c1) < cx(c));          /* the left side was shorter again */
+        CHECK(count_kind(&v, EXD_LINE) == 6);
+    }
+    ex_diagram_free(d);
+    d = parse("mindmap\n  root((Round))\n    s[Square]\n    h{{Hex}}\n    plain\n");
+    v = view(d);
+    CHECK(shape_under(&v, "Round") && shape_under(&v, "Round")->kind == EXD_ELLIPSE);
+    CHECK(shape_under(&v, "Square") && shape_under(&v, "Square")->kind == EXD_RECT);
+    CHECK(shape_under(&v, "Hex") && shape_under(&v, "Hex")->kind == EXD_HEXAGON);
+    ex_diagram_free(d);
+    CHECK(has_error("mindmap\n  A\n  B\n"));                     /* two roots */
+    CHECK(no_error("mindmap\n  id1[\"`**Root** with\na second line`\"]\n    id2[child]\n"));
+    /* timeline: periods in a row, their events below in order, a `:` line adds to the period above */
+    d = parse("timeline\ntitle T\n2002 : LinkedIn\n2004 : Facebook\n     : Google\n2005 : YouTube : Vimeo\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_TIMELINE && !ex_diagram_error(d));
+    {
+        const ExDItem *p1 = shape_under(&v, "2002"), *p2 = shape_under(&v, "2004"), *fb = shape_under(&v, "Facebook"), *go = shape_under(&v, "Google"), *vi = shape_under(&v, "Vimeo");
+        CHECK(p1 && p2 && cx(p2) > cx(p1) + 1.0f);
+        CHECK(fb && go && p2 && fabsf(cx(fb) - cx(p2)) < 0.01f && cy(go) > cy(fb) && cy(fb) > cy(p2));
+        CHECK(vi && shape_under(&v, "2005") && fabsf(cx(vi) - cx(shape_under(&v, "2005"))) < 0.01f);
+        CHECK(find_text(&v, "T") != NULL);
+    }
+    ex_diagram_free(d);
+    CHECK(has_error("timeline\n: orphan\n"));
+    /* journey: a happier score sits higher; actors listed once */
+    d = parse("journey\ntitle Day\nsection Morning\nTea: 5: Me\nWork: 1: Me, Cat\nsection Evening\nRest: 3: Cat\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_JOURNEY && !ex_diagram_error(d));
+    {
+        const ExDItem *s5 = find_text(&v, "5"), *s1 = find_text(&v, "1"), *s3 = find_text(&v, "3");
+        CHECK(s5 && s1 && s3 && s5->y < s3->y && s3->y < s1->y);
+        CHECK(count_texts(&v, "Me") == 1 && count_texts(&v, "Cat") == 1 && find_text(&v, "Morning") && find_text(&v, "Evening"));
+    }
+    ex_diagram_free(d);
+    CHECK(has_error("journey\nTea: 9: Me\n"));
+    CHECK(has_error("journey\nTea\n"));
+    /* quadrant chart: (0,0) bottom left, (1,1) top right; a point's own color */
+    d = parse("quadrantChart\nx-axis Low --> High\ny-axis Bad --> Good\nquadrant-1 Win\nP1: [0.1, 0.1]\nP2: [0.9, 0.9] radius: 16, color: #ff0000\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_QUADRANT && !ex_diagram_error(d));
+    {
+        const ExDItem *p1 = NULL, *p2 = NULL, *t1 = find_text(&v, "P1"), *t2 = find_text(&v, "P2"), *win = find_text(&v, "Win");
+        size_t i;
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_ELLIPSE) { if (!p1) p1 = &v.it[i]; else p2 = &v.it[i]; }
+        CHECK(p1 && p2 && t1 && t2 && cx(p2) > cx(p1) + 10.0f && cy(p2) < cy(p1) - 10.0f);
+        CHECK(p2 && custom_of(d, p2->fill) == 0xFF0000FFu && p2->w > 1.9f && p2->w < 2.1f);
+        CHECK(win && p2 && win->x > cx(p1));
+        CHECK(find_text(&v, "Low") && find_text(&v, "High") && find_text(&v, "Bad") && find_text(&v, "Good"));
+    }
+    ex_diagram_free(d);
+    CHECK(has_error("quadrantChart\nP: [1.5, 0.2]\n"));
+}
+
 static void test_more(void) {
     test_syntax();
     test_styles();
     test_titles_curves_links();
     test_clusters();
+    test_new_kinds();
     test_gantt_dates();
     test_golden("class1"); test_golden("state1"); test_golden("er1"); test_golden("pie1"); test_golden("gantt1");
     test_class();

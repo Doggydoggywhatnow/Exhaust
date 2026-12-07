@@ -1,0 +1,39 @@
+diagram 9 37.20 19.75
+round 1.20 3.20 16.80 3.50 fill=16 stroke=16
+text 9.60 4.32 al=0 sz=1.00 fg=12 b=1 "2023 Q1 \n Release Personal Tier"
+round 18.80 3.20 16.80 3.50 fill=17 stroke=17
+text 27.20 4.32 al=0 sz=1.00 fg=12 b=1 "2023 Q2 \n Release XYZ Tier"
+line fg=8 dash=1 hs=0 he=0: 5.20,9.35 5.20,17.80
+round 1.20 7.10 8.00 2.25 fill=16 stroke=16
+text 5.20 8.23 al=0 sz=1.00 fg=12 b=1 "Bullet 1"
+round 1.20 10.75 8.00 1.95 fill=3 stroke=16
+text 5.20 11.73 al=0 sz=0.92 fg=1 b=0 "sub-point 1a"
+round 1.20 13.30 8.00 1.95 fill=3 stroke=16
+text 5.20 14.28 al=0 sz=0.92 fg=1 b=0 "sub-point 1b"
+round 1.20 15.85 8.00 1.95 fill=3 stroke=16
+text 5.20 16.83 al=0 sz=0.92 fg=1 b=0 "sub-point 1c"
+line fg=8 dash=1 hs=0 he=0: 14.00,9.35 14.00,15.25
+round 10.00 7.10 8.00 2.25 fill=16 stroke=16
+text 14.00 8.23 al=0 sz=1.00 fg=12 b=1 "Bullet 2"
+round 10.00 10.75 8.00 1.95 fill=3 stroke=16
+text 14.00 11.73 al=0 sz=0.92 fg=1 b=0 "sub-point 2a"
+round 10.00 13.30 8.00 1.95 fill=3 stroke=16
+text 14.00 14.28 al=0 sz=0.92 fg=1 b=0 "sub-point 2b"
+line fg=8 dash=1 hs=0 he=0: 22.80,9.35 22.80,18.95
+round 18.80 7.10 8.00 2.25 fill=17 stroke=17
+text 22.80 8.23 al=0 sz=1.00 fg=12 b=1 "Bullet 3"
+round 18.80 10.75 8.00 3.10 fill=3 stroke=17
+text 22.80 11.73 al=0 sz=0.92 fg=1 b=0 "sub-point \n 3a"
+round 18.80 14.45 8.00 1.95 fill=3 stroke=17
+text 22.80 15.43 al=0 sz=0.92 fg=1 b=0 "sub-point 3b"
+round 18.80 17.00 8.00 1.95 fill=3 stroke=17
+text 22.80 17.98 al=0 sz=0.92 fg=1 b=0 "sub-point 3c"
+line fg=8 dash=1 hs=0 he=0: 31.60,9.35 31.60,15.25
+round 27.60 7.10 8.00 2.25 fill=17 stroke=17
+text 31.60 8.23 al=0 sz=1.00 fg=12 b=1 "Bullet 4"
+round 27.60 10.75 8.00 1.95 fill=3 stroke=17
+text 31.60 11.73 al=0 sz=0.92 fg=1 b=0 "sub-point 4a"
+round 27.60 13.30 8.00 1.95 fill=3 stroke=17
+text 31.60 14.28 al=0 sz=0.92 fg=1 b=0 "sub-point 4b"
+line fg=8 dash=0 hs=0 he=1: 0.80,10.05 36.40,10.05
+text 18.60 0.95 al=0 sz=1.20 fg=1 b=1 "MermaidChart 2023 Timeline"
