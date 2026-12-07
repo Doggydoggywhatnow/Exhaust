@@ -58,6 +58,33 @@ static const struct { const char *open, *close, *close2; int shape; } shapes[] =
     {"{", "}", NULL, EXD_DIAMOND}, {"(", ")", NULL, EXD_ROUND}, {"[", "]", NULL, EXD_RECT}, {">", "]", NULL, EXD_FLAG},
 };
 
+int dg_shape_at(ExDiagram *d, const char *s, size_t n, size_t *pos, int *shape, char **label) {
+    size_t k, p = *pos;
+    for (k = 0; k < sizeof shapes / sizeof shapes[0]; k++) {
+        size_t ol = strlen(shapes[k].open);
+        if (n - p >= ol && !strncmp(s + p, shapes[k].open, ol)) {
+            size_t q = p + ol, text0 = q, text1 = 0;
+            int in_quote = 0, found = 0, which = 1;
+            while (q < n) {
+                if (s[q] == '"') in_quote = !in_quote;
+                if (!in_quote) {
+                    size_t cl = strlen(shapes[k].close);
+                    if (n - q >= cl && !strncmp(s + q, shapes[k].close, cl)) { text1 = q; q += cl; found = 1; which = 1; break; }
+                    if (shapes[k].close2) { size_t c2 = strlen(shapes[k].close2); if (n - q >= c2 && !strncmp(s + q, shapes[k].close2, c2)) { text1 = q; q += c2; found = 1; which = 2; break; } }
+                }
+                q++;
+            }
+            if (!found) { dg_fail(d, "a shape is not closed: %.*s", (int)(n - p > 30 ? 30 : n - p), s + p); return -1; }
+            *label = dg_clean_label(s + text0, text1 - text0);
+            *shape = shapes[k].shape;
+            if (which == 2) *shape = shapes[k].shape == EXD_PARALLELOGRAM ? EXD_TRAPEZOID : EXD_TRAPEZOID_ALT;   /* [/ text \] and [\ text /] */
+            *pos = q;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* The shapes of the `A@{ shape: name }` syntax, by every name Mermaid gives them; a shape Exhaust has no outline of is drawn as the nearest one. */
 static const struct { const char *name; int shape; } named_shapes[] = {
     {"rect", EXD_RECT}, {"proc", EXD_RECT}, {"process", EXD_RECT}, {"rectangle", EXD_RECT}, {"div-rect", EXD_RECT}, {"div-proc", EXD_RECT}, {"divided-rectangle", EXD_RECT},
@@ -148,28 +175,12 @@ static int parse_node(FC *c, const char *s, size_t n, size_t *pos) {
     if (p == st) { dg_fail(c->d, "a node was expected: %.*s", (int)(n - st > 24 ? 24 : n - st), s + st); return -1; }
     idx = node_for(c, s + st, p - st);
     if (idx < 0) return -1;
-    for (k = 0; k < sizeof shapes / sizeof shapes[0]; k++) {
-        size_t ol = strlen(shapes[k].open);
-        if (n - p >= ol && !strncmp(s + p, shapes[k].open, ol)) {
-            size_t q = p + ol, text0 = q, text1 = 0;
-            int in_quote = 0, found = 0, which = 1;
-            while (q < n) {
-                if (s[q] == '"') in_quote = !in_quote;
-                if (!in_quote) {
-                    size_t cl = strlen(shapes[k].close);
-                    if (n - q >= cl && !strncmp(s + q, shapes[k].close, cl)) { text1 = q; q += cl; found = 1; which = 1; break; }
-                    if (shapes[k].close2) { size_t c2 = strlen(shapes[k].close2); if (n - q >= c2 && !strncmp(s + q, shapes[k].close2, c2)) { text1 = q; q += c2; found = 1; which = 2; break; } }
-                }
-                q++;
-            }
-            if (!found) { dg_fail(c->d, "a shape is not closed: %.*s", (int)(n - st > 30 ? 30 : n - st), s + st); return -1; }
-            free(c->n[idx].label);
-            c->n[idx].label = dg_clean_label(s + text0, text1 - text0);
-            c->n[idx].shape = shapes[k].shape;
-            if (which == 2) c->n[idx].shape = shapes[k].shape == EXD_PARALLELOGRAM ? EXD_TRAPEZOID : EXD_TRAPEZOID_ALT;   /* [/ text \] and [\ text /] */
-            p = q;
-            break;
-        }
+    {
+        int shape;
+        char *label = NULL;
+        int r = dg_shape_at(c->d, s, n, &p, &shape, &label);
+        if (r < 0) return -1;
+        if (r > 0) { free(c->n[idx].label); c->n[idx].label = label; c->n[idx].shape = shape; }
     }
     if (n - p >= 3 && !strncmp(s + p, ":::", 3)) {
         size_t c0;
@@ -512,13 +523,16 @@ static float first_line_y(float cy, const char *s, float size) {
 }
 
 static void size_node(FC *c, FNode *nd) {
+    dg_shape_size(c->d, nd->shape, nd->label ? nd->label : nd->id, &nd->w, &nd->h);
+}
+
+void dg_shape_size(ExDiagram *d, int shape, const char *lab, float *wo, float *ho) {
     float tw, th, w, h;
-    const char *lab = nd->label ? nd->label : nd->id;
-    dg_text_size(c->d, lab, strlen(lab), 1.0f, &tw, &th);
+    dg_text_size(d, lab, strlen(lab), 1.0f, &tw, &th);
     w = tw + 1.6f; h = th + 1.0f;
-    switch (nd->shape) {
+    switch (shape) {
     case EXD_DIAMOND: w = 1.6f * tw + 1.8f; h = 1.6f * th + 1.2f; break;
-    case EXD_ELLIPSE: case EXD_DOUBLE_CIRCLE: { float r = (tw + 1.2f > th + 1.4f ? tw + 1.2f : th + 1.4f); w = r; h = r; if (nd->shape == EXD_DOUBLE_CIRCLE) { w += 0.6f; h += 0.6f; } break; }
+    case EXD_ELLIPSE: case EXD_DOUBLE_CIRCLE: { float r = (tw + 1.2f > th + 1.4f ? tw + 1.2f : th + 1.4f); w = r; h = r; if (shape == EXD_DOUBLE_CIRCLE) { w += 0.6f; h += 0.6f; } break; }
     case EXD_STADIUM: w += th * 0.7f; break;
     case EXD_HEXAGON: case EXD_PARALLELOGRAM: case EXD_PARALLELOGRAM_ALT: case EXD_TRAPEZOID: case EXD_TRAPEZOID_ALT: w += 1.4f; break;
     case EXD_CYLINDER: h += 1.0f; break;
@@ -528,7 +542,7 @@ static void size_node(FC *c, FNode *nd) {
     }
     if (w < 2.6f) w = 2.6f;
     if (h < 1.9f) h = 1.9f;
-    nd->w = w; nd->h = h;
+    *wo = w; *ho = h;
 }
 
 static void free_all(FC *c) {

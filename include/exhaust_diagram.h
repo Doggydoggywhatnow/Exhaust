@@ -1,7 +1,7 @@
 /* Diagrams (sub-slices 6d-ii and 6d-iii): Mermaid text is parsed and laid out into a list of shapes, lines and texts in units of the font size (em), with
  * no renderer involved, so a layout can be compared with a golden listing (ex_diagram_dump) and drawn at any size. See docs/formats.md (Mermaid).
  * Supported: flowchart and sequence diagrams (6d-ii); class, state, entity-relationship, pie and gantt diagrams (6d-iii); mind maps, timelines, user
- * journeys, quadrant charts, git graphs, XY charts, requirement diagrams, sankey diagrams, packet diagrams and kanban boards (2026-12-07). UI thread only (the
+ * journeys, quadrant charts, git graphs, XY charts, requirement diagrams, sankey diagrams, packet diagrams, kanban boards, block diagrams and radar charts (2026-12-07). UI thread only (the
  * font is not shared between threads), but a layout takes a millisecond or two; the reading view makes at most a few new ones in a pass. */
 #ifndef EXHAUST_DIAGRAM_H
 #define EXHAUST_DIAGRAM_H
@@ -15,7 +15,7 @@ extern "C" {
 #endif
 
 typedef enum ExDiagKind { EXD_UNKNOWN = 0, EXD_FLOWCHART, EXD_SEQUENCE, EXD_CLASS, EXD_STATE, EXD_ER, EXD_PIE, EXD_GANTT,
-    EXD_MINDMAP, EXD_TIMELINE, EXD_JOURNEY, EXD_QUADRANT, EXD_GITGRAPH, EXD_XYCHART, EXD_REQUIREMENT, EXD_SANKEY, EXD_PACKET, EXD_KANBAN } ExDiagKind;   /* since 2026-12-07 */
+    EXD_MINDMAP, EXD_TIMELINE, EXD_JOURNEY, EXD_QUADRANT, EXD_GITGRAPH, EXD_XYCHART, EXD_REQUIREMENT, EXD_SANKEY, EXD_PACKET, EXD_KANBAN, EXD_BLOCK, EXD_RADAR } ExDiagKind;   /* since 2026-12-07 */
 
 typedef enum ExDItemKind {
     EXD_RECT, EXD_ROUND, EXD_STADIUM, EXD_DIAMOND, EXD_ELLIPSE, EXD_HEXAGON, EXD_PARALLELOGRAM, EXD_PARALLELOGRAM_ALT, EXD_TRAPEZOID, EXD_TRAPEZOID_ALT,
@@ -24,7 +24,11 @@ typedef enum ExDItemKind {
     EXD_TEXT,                                                  /* text (lines separated by \n) anchored at (x, y), y = the middle of the first line */
     EXD_WEDGE,                                                 /* a pie slice: centre (x, y), radius w, from angle a0 to a1 (radians, clockwise from 12 o'clock) */
     EXD_BAND                                                   /* a ribbon along the centre line pts[pt0 ..) that is h thick up and down, filled with `fill` at half
-                                                                * opacity (a sankey link; 2026-12-07) */
+                                                                * opacity (a sankey link; 2026-12-07) */,
+    EXD_BLOCK_ARROW                                            /* a wide arrow filling the box (x, y, w, h), pointing by a0: 0 right, 1 left, 2 up, 3 down, 4 left and right,
+                                                                * 5 up and down (block diagrams; 2026-12-07); ex_diagram_arrow_outline */,
+    EXD_AREA                                                   /* a closed outline through pts[pt0 ..) filled with `fill` at 30 percent opacity; every point of it can be
+                                                                * seen from (x, y), so it is filled as a fan from there (a radar curve; 2026-12-07) */
 } ExDItemKind;
 
 /* Colors are roles; the drawing maps them to theme tokens (CAT + n: the n-th callout color, for pie slices, bars and classes). */
@@ -71,6 +75,8 @@ const char *ex_diagram_text(const ExDiagram *d, const ExDItem *it);   /* NUL-ter
 /* The places a click follows (Obsidian's `class A internal-link`: the node's text is a note's name; `click A href "url"`): the box of link i in em
  * (in the diagram's own coordinates, like the items), its target, and whether it is an address rather than a note. Returns 0 past the last. */
 size_t ex_diagram_link_count(const ExDiagram *d);
+/* The outline of an EXD_BLOCK_ARROW in the diagram's coordinates: up to 10 points (x, y pairs) into xy; returns the number of points. */
+int ex_diagram_arrow_outline(const ExDItem *it, float *xy);
 int ex_diagram_link(const ExDiagram *d, size_t i, float *x, float *y, float *w, float *h, const char **target, int *external);
 ExFont *ex_diagram_font(const ExDiagram *d);
 /* A color the diagram's text gives (role EXD_C_CUSTOM + n): 0xRRGGBBAA. Returns 0 when `role` is not one (then *rgba is left alone). */

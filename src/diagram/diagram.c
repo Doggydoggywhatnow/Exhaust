@@ -253,7 +253,7 @@ static void bounds(ExDiagram *d, float *x0, float *y0, float *x1, float *y1) {
 #define UP(x, y) do { float xx = (x), yy = (y); if (xx < *x0) *x0 = xx; if (xx > *x1) *x1 = xx; if (yy < *y0) *y0 = yy; if (yy > *y1) *y1 = yy; } while (0)
     for (i = 0; i < d->n; i++) {
         const ExDItem *it = &d->items[i];
-        if (it->kind == EXD_LINE || it->kind == EXD_BAND) { float hh = it->kind == EXD_BAND ? it->h / 2.0f : 0.0f; for (j = 0; j < it->npt; j++) { UP(d->pts[it->pt0 + 2 * j], d->pts[it->pt0 + 2 * j + 1] - hh); UP(d->pts[it->pt0 + 2 * j], d->pts[it->pt0 + 2 * j + 1] + hh); } }
+        if (it->kind == EXD_LINE || it->kind == EXD_BAND || it->kind == EXD_AREA) { float hh = it->kind == EXD_BAND ? it->h / 2.0f : 0.0f; for (j = 0; j < it->npt; j++) { UP(d->pts[it->pt0 + 2 * j], d->pts[it->pt0 + 2 * j + 1] - hh); UP(d->pts[it->pt0 + 2 * j], d->pts[it->pt0 + 2 * j + 1] + hh); } }
         else if (it->kind == EXD_TEXT) {
             float w, h;
             dg_text_size(d, d->text + it->text, it->tlen, it->size, &w, &h);
@@ -349,7 +349,7 @@ void dg_finalize(ExDiagram *d, float pad) {
     dx = pad - x0; dy = pad - y0;
     for (i = 0; i < d->n; i++) {
         ExDItem *it = &d->items[i];
-        if (it->kind != EXD_LINE && it->kind != EXD_BAND) { it->x += dx; it->y += dy; }
+        if (it->kind != EXD_LINE && it->kind != EXD_BAND) { it->x += dx; it->y += dy; }   /* an area's (x, y) is a point: it moves too */
     }
     for (i = 0; i < d->npts; i += 2) { d->pts[i] += dx; d->pts[i + 1] += dy; }
     d->w = x1 - x0 + 2.0f * pad;
@@ -446,7 +446,8 @@ void dg_append(ExDiagram *dst, const ExDiagram *src, float dx, float dy) {
         *o = *it;
         if (it->fill >= EXD_C_CUSTOM && it->fill - EXD_C_CUSTOM < src->ncustom) o->fill = (uint8_t)dg_color_role(dst, src->custom[it->fill - EXD_C_CUSTOM]);       /* the colors are the other diagram's own: they go into this one's list */
         if (it->stroke >= EXD_C_CUSTOM && it->stroke - EXD_C_CUSTOM < src->ncustom) o->stroke = (uint8_t)dg_color_role(dst, src->custom[it->stroke - EXD_C_CUSTOM]);
-        if (it->kind == EXD_LINE || it->kind == EXD_BAND) {
+        if (it->kind == EXD_AREA) { o->x += dx; o->y += dy; }
+        if (it->kind == EXD_LINE || it->kind == EXD_BAND || it->kind == EXD_AREA) {
             float *tmp = malloc((size_t)it->npt * 2 * sizeof(float));
             if (!tmp) return;
             for (j = 0; j < it->npt; j++) { tmp[2 * j] = src->pts[it->pt0 + 2 * j] + dx; tmp[2 * j + 1] = src->pts[it->pt0 + 2 * j + 1] + dy; }
@@ -457,6 +458,26 @@ void dg_append(ExDiagram *dst, const ExDiagram *src, float dx, float dy) {
             if (it->kind == EXD_TEXT) o->text = dg_add_string(dst, src->text + it->text, it->tlen);
         }
     }
+}
+
+int ex_diagram_arrow_outline(const ExDItem *it, float *xy) {
+    int dir = (int)(it->a0 + 0.5f), vert = dir == 2 || dir == 3 || dir == 5, both = dir == 4 || dir == 5, i, n = 0;
+    float L = vert ? it->h : it->w, T = vert ? it->w : it->h, k = T * 0.5f < L * (both ? 0.3f : 0.4f) ? T * 0.5f : L * (both ? 0.3f : 0.4f), uv[20];
+    float s0 = T * 0.2f, s1 = T * 0.8f, b = both ? k : 0.0f;   /* the shaft is the middle 60 percent across */
+#define P(u, v) do { uv[2 * n] = (u); uv[2 * n + 1] = (v); n++; } while (0)
+    P(b, s0); P(L - k, s0); P(L - k, 0); P(L, T / 2.0f); P(L - k, T); P(L - k, s1); P(b, s1);
+    if (both) { P(k, T); P(0, T / 2.0f); P(k, 0); }
+#undef P
+    for (i = 0; i < n; i++) {
+        float u = uv[2 * i], v = uv[2 * i + 1];
+        switch (dir) {
+        case 1: xy[2 * i] = it->x + L - u; xy[2 * i + 1] = it->y + v; break;
+        case 2: case 5: xy[2 * i] = it->x + v; xy[2 * i + 1] = it->y + L - u; break;
+        case 3: xy[2 * i] = it->x + v; xy[2 * i + 1] = it->y + u; break;
+        default: xy[2 * i] = it->x + u; xy[2 * i + 1] = it->y + v; break;
+        }
+    }
+    return n;
 }
 
 const char *dg_parse_number(const char *s, double *v) {
@@ -533,6 +554,8 @@ ExDiagram *ex_diagram_parse(ExFont *font, const char *src, size_t len) {
         else if (starts_with(line, ln, "sankey-beta") || starts_with(line, ln, "sankey")) { d->kind = EXD_SANKEY; dg_sankey(d, &L); }
         else if (starts_with(line, ln, "packet-beta") || starts_with(line, ln, "packet")) { d->kind = EXD_PACKET; dg_packet(d, &L); }
         else if (starts_with(line, ln, "kanban")) { d->kind = EXD_KANBAN; dg_kanban(d, &L); }
+        else if (starts_with(line, ln, "block-beta") || starts_with(line, ln, "block")) { d->kind = EXD_BLOCK; dg_block(d, &L); }
+        else if (starts_with(line, ln, "radar-beta") || starts_with(line, ln, "radar")) { d->kind = EXD_RADAR; dg_radar(d, &L); }
         else dg_fail(d, "unknown diagram type: %.*s", (int)(ln > 30 ? 30 : ln), line);
         break;
     }
@@ -582,7 +605,7 @@ ExFont *ex_diagram_font(const ExDiagram *d) { return d ? d->font : NULL; }
 
 /* ---- the golden listing ---- */
 static const char *const kind_names[] = { "rect", "round", "stadium", "diamond", "ellipse", "hexagon", "parallelogram", "parallelogram_alt", "trapezoid", "trapezoid_alt",
-    "cylinder", "subroutine", "flag", "double_circle", "line", "text", "wedge", "band" };
+    "cylinder", "subroutine", "flag", "double_circle", "line", "text", "wedge", "band", "block_arrow", "area" };
 
 size_t ex_diagram_dump(const ExDiagram *d, char *buf, size_t cap) {
     size_t o = 0, i, j;
@@ -605,8 +628,8 @@ size_t ex_diagram_dump(const ExDiagram *d, char *buf, size_t cap) {
             PUT("text %.2f %.2f al=%d sz=%.2f fg=%d b=%d \"%s\"\n", it->x, it->y, it->align, it->size > 0 ? it->size : 1.0f, it->stroke, it->bold, txt);
         } else if (it->kind == EXD_WEDGE) {
             PUT("wedge %.2f %.2f r=%.2f %.3f %.3f fill=%d\n", it->x, it->y, it->w, it->a0, it->a1, it->fill);
-        } else if (it->kind == EXD_BAND) {
-            PUT("band h=%.2f fill=%d:", it->h, it->fill);
+        } else if (it->kind == EXD_BAND || it->kind == EXD_AREA) {
+            if (it->kind == EXD_BAND) PUT("band h=%.2f fill=%d:", it->h, it->fill); else PUT("area %.2f %.2f fill=%d:", it->x, it->y, it->fill);
             for (j = 0; j < it->npt; j++) PUT(" %.2f,%.2f", d->pts[it->pt0 + 2 * j], d->pts[it->pt0 + 2 * j + 1]);
             PUT("\n");
         } else {

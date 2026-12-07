@@ -59,6 +59,36 @@ static void poly_line(Dc *c, const float *xy, int n, int closed, float w, ExColo
     ex_geom_submit(c->r, c->g);
 }
 
+/* fills a simple polygon that may not be convex (a block arrow) by cutting off ears; at most 16 points */
+static void poly_fill_any(Dc *c, const float *xy, int n, ExColor fill) {
+    int idx[16], m = n, i, guard = 0;
+    float area = 0;
+    if (n < 3 || n > 16) return;
+    for (i = 0; i < n; i++) { int j = (i + 1) % n; idx[i] = i; area += xy[2 * i] * xy[2 * j + 1] - xy[2 * j] * xy[2 * i + 1]; }
+    while (m > 3 && guard++ < 200) {
+        for (i = 0; i < m; i++) {
+            int a = idx[(i + m - 1) % m], b = idx[i], cc = idx[(i + 1) % m], k, ear = 1;
+            float cross = (xy[2 * b] - xy[2 * a]) * (xy[2 * cc + 1] - xy[2 * a + 1]) - (xy[2 * b + 1] - xy[2 * a + 1]) * (xy[2 * cc] - xy[2 * a]);
+            if ((area > 0) != (cross > 0) || cross == 0) continue;   /* a reflex corner */
+            for (k = 0; k < m && ear; k++) {
+                int q = idx[k];
+                float d1, d2, d3;
+                if (q == a || q == b || q == cc) continue;
+                d1 = (xy[2 * b] - xy[2 * a]) * (xy[2 * q + 1] - xy[2 * a + 1]) - (xy[2 * b + 1] - xy[2 * a + 1]) * (xy[2 * q] - xy[2 * a]);
+                d2 = (xy[2 * cc] - xy[2 * b]) * (xy[2 * q + 1] - xy[2 * b + 1]) - (xy[2 * cc + 1] - xy[2 * b + 1]) * (xy[2 * q] - xy[2 * b]);
+                d3 = (xy[2 * a] - xy[2 * cc]) * (xy[2 * q + 1] - xy[2 * cc + 1]) - (xy[2 * a + 1] - xy[2 * cc + 1]) * (xy[2 * q] - xy[2 * cc]);
+                if ((area > 0) ? (d1 >= 0 && d2 >= 0 && d3 >= 0) : (d1 <= 0 && d2 <= 0 && d3 <= 0)) ear = 0;
+            }
+            if (!ear) continue;
+            ex_fill_triangle(c->r, xy[2 * a], xy[2 * a + 1], xy[2 * b], xy[2 * b + 1], xy[2 * cc], xy[2 * cc + 1], fill);
+            for (k = i; k + 1 < m; k++) idx[k] = idx[k + 1];
+            m--;
+            break;
+        }
+    }
+    if (m == 3) ex_fill_triangle(c->r, xy[2 * idx[0]], xy[2 * idx[0] + 1], xy[2 * idx[1]], xy[2 * idx[1] + 1], xy[2 * idx[2]], xy[2 * idx[2] + 1], fill);
+}
+
 static int ellipse_pts(float cx, float cy, float rx, float ry, float *out, int seg) {
     int i;
     for (i = 0; i < seg; i++) { float a = 6.2831853f * (float)i / (float)seg; out[2 * i] = cx + rx * cosf(a); out[2 * i + 1] = cy + ry * sinf(a); }
@@ -110,6 +140,13 @@ static void shape(Dc *c, const ExDItem *it) {
     case EXD_PARALLELOGRAM_ALT: { float k = 0.7f * c->em; p[0] = x; p[1] = y; p[2] = x + w - k; p[3] = y; p[4] = x + w; p[5] = y + h; p[6] = x + k; p[7] = y + h; n = 4; break; }
     case EXD_TRAPEZOID: { float k = 0.7f * c->em; p[0] = x + k; p[1] = y; p[2] = x + w - k; p[3] = y; p[4] = x + w; p[5] = y + h; p[6] = x; p[7] = y + h; n = 4; break; }
     case EXD_TRAPEZOID_ALT: { float k = 0.7f * c->em; p[0] = x; p[1] = y; p[2] = x + w; p[3] = y; p[4] = x + w - k; p[5] = y + h; p[6] = x + k; p[7] = y + h; n = 4; break; }
+    case EXD_BLOCK_ARROW: {
+        int m = ex_diagram_arrow_outline(it, p), k;
+        for (k = 0; k < m; k++) { p[2 * k] = c->x0 + p[2 * k] * c->em; p[2 * k + 1] = c->y0 + p[2 * k + 1] * c->em; }
+        if (has_fill) poly_fill_any(c, p, m, fill);
+        if (has_line) poly_line(c, p, m, 1, lw, line);
+        return;
+    }
     case EXD_FLAG: { float k = 0.8f * c->em; p[0] = x + k; p[1] = y; p[2] = x + w; p[3] = y; p[4] = x + w; p[5] = y + h; p[6] = x + k; p[7] = y + h; p[8] = x; p[9] = cy; n = 5; break; }
     case EXD_CYLINDER: {
         float ry = 0.45f * c->em, q[2 * 34];
@@ -303,6 +340,18 @@ static void band_item(Dc *c, const ExDiagram *d, const ExDItem *it) {   /* quads
     }
 }
 
+static void area_item(Dc *c, const ExDiagram *d, const ExDItem *it) {   /* a fan from (x, y): the triangles do not overlap */
+    const float *p = ex_diagram_points(d, NULL);
+    float ox = c->x0 + it->x * c->em, oy = c->y0 + it->y * c->em;
+    ExColor fill = col(c, it->fill);
+    uint32_t k;
+    fill.a = (uint8_t)(fill.a * 3 / 10);
+    for (k = 0; k < it->npt; k++) {
+        uint32_t j = (k + 1) % it->npt;
+        ex_fill_triangle(c->r, ox, oy, c->x0 + p[it->pt0 + 2 * k] * c->em, c->y0 + p[it->pt0 + 2 * k + 1] * c->em, c->x0 + p[it->pt0 + 2 * j] * c->em, c->y0 + p[it->pt0 + 2 * j + 1] * c->em, fill);
+    }
+}
+
 void ex_diagram_draw(ExRenderer *r, const ExTheme *t, const ExDiagram *d, float size, float x, float y) {
     static ExGeom *geom;
     Dc c;
@@ -318,6 +367,7 @@ void ex_diagram_draw(ExRenderer *r, const ExTheme *t, const ExDiagram *d, float 
         case EXD_TEXT: text_item(&c, d, &it[i]); break;
         case EXD_WEDGE: wedge_item(&c, &it[i]); break;
         case EXD_BAND: band_item(&c, d, &it[i]); break;
+        case EXD_AREA: area_item(&c, d, &it[i]); break;
         default: shape(&c, &it[i]); break;
         }
     }

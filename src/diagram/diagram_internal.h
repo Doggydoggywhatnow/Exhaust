@@ -97,6 +97,8 @@ int dg_requirement(ExDiagram *d, DgLines *L);
 int dg_sankey(ExDiagram *d, DgLines *L);
 int dg_packet(ExDiagram *d, DgLines *L);
 int dg_kanban(ExDiagram *d, DgLines *L);
+int dg_block(ExDiagram *d, DgLines *L);
+int dg_radar(ExDiagram *d, DgLines *L);
 
 /* a layered graph layout shared by the flowchart, the class, the state and the entity-relationship diagrams */
 typedef struct LgNode { float w, h; float x, y; } LgNode;    /* x, y: the centre after the layout */
@@ -114,6 +116,10 @@ float *dg_basis(const float *p, int np, int *nout);
 ExDItem *dg_edge_line(ExDiagram *d, const LgGraph *g, int e, int shape_a, int shape_b, int color, int dash, int hs, int he);   /* a link as a line from node a to node b */
 void dg_edge_label(ExDiagram *d, float cx, float cy, const char *s, float size);    /* a text on a background that hides the line under it */
 void dg_append(ExDiagram *dst, const ExDiagram *src, float dx, float dy);           /* copies the items of another diagram, moved */
+/* a flowchart shape that opens at *pos (`[text]`, `(text)`, `((text))`, `{text}`, `[/text/]` ...): 1 with the shape and its label (malloc'ed) and *pos
+ * past it, 0 when none opens there, -1 (and an error) when it is not closed. Shared by the flowchart and block diagrams. */
+int dg_shape_at(ExDiagram *d, const char *s, size_t n, size_t *pos, int *shape, char **label);
+void dg_shape_size(ExDiagram *d, int shape, const char *label, float *w, float *h);   /* the size a node of this shape needs for its label */
 /* parses `<number>` of a text; returns the end of the number or NULL */
 const char *dg_parse_number(const char *s, double *v);
 

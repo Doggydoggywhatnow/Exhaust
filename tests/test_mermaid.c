@@ -1367,6 +1367,82 @@ static void test_req_sankey_packet_kanban(void) {
     CHECK(has_error("kanban\n  a[x]\n    b[y]@{ ticket: 1\n"));
 }
 
+static const ExDItem *nth_kind(const View *v, int kind, int n) { size_t i; for (i = 0; i < v->n; i++) if (v->it[i].kind == kind && n-- == 0) return &v->it[i]; return NULL; }
+
+static void test_block_radar(void) {
+    ExDiagram *d;
+    View v;
+    size_t i;
+    test_golden("block1"); test_golden("block2"); test_golden("radar1"); test_golden("radar2");
+    /* block: a grid of `columns`, spans, spaces, a group with its frame and its own columns */
+    d = parse("block-beta\ncolumns 3\na b:2\nc space d\nblock:g:3\n  columns 1\n  x y\nend\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_BLOCK && !ex_diagram_error(d));
+    {
+        const ExDItem *a = node_box(&v, "a"), *b = node_box(&v, "b"), *c = node_box(&v, "c"), *dd = node_box(&v, "d"), *x = node_box(&v, "x"), *y = node_box(&v, "y"), *g = NULL;
+        CHECK(a && b && c && dd && x && y);
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_RECT && v.it[i].fill == EXD_C_PANEL) g = &v.it[i];
+        if (a && b && c && dd && x && y && g) {
+            CHECK(fabsf(a->y - b->y) < 0.01f && b->x > a->x + a->w && fabsf(b->w - (2.0f * a->w + 0.8f)) < 0.05f);        /* b spans two columns */
+            CHECK(c->y > a->y + a->h && fabsf(c->x - a->x) < 0.01f && fabsf(dd->x - (b->x + b->w - a->w)) < 0.05f);       /* the space keeps the middle cell empty */
+            CHECK(inside(g, x->x, x->y, 0) && inside(g, y->x + y->w, y->y + y->h, 0) && y->y > x->y + x->h && fabsf(x->x - y->x) < 0.01f);   /* one column in g */
+            CHECK(fabsf(g->w - (3.0f * a->w + 1.6f)) < 0.05f && g->y > c->y + c->h);
+        }
+    }
+    ex_diagram_free(d);
+    /* block arrows point where they are told; links run between the outlines with their text; styles */
+    d = parse("block\nl<[\"L\"]>(left) u<[\"U\"]>(up)\na space b\na -- \"go\" --> b\nstyle b fill:#336699\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d));
+    {
+        const ExDItem *l = nth_kind(&v, EXD_BLOCK_ARROW, 0), *u = nth_kind(&v, EXD_BLOCK_ARROW, 1), *a = node_box(&v, "a"), *b = NULL, *ln = nth_kind(&v, EXD_LINE, 0);
+        float p[20];
+        int n, k, tip;
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_RECT && v.it[i].fill >= EXD_C_CUSTOM) b = &v.it[i];
+        CHECK(l && u && a && b && ln && find_text(&v, "go") && find_text(&v, "L") && find_text(&v, "U"));
+        if (l) { n = ex_diagram_arrow_outline(l, p); for (tip = 0, k = 1; k < n; k++) if (p[2 * k] < p[2 * tip]) tip = k; CHECK(fabsf(p[2 * tip + 1] - cy(l)) < 0.01f && fabsf(p[2 * tip] - l->x) < 0.01f); }
+        if (u) { n = ex_diagram_arrow_outline(u, p); for (tip = 0, k = 1; k < n; k++) if (p[2 * k + 1] < p[2 * tip + 1]) tip = k; CHECK(fabsf(p[2 * tip] - cx(u)) < 0.01f && fabsf(p[2 * tip + 1] - u->y) < 0.01f); }
+        if (a && b && ln) {
+            CHECK(ln->head_end == EXD_H_ARROW && fabsf(v.pts[ln->pt0] - (a->x + a->w)) < 0.05f && fabsf(v.pts[ln->pt0 + 2] - b->x) < 0.05f);
+        }
+    }
+    ex_diagram_free(d);
+    CHECK(has_error("block\na[\"x\"\n"));
+    CHECK(has_error("block\nend\n"));
+    CHECK(has_error("block\nblock:g\na\n"));
+    CHECK(has_error("block\na<[\"x\"]>(sideways)\n"));
+    CHECK(has_error("block\ncolumns lots\na\n"));
+    /* radar: one axis per name clockwise from the top, a ring per tick, curves through their values (max on the outer ring), keyed values */
+    d = parse("radar-beta\ntitle T\naxis a[\"Alpha\"], b, c\naxis e\ncurve one[\"One\"]{10, 5, 5, 5}\ncurve two{ e: 2, a: 5, b: 1, c: 1 }\nmax 10\nticks 4\n");
+    v = view(d);
+    CHECK(ex_diagram_kind(d) == EXD_RADAR && !ex_diagram_error(d));
+    CHECK(find_text(&v, "Alpha") && find_text(&v, "b") && find_text(&v, "e") && find_text(&v, "One") && find_text(&v, "two") && find_text(&v, "T"));
+    CHECK(count_kind(&v, EXD_ELLIPSE) == 4 && count_kind(&v, EXD_AREA) == 2);
+    {   /* the rings at 2.5, 5, 7.5 and 10 em */
+        float sum = 0, big = 0;
+        for (i = 0; i < v.n; i++) if (v.it[i].kind == EXD_ELLIPSE) { sum += v.it[i].w / 2.0f; if (v.it[i].w > big) big = v.it[i].w; }
+        CHECK(fabsf(big - 20.0f) < 0.01f && fabsf(sum - 25.0f) < 0.05f);
+    }
+    {
+        const ExDItem *one = nth_kind(&v, EXD_AREA, 0), *two = nth_kind(&v, EXD_AREA, 1), *alpha = find_text(&v, "Alpha"), *ee = find_text(&v, "e");
+        if (one && two && alpha && ee) {
+            CHECK(fabsf(v.pts[one->pt0] - one->x) < 0.01f && fabsf(v.pts[one->pt0 + 1] - (one->y - 10.0f)) < 0.01f);   /* 10 of 10: the outer ring, straight up */
+            CHECK(fabsf(v.pts[two->pt0 + 1] - (two->y - 5.0f)) < 0.01f);                                                  /* `a: 5` read by its name */
+            CHECK(alpha->y < one->y - 10.0f && ee->x < one->x - 10.0f);                                                     /* the first axis on top, the fourth on the left */
+        }
+    }
+    ex_diagram_free(d);
+    d = parse("radar-beta\naxis a, b, c\ncurve x{1, 2, 3}\ngraticule polygon\nshowLegend false\n");
+    v = view(d);
+    CHECK(!ex_diagram_error(d) && count_kind(&v, EXD_ELLIPSE) == 0 && !find_text(&v, "x"));
+    ex_diagram_free(d);
+    CHECK(has_error("radar-beta\naxis a, b\ncurve x{1, 2}\n"));
+    CHECK(has_error("radar-beta\naxis a, b, c\ncurve x{1, 2}\n"));
+    CHECK(has_error("radar-beta\naxis a, b, c\ncurve x{1, 2, z}\n"));
+    CHECK(has_error("radar-beta\naxis a, b, c\ncurve x{ q: 1 }\n"));
+    CHECK(has_error("radar-beta\naxis a, b, c\nmax lots\n"));
+}
+
 static void test_more(void) {
     test_syntax();
     test_styles();
@@ -1375,6 +1451,7 @@ static void test_more(void) {
     test_new_kinds();
     test_git_xy();
     test_req_sankey_packet_kanban();
+    test_block_radar();
     test_gantt_dates();
     test_golden("class1"); test_golden("state1"); test_golden("er1"); test_golden("pie1"); test_golden("gantt1");
     test_class();

@@ -817,6 +817,13 @@ static void d_shape(Dg *d, const ExDItem *it) {
     case EXD_PARALLELOGRAM_ALT: { float k = 0.7f * em; p[0] = x; p[1] = y; p[2] = x + w - k; p[3] = y; p[4] = x + w; p[5] = y + h; p[6] = x + k; p[7] = y + h; n = 4; break; }
     case EXD_TRAPEZOID: { float k = 0.7f * em; p[0] = x + k; p[1] = y; p[2] = x + w - k; p[3] = y; p[4] = x + w; p[5] = y + h; p[6] = x; p[7] = y + h; n = 4; break; }
     case EXD_TRAPEZOID_ALT: { float k = 0.7f * em; p[0] = x; p[1] = y; p[2] = x + w; p[3] = y; p[4] = x + w - k; p[5] = y + h; p[6] = x + k; p[7] = y + h; n = 4; break; }
+    case EXD_BLOCK_ARROW: {
+        float q[20];
+        int m = ex_diagram_arrow_outline(it, q), k;
+        for (k = 0; k < m; k++) { q[2 * k] = d->x0 + q[2 * k] * em; q[2 * k + 1] = d->y0 + q[2 * k + 1] * em; }
+        d_poly(d, q, m, 1, pf, pl, lw, it->dash);
+        return;
+    }
     case EXD_FLAG: { float k = 0.8f * em; p[0] = x + k; p[1] = y; p[2] = x + w; p[3] = y; p[4] = x + w; p[5] = y + h; p[6] = x + k; p[7] = y + h; p[8] = x; p[9] = cy; n = 5; break; }
     case EXD_CYLINDER: {
         float ry = 0.45f * em;
@@ -904,6 +911,18 @@ static void d_band(Dg *d, const ExDItem *it) {   /* the outline of the ribbon, i
     free(q);
 }
 
+static void d_area(Dg *d, const ExDItem *it) {   /* the outline in its color at 30 percent over the page */
+    const float *pts = ex_diagram_points(d->dg, NULL);
+    float *q;
+    ExPdfColor fill = dcol(d, it->fill), bg = tok(d->c, EX_COLOR_BACKGROUND);
+    uint32_t k;
+    if (it->npt < 3 || !(q = malloc((size_t)it->npt * 2 * sizeof *q))) return;
+    fill.r = fill.r * 0.3f + bg.r * 0.7f; fill.g = fill.g * 0.3f + bg.g * 0.7f; fill.b = fill.b * 0.3f + bg.b * 0.7f;
+    for (k = 0; k < it->npt; k++) { q[2 * k] = d->x0 + pts[it->pt0 + 2 * k] * d->em; q[2 * k + 1] = d->y0 + pts[it->pt0 + 2 * k + 1] * d->em; }
+    d_poly(d, q, (int)it->npt, 1, &fill, NULL, 0, 0);
+    free(q);
+}
+
 static void draw_diagram(Ctx *c, const Pg *g, const Item *it) {
     Dg d;
     size_t n, i;
@@ -915,6 +934,7 @@ static void draw_diagram(Ctx *c, const Pg *g, const Item *it) {
         case EXD_TEXT: d_text(&d, it->dg, &di[i]); break;
         case EXD_WEDGE: d_wedge(&d, &di[i]); break;
         case EXD_BAND: d_band(&d, &di[i]); break;
+        case EXD_AREA: d_area(&d, &di[i]); break;
         default: d_shape(&d, &di[i]); break;
         }
     }
