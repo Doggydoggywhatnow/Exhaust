@@ -237,6 +237,7 @@ typedef struct ExEditorStats { unsigned long layouts_built, layout_hits, prefix_
 void ex_editor_stats(const ExEditor *e, ExEditorStats *out);
 /* Soft wrap: a long line continues on the next row at the width of the viewport (default off; the note editors turn it on). */
 void ex_editor_set_wrap(ExEditor *e, int on);
+float ex_editor_text_room(const ExEditor *e, ExRenderer *r);   /* the width a row of text has (the viewport less its padding), 0 before the first layout */
 float ex_editor_content_height(ExEditor *e, ExRenderer *r);     /* pixels of all the rows; for fields that grow with their text */
 ExEditorMode ex_editor_mode(const ExEditor *e);
 /* Does an action as if its key had been pressed (the commands use it for adding cursors). */

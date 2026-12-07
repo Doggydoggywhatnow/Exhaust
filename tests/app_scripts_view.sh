@@ -139,6 +139,29 @@ sel_a=$(python3 -I "$work/sel_count.py" "$work/title_sel_a.ppm" 2>/dev/null); se
 if [ -n "$sel_a" ] && [ "$sel_a" -gt 200 ] && [ "$sel_b" = 0 ]; then echo "ok: the title is highlighted while it has the focus and not once the text has it ($sel_a pixels, then $sel_b)"; else echo "FAILED: the title's selection (pixels of the selection color before and after a click in the text: '$sel_a' and '$sel_b', expected more than 200 and 0)"; fail=1; fi
 reset_state
 
+# a note name too long for its line (ISSUES 138): the title is one line ending in "..." while it is not typed in, wraps to show the whole name while it is, and the name is not changed by being cut
+vault="$work/title_long"; rm -rf "$vault"; mkdir -p "$vault"
+longname=Averyveryverylongnotenamewithnospacesatallthatkeepsgoingonandonandonforeverandever
+printf '# Head\n\nText here.\n' > "$vault/$longname.md"
+reset_state
+printf 'wait 1500\nshot %s/title_long_a.ppm\nmove 420 74\ndown 420 74\nup 420 74\nwait 500\nshot %s/title_long_b.ppm\nmove 420 300\ndown 420 300\nup 420 300\nwait 500\nshot %s/title_long_c.ppm\nquit\n' "$work" "$work" "$work" > "$work/title_long.script"
+EXHAUST_OPEN="$longname.md" EXHAUST_SCRIPT="$work/title_long.script" $lim "$exe" "$vault" >"$work/title_long.log" 2>&1
+cat > "$work/second_row.py" <<'PY'
+import sys
+d=open(sys.argv[1],'rb').read()
+parts=d.split(b'\n',3)
+w,h=map(int,parts[1].split()); px=parts[3]
+n=0
+for y in range(118,138):
+    for x in range(335,780):
+        r,g,b=px[(y*w+x)*3:(y*w+x)*3+3]
+        if r+g+b>450: n+=1
+print(n)
+PY
+ra=$(python3 -I "$work/second_row.py" "$work/title_long_a.ppm" 2>/dev/null); rb=$(python3 -I "$work/second_row.py" "$work/title_long_b.ppm" 2>/dev/null); rc=$(python3 -I "$work/second_row.py" "$work/title_long_c.ppm" 2>/dev/null)
+if [ "$ra" = 0 ] && [ -n "$rb" ] && [ "$rb" -gt 50 ] && [ "$rc" = 0 ] && [ -f "$vault/$longname.md" ] && [ "$(ls "$vault" | wc -l)" = 1 ]; then echo "ok: a long note name is one line with an ellipsis, wraps while it is typed in, and is not renamed"; else echo "FAILED: a long title (text pixels under its first row: '$ra', '$rb' while typed in, '$rc'; files: $(ls "$vault"))"; fail=1; fi
+reset_state
+
 # a name typed in the title is made when the mode changes (ISSUES 29): Ctrl+E swapped the tab's content, freed the title before it ever lost the focus, and the typed name was dropped
 vault="$work/title_mode"; rm -rf "$vault"; mkdir -p "$vault"
 printf 'body\n' > "$vault/N.md"

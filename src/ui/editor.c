@@ -869,6 +869,8 @@ static float wrap_avail(const ExEditor *e, ExRenderer *r) {
     return a < lo ? lo : a;
 }
 
+float ex_editor_text_room(const ExEditor *e, ExRenderer *r) { return e && e->vw > 0.0f ? wrap_avail(e, r) : 0.0f; }
+
 typedef struct Geom { LLine *ll; const ExShaped *sh; char *t; size_t s, en, len; } Geom;
 
 static int geom_open(ExEditor *e, ExRenderer *r, size_t line, Geom *g) {

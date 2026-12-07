@@ -3662,7 +3662,7 @@ static void note_name_of(const char *path, char *out, size_t cap) {
 }
 
 /* One title for each note editor (ISSUES 11): a child of the editor widget, so it scrolls with the text and every pane has its own. */
-typedef struct Title { App *a; ExDoc *doc; ExWidget *w, *ed; ExId tab; char path[512]; int was_focused; } Title;
+typedef struct Title { App *a; ExDoc *doc; ExWidget *w, *ed; ExId tab; char path[512]; int was_focused; float fit_w, fit_size; unsigned long fit_gen; } Title;   /* fit_w, fit_size: the width and text size the shown name was cut for (ISSUES 138) */
 
 static void set_title_text(Title *t, const char *text) {
     size_t n = strlen(text), have = ex_buffer_size(ex_doc_buffer(t->doc));
@@ -3801,6 +3801,20 @@ static void sync_title(App *a) {
             if (typed && strcmp(typed, name)) { free(typed); title_commit(t, 0); continue; }   /* clicked elsewhere or switched away: the rename is made */
             free(typed);
         }
+        if (!t->was_focused && focused && t->path[0]) {                                     /* typing in the title: the whole name comes back, wrapping, in place of the line cut with "..." (ISSUES 138) */
+            size_t len = 0;
+            char *have = ex_buffer_text(ex_doc_buffer(t->doc), &len), name[300];
+            note_name_of(t->path, name, sizeof name);
+            if (have && strcmp(have, name)) {
+                ExSel ps = ex_doc_sel(t->doc, ex_doc_primary(t->doc));
+                size_t keep = len >= 3 ? len - 3 : 0;                                       /* where the click put the caret, unless it was in the "..." */
+                title_revert(t);
+                if (ps.head <= keep && ps.anchor <= keep) { ExSel ns = ps; ex_doc_set_selections(t->doc, &ns, 1); }
+            }
+            free(have);
+            ex_editor_set_wrap(t->w->editor, 1);
+            t->fit_w = 0;
+        }
         if (!t->was_focused && focused && c->type == EX_WIDGET_EDITOR && c->editor && ex_editor_scroll_y(c->editor) > 0.0f) {
             ex_editor_scroll(c->editor, -1.0e7f);                                            /* the title took the focus while partly scrolled out: the note goes to its top so the whole title shows (ISSUES 26) */
             ex_ui_request_frame();
@@ -3817,12 +3831,28 @@ static void sync_title(App *a) {
         if (strcmp(t->path, tab->path) || t->path[0] == 0) {
             snprintf(t->path, sizeof t->path, "%s", tab->path);
             title_revert(t);
+            t->fit_w = 0;
             if (!ex_note_exists_on_disk(note) && tid == active) {
                 if (a->body_focus_next) { a->body_focus_next = 0; ex_ui_set_focus(a->ui, c); }      /* it was just named: Enter in the title goes on to the text */
                 else {                                                                               /* a new note: the first thing typed is its name, in place of "Untitled" */
                     ex_ui_set_focus(a->ui, t->w);
                     ex_editor_select(t->w->editor, a->r, 0, ex_buffer_size(ex_doc_buffer(t->doc)));
                 }
+            }
+        }
+        if (ex_ui_focus(a->ui) != t->w && t->path[0] && ex_editor_text_room(t->w->editor, a->r) > 0) {                        /* not being typed in: one line, a name too long for it cut with "..." (ISSUES 138) */
+            float size = ex_ui_base_size(a->ui) * (t->w->text_scale > 0 ? t->w->text_scale : 1.0f), room = ex_editor_text_room(t->w->editor, a->r) - (float)ex_px(a->r, 2);
+            unsigned long gen = ex_fontlib_generation(ex_renderer_fonts(a->r));
+            if (room != t->fit_w || size != t->fit_size || gen != t->fit_gen) {
+                char name[300], shown[320];
+                size_t len = 0;
+                char *have = ex_buffer_text(ex_doc_buffer(t->doc), &len);
+                note_name_of(t->path, name, sizeof name);
+                ex_text_fit(a->r, ex_ui_font(a->ui, t->w->font_token, t->w->bold), size, name, strlen(name), room, shown, sizeof shown);
+                if (have && strcmp(have, shown)) set_title_text(t, shown);
+                free(have);
+                ex_editor_set_wrap(t->w->editor, 0);
+                t->fit_w = room; t->fit_size = size; t->fit_gen = gen;
             }
         }
     }
