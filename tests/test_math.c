@@ -210,6 +210,84 @@ static void test_structure(void) {
     CHECK(n == 3 && near(it[2].a, 0.55f, 1e-4f));
     ex_math_free(m);
 
+    /* ISSUES 66: \overbrace, \underbrace (a label as a limit), \xrightarrow with a label over and one under, \not */
+    {
+        ExMath *x = lay("a+b+c", 0), *ob = lay("\\overbrace{a+b+c}", 0), *ub = lay("\\underbrace{a+b+c}_{\\text{sum}}", 0), *ub0 = lay("\\underbrace{a+b+c}", 0);
+        CHECK(x && ob && ub && ub0 && !ex_math_error(ob) && !ex_math_error(ub) && !ex_math_error(ub0));
+        if (x && ob && ub && ub0) {
+            CHECK(ex_math_ascent(ob) > ex_math_ascent(x) + 0.2f && near(ex_math_descent(ob), ex_math_descent(x), 0.01f));   /* the brace is above */
+            CHECK(ex_math_descent(ub0) > ex_math_descent(x) + 0.2f && near(ex_math_ascent(ub0), ex_math_ascent(x), 0.01f));
+            CHECK(ex_math_descent(ub) > ex_math_descent(ub0) + 0.3f);                                                        /* the label is under the brace, inline too */
+            CHECK(ex_math_width(ub) < ex_math_width(ub0) + 0.05f && ex_math_width(ob) >= ex_math_width(x) - 0.01f);          /* not beside it */
+        }
+        ex_math_free(x); ex_math_free(ob); ex_math_free(ub); ex_math_free(ub0);
+    }
+    {
+        ExMath *ar = lay("\\rightarrow", 0), *xs = lay("\\xrightarrow{f}", 0), *xl = lay("\\xrightarrow{\\text{a long label}}", 0), *xb = lay("\\xleftarrow[below]{above}", 0);
+        CHECK(ar && xs && xl && xb && !ex_math_error(xs) && !ex_math_error(xl) && !ex_math_error(xb));
+        if (ar && xs && xl && xb) {
+            CHECK(ex_math_width(xl) > ex_math_width(xs) + 1.0f && ex_math_width(xs) >= ex_math_width(ar));   /* the arrow grows with its label */
+            CHECK(ex_math_ascent(xs) > ex_math_ascent(ar) + 0.2f && ex_math_descent(xb) > ex_math_descent(xs) + 0.2f);
+            {   /* a long arrow is assembled from parts side by side on one baseline, not stacked */
+                size_t k, n, parts = 0;
+                const ExMathItem *it = ex_math_items(xl, &n);
+                float y = 0.0f, x0 = 1e9f, x1 = -1e9f;
+                for (k = 0; k < n; k++) if (it[k].kind == EX_MATH_GLYPH && near(it[k].a, 1.0f, 1e-4f)) {
+                    if (!parts) y = it[k].y;
+                    CHECK(near(it[k].y, y, 0.001f));
+                    if (it[k].x < x0) x0 = it[k].x;
+                    if (it[k].x > x1) x1 = it[k].x;
+                    parts++;
+                }
+                CHECK(parts >= 2 && x1 - x0 > 1.0f);
+            }
+        }
+        ex_math_free(ar); ex_math_free(xs); ex_math_free(xl); ex_math_free(xb);
+    }
+    {
+        ExMath *ne = lay("a \\not= b", 0), *ne2 = lay("a \\neq b", 0), *ni = lay("\\not\\in", 0), *nn = lay("\\notin", 0), *nx = lay("\\not\\perp", 0), *px = lay("\\perp", 0);
+        CHECK(ne && ne2 && ni && nn && nx && px && !ex_math_error(ne) && !ex_math_error(ni) && !ex_math_error(nx));
+        if (ne && ne2 && ni && nn && nx && px) {
+            size_t k, n1, n2;
+            const ExMathItem *i1 = ex_math_items(ne, &n1), *i2 = ex_math_items(ne2, &n2);
+            CHECK(n1 == n2 && near(ex_math_width(ne), ex_math_width(ne2), 0.001f));                 /* \not= is the same glyph as \neq */
+            for (k = 0; k < n1 && k < n2; k++) CHECK(i1[k].glyph == i2[k].glyph);
+            i1 = ex_math_items(ni, &n1); i2 = ex_math_items(nn, &n2);
+            CHECK(n1 == 1 && n2 == 1 && i1[0].glyph == i2[0].glyph);
+            i1 = ex_math_items(nx, &n1);
+            CHECK(n1 == 2 && near(ex_math_width(nx), ex_math_width(px), 0.01f));                       /* a symbol with no pair: the slash over it */
+        }
+        ex_math_free(ne); ex_math_free(ne2); ex_math_free(ni); ex_math_free(nn); ex_math_free(nx); ex_math_free(px);
+    }
+
+    /* ISSUES 66: \boxed draws four rules round its content; \substack stacks its lines, centred */
+    {
+        ExMath *x = lay("a+b", 0), *bx = lay("\\boxed{a+b}", 0);
+        CHECK(x && bx && !ex_math_error(bx));
+        if (x && bx) {
+            size_t k, n, rules = 0;
+            const ExMathItem *it = ex_math_items(bx, &n);
+            for (k = 0; k < n; k++) if (it[k].kind == EX_MATH_RULE) rules++;
+            CHECK(rules == 4 && ex_math_width(bx) > ex_math_width(x) + 0.5f && ex_math_ascent(bx) > ex_math_ascent(x) + 0.25f && ex_math_descent(bx) > ex_math_descent(x) + 0.25f);
+        }
+        ex_math_free(x); ex_math_free(bx);
+    }
+    {
+        ExMath *one = lay("\\sum_{i<n} x", 1), *two = lay("\\sum_{\\substack{i<n \\\\ i \\ne j}} x", 1), *st = lay("\\substack{a \\\\ bbbb \\\\ c}", 0);
+        CHECK(one && two && st && !ex_math_error(two) && !ex_math_error(st));
+        if (one && two && st) {
+            size_t k, n;
+            const ExMathItem *it = ex_math_items(st, &n);
+            float ya = 0, yc = 0, xa = 0, xc = 0;
+            CHECK(ex_math_descent(two) > ex_math_descent(one) + 0.3f);              /* the second condition is a line under the first */
+            CHECK(n == 6);                                                            /* a, b b b b, c */
+            if (n == 6) { ya = it[0].y; xa = it[0].x; yc = it[5].y; xc = it[5].x; for (k = 1; k < 5; k++) CHECK(it[k].y > ya && it[k].y < yc); }
+            CHECK(yc - ya > 1.6f && xa > it[1].x && xc > it[1].x);                    /* three lines, the short ones centred */
+            for (k = 0; k < n; k++) CHECK(near(it[k].a, 0.7f, 1e-4f));                 /* in script style */
+        }
+        ex_math_free(one); ex_math_free(two); ex_math_free(st);
+    }
+
     /* atom spacing: a binary operator gets a medium space on both sides, a relation a thick one, in text style; in a script none */
     {
         ExMath *a = lay("a", 0), *p = lay("+", 0), *b = lay("b", 0), *ab = lay("a+b", 0), *eq = lay("=", 0), *aeb = lay("a=b", 0);
@@ -305,7 +383,7 @@ static void test_structure(void) {
 /* Input that cannot be laid out gives the source as text, flagged. */
 static void test_errors(void) {
     static const char *const bad[] = { "\\frac{1", "\\unknowncommand", "x^", "{", "}", "\\left(", "\\left( x \\right", "\\begin{foo} x \\end{foo}", "\\begin{matrix} a \\end{pmatrix}",
-        "\\sqrt", "\\frac{1}", "a & b", "\\\\", "\\end{matrix}", "\\right)", "x_", "\\limits", NULL };
+        "\\sqrt", "\\frac{1}", "a & b", "\\\\", "\\end{matrix}", "\\right)", "x_", "\\limits", "\\not", "\\overbrace", "\\xrightarrow[a", "\\substack", "\\substack{a \\\\ b", "\\boxed", NULL };
     size_t i;
     char *big, *deep;
     ExMath *m;

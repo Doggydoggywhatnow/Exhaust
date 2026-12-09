@@ -80,6 +80,7 @@ void ex_statusbar_message(ExStatusBar *s, const char *text) {
     if (copy) { strcpy(copy, text ? text : ""); free(s->full); s->full = copy; }
     ex_widget_set_text(s->msg, text ? text : "");
     set_name(s->msg, text ? text : "");                                        /* the screen reader gets the whole message */
+    ex_widget_set_full(s->msg, text);                                          /* and a pointer that rests on it a tooltip, while it is cut (ISSUES 115) */
 }
 
 void ex_statusbar_set_mode(ExStatusBar *s, const char *mode, int setting_on) {

@@ -1630,6 +1630,7 @@ static void export_begin(App *a, const char *rel, const char *text, size_t len) 
     st.opt.page_size = ps && *ps ? ps : "A4"; st.opt.landscape = ex_settings_get_bool(a->settings, "export_pdf", "landscape");
     st.opt.margin = mg && *mg ? mg : "default"; st.opt.downscale_percent = dp > 0 ? (int)dp : 100;
     st.opt.include_title = ex_settings_get_bool(a->settings, "export_pdf", "include_title");
+    st.opt.page_numbers = ex_settings_get_bool(a->settings, "export_pdf", "page_numbers");
     st.out_path = a->export_out;
     st.names = (const char *const *)names; st.paths = (const char *const *)paths; st.nres = nres;
     st.results = a->results;
@@ -4684,8 +4685,10 @@ static int host_move_file(void *u, const char *from, const char *to) {
     if (to_parent[0]) {
         char abs[1200];
         snprintf(abs, sizeof abs, "%s/%s", ex_vault_path(a->vault), to_parent);
-        ex_platform_make_dirs(abs);
-        ex_vault_rescan(a->vault);   /* ui-ok: the user moved or renamed a file (ISSUES 105) */
+        if (!ex_vault_find(a->vault, to_parent)) {
+            ex_platform_make_dirs(abs);
+            ex_vault_rescan(a->vault);   /* ui-ok: folders the move made, once (ISSUES 105) */
+        }
     }
     if (strcmp(from_parent, to_parent)) {
         const char *base = fs ? fs + 1 : from;
@@ -4696,8 +4699,7 @@ static int host_move_file(void *u, const char *from, const char *to) {
             if (src != out) free(src);
         }
     } else rc = ex_vault_rename(a->vault, from, to_name, NULL);
-    free(out);
-    ex_vault_rescan(a->vault);   /* ui-ok: the user moved or renamed a file (ISSUES 105) */
+    free(out);   /* the vault moved the node in its tree itself (ISSUES 105) */
     for (i = 0; i < k; i++) {
         ExId t = ex_ws_new_tab(a->ws, moved[i].group, rc == EX_VAULT_OK ? moved[i].path : "", "note");
         if (t && moved[i].mode[0]) ex_ws_set_tab_mode(a->ws, t, moved[i].mode);
@@ -4712,13 +4714,25 @@ static int host_move_file(void *u, const char *from, const char *to) {
 
 /* ---- plugins (8b): the host the runtime calls from ex_plugins_update, on this thread ---- */
 
+/* The document of a note in reading mode in the active tab (ISSUES 79): the plugins read it as they read an editor's; it has no caret. */
+static ExDoc *plug_reading_doc(App *a) {
+    ExId t = ex_ws_group_active(a->ws, ex_ws_active_group(a->ws));
+    ExNote *n = a->reading && t ? note_for_tab(a, t) : NULL;
+    return n ? ex_note_doc(n) : NULL;
+}
 static int plug_editor_get(void *u, char **text, size_t *s0, size_t *s1, size_t *cursor) {
     App *a = u;
     ExEditor *ed = a->editor ? a->editor->editor : NULL;
     ExDoc *d;
     ExSel sel;
     size_t len = 0;
-    if (!ed) return -1;
+    if (!ed) {
+        if (!(d = plug_reading_doc(a))) return -1;
+        *text = ex_buffer_text(ex_doc_buffer(d), &len);
+        if (!*text) return -1;
+        *s0 = *s1 = *cursor = (size_t)-1;   /* no selection and no caret: selection() and cursor() are nil */
+        return 0;
+    }
     d = ex_editor_doc(ed);
     *text = ex_buffer_text(ex_doc_buffer(d), &len);
     if (!*text) return -1;
@@ -4732,8 +4746,8 @@ static int plug_editor_replace(void *u, const char *text, size_t len, int whole)
     App *a = u;
     ExEditor *ed = a->editor ? a->editor->editor : NULL;
     ExDoc *d;
-    if (!ed) return -1;
-    d = ex_editor_doc(ed);
+    if (!ed && (whole ? !(d = plug_reading_doc(a)) : 1)) return -1;   /* reading mode: the whole text can be replaced, there is no selection */
+    if (ed) d = ex_editor_doc(ed);
     if (whole) {
         ExChange c;
         c.offset = 0; c.remove_len = ex_buffer_size(ex_doc_buffer(d)); c.text = text; c.text_len = len;
@@ -4873,8 +4887,7 @@ static int host_file_op(void *u, int what, const char *path, const char *arg) {
         }
         ex_panes_update(a->panes);
         if (a->notes) ex_notes_flush(a->notes);
-        rc = ex_vault_delete(a->vault, path) == EX_VAULT_OK ? 0 : -1;
-        ex_vault_rescan(a->vault);   /* ui-ok: the user deleted a file (ISSUES 105) */
+        rc = ex_vault_delete(a->vault, path) == EX_VAULT_OK ? 0 : -1;   /* the node leaves the tree there (ISSUES 105) */
         if (rc == 0 && a->panels) ex_panels_file_removed(a->panels, path);
         break;
     }

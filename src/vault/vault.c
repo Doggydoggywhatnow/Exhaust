@@ -565,9 +565,96 @@ static int is_dir_rel(const ExVault *v, const char *rel) {
     return ok;
 }
 
+/* ---- changing the tree for one path (ISSUES 105): an action of Exhaust's own changes the node it touched, without reading the folder again ---- */
+
+static void detach(ExNode *n) {
+    ExNode *p = n->parent;
+    size_t i;
+    if (!p) return;
+    for (i = 0; i < p->nkids; i++) if (p->kids[i] == n) { memmove(p->kids + i, p->kids + i + 1, (p->nkids - i - 1) * sizeof *p->kids); p->nkids--; break; }
+    n->parent = NULL;
+}
+
+/* a node that is gone (deleted, or moved into .trash) leaves the tree */
+static void tree_remove(ExVault *v, const char *rel) {
+    ExNode *n = (ExNode *)ex_vault_find(v, rel);
+    if (!n || n == v->root) return;
+    detach(n);
+    free_node(n);
+    v->rows_valid = 0;
+}
+
+/* the paths under a node that moved: its own and all its children's start with the new path */
+static int reroot(ExVault *v, ExNode *n, const char *rel) {
+    size_t i;
+    char *r = dup_str(rel);
+    if (!r) return -1;
+    free(n->rel); n->rel = r;
+    n->excluded = ex_vault_is_excluded(v, n->rel);
+    for (i = 0; i < n->nkids; i++) {
+        char *k = join_rel(rel, n->kids[i]->name);
+        int rc = k ? reroot(v, n->kids[i], k) : -1;
+        free(k);
+        if (rc) return -1;
+    }
+    return 0;
+}
+
+static void insert_sorted(ExVault *v, ExNode *parent, ExNode *c) {
+    ExNode **nk = realloc(parent->kids, (parent->nkids + 1) * sizeof *nk);
+    if (!nk) { free_node(c); ex_vault_rescan(v); return; }
+    parent->kids = nk;
+    c->parent = parent;
+    parent->kids[parent->nkids++] = c;
+    by_key = v->opt.sort_by;
+    by_key_asc = !v->opt.sort_descending;
+    if (parent->nkids > 1) qsort(parent->kids, parent->nkids, sizeof *parent->kids, cmp_nodes);
+    v->rows_valid = 0;
+}
+
+/* a node renamed or moved: it keeps its children and their open state; a new parent the tree does not know reads the whole tree */
+static int tree_move(ExVault *v, const char *from, const char *to) {
+    ExNode *n = (ExNode *)ex_vault_find(v, from), *np;
+    char *pp = parent_of(to), *name;
+    const char *base = base_of(to);
+    np = pp ? (ExNode *)ex_vault_find(v, pp) : NULL;
+    free(pp);
+    if (!n || n == v->root || !np || !np->is_dir || np->link_loop) return ex_vault_rescan(v);
+    detach(n);
+    if (base[0] == '.' || (!n->is_dir && !v->opt.show_all_files && ex_file_kind(base) == EX_KIND_OTHER)) { free_node(n); v->rows_valid = 0; return 0; }   /* not shown under its new name */
+    name = dup_str(base);
+    if (!name || reroot(v, n, to)) { free(name); free_node(n); return ex_vault_rescan(v); }
+    free(n->name); n->name = name;
+    if (!n->is_dir) n->kind = ex_file_kind(base);
+    insert_sorted(v, np, n);
+    return 0;
+}
+
+/* a folder Exhaust just made: an empty node */
+static int tree_add_folder(ExVault *v, const char *rel) {
+    char *pp = parent_of(rel);
+    ExNode *np = pp ? (ExNode *)ex_vault_find(v, pp) : NULL, *c;
+    char *abs;
+    ExPathInfo ci;
+    free(pp);
+    if (ex_vault_find(v, rel)) return 0;
+    if (!np || !np->is_dir || np->link_loop) return ex_vault_rescan(v);
+    if (base_of(rel)[0] == '.') return 0;
+    c = calloc(1, sizeof *c);
+    if (!c) return -1;
+    c->name = dup_str(base_of(rel)); c->rel = dup_str(rel); c->is_dir = 1;
+    if (!c->name || !c->rel) { free_node(c); return -1; }
+    abs = ex_vault_abs_path(v, rel);
+    if (abs && ex_platform_path_info(abs, &ci) == 0) { c->mtime = ci.mtime; c->ctime = ci.ctime; }
+    free(abs);
+    c->excluded = ex_vault_is_excluded(v, c->rel);
+    insert_sorted(v, np, c);
+    return 0;
+}
+
 static ExVaultResult finish(ExVault *v, const char *rel, char **out) {
+    (void)v;
     if (out) *out = dup_str(rel);
-    ex_vault_rescan(v);
     return EX_VAULT_OK;
 }
 
@@ -585,6 +672,7 @@ ExVaultResult ex_vault_create_note(ExVault *v, const char *parent_rel, const cha
     if (!f) { ExPathInfo i; ExVaultResult r = ex_platform_path_info(abs, &i) == 0 ? EX_VAULT_EXISTS : EX_VAULT_IO; free(abs); free(rel); return r; }
     fclose(f);
     free(abs);
+    ex_vault_add_file(v, rel);
     { ExVaultResult r = finish(v, rel, out_rel); free(rel); return r; }
 }
 
@@ -599,6 +687,7 @@ ExVaultResult ex_vault_create_folder(ExVault *v, const char *parent_rel, const c
     if (ex_platform_path_info(abs, &info) == 0) { free(abs); free(rel); return EX_VAULT_EXISTS; }
     if (!SDL_CreateDirectory(abs)) { free(abs); free(rel); return EX_VAULT_IO; }
     free(abs);
+    tree_add_folder(v, rel);
     { ExVaultResult r = finish(v, rel, out_rel); free(rel); return r; }
 }
 
@@ -631,6 +720,7 @@ static ExVaultResult do_rename(ExVault *v, const char *rel, const char *new_pare
     }
     if (ex_platform_rename_noreplace(from, to) == 0) res = EX_VAULT_OK;
 done:
+    if (res == EX_VAULT_OK && new_rel && strcmp(rel, new_rel)) tree_move(v, rel, new_rel);
     if (res == EX_VAULT_OK) res = finish(v, new_rel, out);
     free(from); free(to); free(new_rel);
     return res;
@@ -707,7 +797,7 @@ ExVaultResult ex_vault_delete(ExVault *v, const char *rel) {
         break;
     }
     free(abs);
-    if (res == EX_VAULT_OK) ex_vault_rescan(v);
+    if (res == EX_VAULT_OK) tree_remove(v, rel);   /* (a file in .trash is not shown) */
     return res;
 }
 

@@ -203,7 +203,7 @@ void dg_style_box(ExDiagram *d, ExDItem *box, ExDItem *text, const DgStyle *st) 
     if (text) {
         if (st->has & DGS_COLOR) { int r = dg_color_role(d, st->color); text->stroke = (uint8_t)(r == EXD_C_NONE ? EXD_C_TEXT : r); }
         else if ((st->has & DGS_FILL) && box && box->fill >= EXD_C_CUSTOM) { text->stroke = EXD_C_BEST; text->fill = box->fill; }   /* readable on the color given */
-        if (st->has & DGS_BOLD) text->bold = (uint8_t)st->bold;
+        if (st->has & DGS_BOLD) text->bold = (uint8_t)((text->bold & ~EXD_TEXT_BOLD) | (st->bold ? EXD_TEXT_BOLD : 0));
     }
 }
 

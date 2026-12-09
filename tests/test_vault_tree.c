@@ -166,6 +166,62 @@ static void test_add_file(void) {
     ex_platform_remove_tree(ROOT); build_vault();
 }
 
+/* ISSUES 105: a rename, a move, a delete and a new folder change the tree for their own path; nothing else is read again (an unannounced file
+ * stays unseen, and the nodes that did not change are the same nodes) */
+static void test_tree_ops(void) {
+    ExVault *v;
+    ExVaultOptions o;
+    const ExNode *alpha, *welcome, *plan;
+    char rows[4096], *out = NULL;
+    ex_platform_remove_tree(ROOT); build_vault();
+    v = ex_vault_open(ROOT);
+    CHECK(v != NULL);
+    if (!v) return;
+    ex_vault_get_options(v, &o);
+    o.trash_mode = EX_TRASH_VAULT;
+    ex_vault_set_options(v, &o);
+    ex_vault_expand_all(v);
+    write_file("Projects/unseen.md", "u\n");                                    /* a full rescan would show it */
+    alpha = ex_vault_find(v, "Projects/Alpha"); welcome = ex_vault_find(v, "Welcome.md"); plan = ex_vault_find(v, "Projects/Alpha/plan.md");
+    CHECK(alpha && welcome && plan);
+    /* rename a file: the same node, a new name, sorted again */
+    CHECK(ex_vault_rename(v, "zebra.md", "Banana.md", &out) == EX_VAULT_OK && out && !strcmp(out, "Banana.md"));
+    free(out); out = NULL;
+    CHECK(ex_vault_find(v, "zebra.md") == NULL && ex_vault_find(v, "Banana.md") && ex_vault_find(v, "Welcome.md") == welcome);
+    row_names(v, rows, sizeof rows);
+    CHECK(strstr(rows, "Apple.md\nBanana.md\n") != NULL);
+    /* move a folder: its children come along with their paths, and it keeps its open state */
+    CHECK(ex_vault_move(v, "Projects/Alpha", "Archive", &out) == EX_VAULT_OK && out && !strcmp(out, "Archive/Alpha"));
+    free(out); out = NULL;
+    CHECK(ex_vault_find(v, "Archive/Alpha") == alpha && ex_vault_find(v, "Archive/Alpha/plan.md") == plan && plan && !strcmp(plan->rel, "Archive/Alpha/plan.md"));
+    CHECK(alpha && alpha->parent == ex_vault_find(v, "Archive") && alpha->expanded && ex_vault_find(v, "Projects/Alpha") == NULL);
+    CHECK(ex_vault_find(v, "Archive/Alpha/diagram.png") && !strcmp(ex_vault_find(v, "Archive/Alpha/diagram.png")->rel, "Archive/Alpha/diagram.png"));
+    /* a new name of a type the explorer does not show takes it out of the tree */
+    CHECK(ex_vault_rename(v, "Banana.md", "Banana.csv", NULL) == EX_VAULT_OK && ex_vault_find(v, "Banana.csv") == NULL && ex_vault_find(v, "Banana.md") == NULL);
+    /* a new folder, then a delete */
+    CHECK(ex_vault_create_folder(v, "Projects", "Gamma", &out) == EX_VAULT_OK && ex_vault_find(v, "Projects/Gamma") && ex_vault_find(v, "Projects/Gamma")->is_dir);
+    free(out); out = NULL;
+    CHECK(ex_vault_delete(v, "Archive/Alpha/plan.md") == EX_VAULT_OK && ex_vault_find(v, "Archive/Alpha/plan.md") == NULL && ex_vault_find(v, "Archive/Alpha") == alpha);
+    CHECK(ex_vault_delete(v, "Archive/Alpha") == EX_VAULT_OK && ex_vault_find(v, "Archive/Alpha") == NULL);
+    CHECK(ex_vault_create_note(v, "Projects", "Fresh", &out) == EX_VAULT_OK && ex_vault_find(v, "Projects/Fresh.md"));
+    free(out); out = NULL;
+    CHECK(ex_vault_find(v, "Projects/unseen.md") == NULL && ex_vault_find(v, "Welcome.md") == welcome);   /* never read again */
+    row_names(v, rows, sizeof rows);
+    CHECK(strstr(rows, "Projects/\n  Beta/\n    notes.md\n  Gamma/\n  Fresh.md\n") != NULL);
+    if (!strstr(rows, "Projects/\n  Beta/\n    notes.md\n  Gamma/\n  Fresh.md\n")) fprintf(stderr, "%s\n", rows);
+    {   /* and what a rescan reads agrees, once the unannounced file is gone */
+        char again[4096], path[600];
+        snprintf(path, sizeof path, "%s/Projects/unseen.md", ROOT);
+        remove(path);
+        ex_vault_rescan(v);
+        row_names(v, again, sizeof again);
+        CHECK(!strcmp(rows, again));
+        if (strcmp(rows, again)) fprintf(stderr, "kept:\n%s\nread:\n%s\n", rows, again);
+    }
+    ex_vault_close(v);
+    ex_platform_remove_tree(ROOT); build_vault();
+}
+
 static void test_tree_and_sorting(void) {
     ExVault *v;
     ExVaultOptions o;
@@ -482,6 +538,7 @@ int main(void) {
     test_names_and_globs();
     ex_platform_make_dirs(ROOT);
     test_add_file();
+    test_tree_ops();
     test_tree_and_sorting();
     test_actions(EX_TRASH_VAULT, "vault trash");
     ex_platform_remove_tree(ROOT); build_vault();           /* each mode starts from the same vault */

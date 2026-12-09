@@ -1,6 +1,7 @@
 /* Math layout (6d-i). A parser for a LaTeX subset that lays out as it reads (the style is known going down), with TeX's rules (Appendix G of the
  * TeXbook) and the constants of the font's MATH table. A box is a range of a pool of items (glyphs and rules); putting a box into another copies
  * its range with an offset, so there is nothing to free on a parse error but the pool. See docs/formats.md (Math). */
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -376,6 +377,18 @@ static Box make_stretch(Ctx *C, uint32_t gid, float target, int vertical, float 
             if (len * u >= target || !has_ext) break;
         }
         b = bx_empty(C);
+        if (!vertical) {   /* left to right (a long brace or arrow, ISSUES 66): the parts side by side on the baseline */
+            for (j = 0; j < nparts; j++) {
+                const hb_ot_math_glyph_part_t *pt = &parts[seq[j]];
+                Box g = bx_glyph(C, pt->glyph, sc);
+                bx_append(C, &b, &g, pos * u, 0);
+                if (g.h > b.h) b.h = g.h;
+                if (g.d > b.d) b.d = g.d;
+                pos += (float)pt->full_advance - (j + 1 < nparts ? (float)overlap : 0.0f);
+            }
+            b.w = pos * u;
+            return b;
+        }
         for (j = 0; j < nparts; j++) {
             hb_glyph_extents_t ex;
             const hb_ot_math_glyph_part_t *pt = &parts[seq[j]];
@@ -693,6 +706,135 @@ static Box make_stack(Ctx *C, int st, int over) {
     if (over) { float y = b.h + gap + a.d; bx_append(C, &r, &a, (w - a.w) / 2.0f, -y); r.h = y + a.h; }
     else { float y = b.d + gap + a.h; bx_append(C, &r, &a, (w - a.w) / 2.0f, y); r.d = y + a.d; }
     r.w = w;
+    return r;
+}
+
+/* \overbrace{x} and \underbrace{x} (ISSUES 66): a brace stretched to the width of x over or under it; the atom takes its script as a label
+ * above or below (limits, as TeX's \mathop). */
+static Box make_brace(Ctx *C, int st, int over) {
+    float sc = style_scale(C, st), gap, w;
+    Box base = parse_arg(C, st), br, r;
+    uint32_t gid = gid_of(C, over ? 0x23DE : 0x23DF);
+    if (C->err) return bx_empty(C);
+    if (!gid) return base;
+    gap = K(C, over ? HB_OT_MATH_CONSTANT_OVERBAR_VERTICAL_GAP : HB_OT_MATH_CONSTANT_UNDERBAR_VERTICAL_GAP) * sc;
+    br = make_stretch(C, gid, base.w, 0, sc);
+    if (C->err) return bx_empty(C);
+    w = fmaxf(base.w, br.w);
+    r = bx_empty(C);
+    bx_append(C, &r, &base, (w - base.w) / 2.0f, 0);
+    if (over) { float y = base.h + gap + br.d; bx_append(C, &r, &br, (w - br.w) / 2.0f, -y); r.h = y + br.h; r.d = base.d; }
+    else { float y = base.d + gap + br.h; bx_append(C, &r, &br, (w - br.w) / 2.0f, y); r.d = y + br.d; r.h = base.h; }
+    r.w = w;
+    return r;
+}
+
+/* \xrightarrow[below]{above} and \xleftarrow: an arrow stretched under its label (ISSUES 66) */
+static Box make_xarrow(Ctx *C, int st, int left) {
+    float sc = style_scale(C, st), pad = 0.5f * sc, gap = 0.12f * sc, w, axis = K(C, HB_OT_MATH_CONSTANT_AXIS_HEIGHT) * sc;
+    Box above, below = bx_empty(C), ar, r;
+    int has_below = 0;
+    uint32_t gid = gid_of(C, left ? 0x2190 : 0x2192);
+    skip_ws(C);
+    if (C->p < C->end && *C->p == '[') {
+        const char *q = C->p + 1, *s0 = q, *save_end = C->end;
+        int depth = 0;
+        while (q < C->end && !(*q == ']' && depth == 0)) { if (*q == '{') depth++; else if (*q == '}') depth--; q++; }
+        if (q >= C->end) { C->err = 1; return bx_empty(C); }
+        C->p = s0; C->end = q;
+        below = parse_atoms(C, st_sup(st));
+        C->end = save_end;
+        if (C->term != T_END) C->err = 1;
+        C->p = q + 1;
+        has_below = 1;
+    }
+    above = parse_arg(C, st_sup(st));
+    if (C->err || !gid) return bx_empty(C);
+    w = fmaxf(above.w, has_below ? below.w : 0.0f) + 2.0f * pad;
+    if (w < 1.2f * sc) w = 1.2f * sc;
+    ar = make_stretch(C, gid, w, 0, sc);
+    if (C->err) return bx_empty(C);
+    if (ar.w > w) w = ar.w;
+    r = bx_empty(C);
+    {   /* the arrow on the axis, as a relation sits */
+        float ah = (ar.h - ar.d) / 2.0f, dy = -(axis - ah);
+        bx_append(C, &r, &ar, (w - ar.w) / 2.0f, dy);
+        r.h = ar.h - dy; r.d = ar.d + dy;
+        if (r.d < 0) r.d = 0;
+        {   float y = r.h + gap + above.d;
+            bx_append(C, &r, &above, (w - above.w) / 2.0f, -y);
+            r.h = y + above.h;
+        }
+        if (has_below) { float y = (ar.d + dy > 0 ? ar.d + dy : 0) + gap + below.h; bx_append(C, &r, &below, (w - below.w) / 2.0f, y); r.d = y + below.d; }
+    }
+    r.w = w;
+    return r;
+}
+
+/* \not x: x with a slash through it (ISSUES 66); the common pairs have a character of their own (\not= is U+2260) */
+static Box make_not(Ctx *C, Box base, float sc) {
+    uint32_t gid = gid_of(C, 0x2F);
+    Box sl, r;
+    float w;
+    if (C->err || !gid) return base;
+    sl = bx_glyph(C, gid, sc);
+    w = fmaxf(base.w, sl.w);
+    r = bx_empty(C);
+    bx_append(C, &r, &base, (w - base.w) / 2.0f, 0);
+    {   float dy = ((base.h - base.d) - (sl.h - sl.d)) / 2.0f;   /* the slash's middle at the middle of x */
+        bx_append(C, &r, &sl, (w - sl.w) / 2.0f, -dy);
+        r.h = fmaxf(base.h, sl.h + dy); r.d = fmaxf(base.d, sl.d - dy);
+    }
+    r.w = w;
+    return r;
+}
+
+/* \boxed{x}: x in a frame of rules as thick as a fraction's, 0.3 em from it (ISSUES 66) */
+static Box make_boxed(Ctx *C, int st) {
+    float sc = style_scale(C, st), t = K(C, HB_OT_MATH_CONSTANT_FRACTION_RULE_THICKNESS) * sc, pad = 0.3f * sc, w, top, bot;
+    Box in = parse_arg(C, st), r;
+    if (C->err) return bx_empty(C);
+    w = in.w + 2.0f * (pad + t); top = in.h + pad + t; bot = in.d + pad + t;
+    r = bx_empty(C);
+    bx_append(C, &r, &in, pad + t, 0);
+    bx_rule(C, &r, 0, -top, w, t);
+    bx_rule(C, &r, 0, bot - t, w, t);
+    bx_rule(C, &r, 0, -top, t, top + bot);
+    bx_rule(C, &r, w - t, -top, t, top + bot);
+    r.w = w; r.h = top; r.d = bot;
+    return r;
+}
+
+/* \substack{a \\ b}: lines centred one under the other, the whole centred on the math axis (ISSUES 66; the limits of a sum over two conditions) */
+static Box make_substack(Ctx *C, int st) {
+    Box rows[16], r;
+    size_t nr = 0, i;
+    int rst = st_make(2, st_cramped(st));   /* the lines are in script style, as amsmath's \subarray sets them */
+    float sc = style_scale(C, st), scs = style_scale(C, rst), w = 0.0f, y = 0.0f, gap = 0.12f * scs;
+    skip_ws(C);
+    if (C->p >= C->end || *C->p != '{') { C->err = 1; return bx_empty(C); }
+    C->p++;
+    if (++C->depth > MAX_DEPTH) { C->err = 1; return bx_empty(C); }
+    for (;;) {
+        Box b = parse_atoms(C, rst);
+        int term = C->term;
+        if (C->err) { C->depth--; return bx_empty(C); }
+        if (nr == 16) { C->err = 1; C->depth--; return bx_empty(C); }
+        rows[nr++] = b;
+        if (b.w > w) w = b.w;
+        if (term == T_ROWSEP) continue;
+        if (term == T_RBRACE) break;
+        C->err = 1; C->depth--;
+        return bx_empty(C);
+    }
+    C->depth--;
+    r = bx_empty(C);
+    for (i = 0; i < nr; i++) {
+        if (i) y += fmaxf(rows[i - 1].d + gap + rows[i].h, 1.2f * scs);   /* at least a script line's baseline skip apart */
+        bx_append(C, &r, &rows[i], (w - rows[i].w) / 2.0f, y);
+    }
+    r.w = w; r.h = rows[0].h; r.d = y + rows[nr - 1].d;
+    center_on_axis(C, &r, sc);
     return r;
 }
 
@@ -1090,6 +1232,37 @@ static int parse_nucleus(Ctx *C, int *st, Atom *out) {
         if (!strcmp(name, "underline")) { *out = atom_of(make_bar(C, *st, 0), C_ORD); return 1; }
         if (!strcmp(name, "overset") || !strcmp(name, "stackrel")) { *out = atom_of(make_stack(C, *st, 1), C_REL); return 1; }
         if (!strcmp(name, "underset")) { *out = atom_of(make_stack(C, *st, 0), C_REL); return 1; }
+        if (!strcmp(name, "overbrace") || !strcmp(name, "underbrace")) {
+            Atom a = atom_of(make_brace(C, *st, name[0] == 'o'), C_OP);
+            a.lim = LIM_YES;
+            *out = a;
+            return 1;
+        }
+        if (!strcmp(name, "boxed")) { *out = atom_of(make_boxed(C, *st), C_ORD); return 1; }
+        if (!strcmp(name, "substack")) { *out = atom_of(make_substack(C, *st), C_ORD); return 1; }
+        if (!strcmp(name, "xrightarrow") || !strcmp(name, "xleftarrow")) { *out = atom_of(make_xarrow(C, *st, name[1] == 'l'), C_REL); return 1; }
+        if (!strcmp(name, "not")) {
+            static const struct { const char *after; uint32_t cp; } pairs[] = {
+                {"=", 0x2260}, {"<", 0x226E}, {">", 0x226F}, {"\\in", 0x2209}, {"\\ni", 0x220C}, {"\\equiv", 0x2262}, {"\\sim", 0x2241}, {"\\simeq", 0x2244},
+                {"\\approx", 0x2249}, {"\\cong", 0x2247}, {"\\subset", 0x2284}, {"\\supset", 0x2285}, {"\\subseteq", 0x2288}, {"\\supseteq", 0x2289},
+                {"\\leq", 0x2270}, {"\\le", 0x2270}, {"\\geq", 0x2271}, {"\\ge", 0x2271}, {"\\mid", 0x2224}, {"\\parallel", 0x2226}, {"\\exists", 0x2204},
+            };
+            size_t i;
+            Atom a;
+            skip_ws(C);
+            for (i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
+                size_t l = strlen(pairs[i].after);
+                if ((size_t)(C->end - C->p) >= l && !memcmp(C->p, pairs[i].after, l) && (l == 1 || C->p + l >= C->end || !isalpha((unsigned char)C->p[l])) && gid_of(C, pairs[i].cp)) {
+                    C->p += l;
+                    *out = atom_of(bx_glyph(C, gid_of(C, pairs[i].cp), sc), pairs[i].cp == 0x2204 ? C_ORD : C_REL);
+                    return 1;
+                }
+            }
+            if (!parse_nucleus(C, st, &a)) { C->err = 1; return 0; }   /* anything else: the slash drawn over it, the class kept */
+            a.b = make_not(C, a.b, sc);
+            *out = a;
+            return 1;
+        }
         /* alphabets */
         {
             static const struct { const char *n; int a; } al[] = { {"mathrm", A_RM}, {"mathit", A_IT}, {"mathbf", A_BF}, {"boldsymbol", A_BFIT}, {"bm", A_BFIT},

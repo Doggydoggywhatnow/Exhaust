@@ -97,6 +97,8 @@ The script ends with `QA PASS: N checks` and exit code 0 when every line ran; th
 | `22_alias_link` | a click on `[[an alias]]` opens the note (ISSUES 119 a) |
 | `23_writing_helpers` | Enter continues lists, numbered lists, tasks and quotes and an empty item ends them; brackets, quotes and `[[` pair; the file holds exactly what was meant |
 | `24_writing_edits` | `*` twice around a selection makes bold in two undo steps; Backspace removes an empty pair; Tab and Shift+Tab move a list item; Ctrl+Backspace deletes a word |
+| `25_slides_follow` | the slides follow text typed in the note while they are shown (ISSUES 71) |
+| `26_plugin_reading` | a plugin reads a note shown in reading mode (`text()`, no selection or caret) and `set_text` changes it (ISSUES 79) |
 
 ## For agents
 

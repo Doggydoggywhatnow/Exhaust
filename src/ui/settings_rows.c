@@ -27,6 +27,7 @@ static const ExSettingsRow rows[] = {
     S("export_pdf", "Export to PDF", "export_pdf", "margin", "Margins", "How much white space is left around the text.", "Default|Minimal|None"),
     N("export_pdf", "Export to PDF", "export_pdf", "downscale_percent", "Downscale", "Shrinks the text and pictures, in percent, so more fits on a page. 100 is the normal size.", 10, 200, 5),
     T("export_pdf", "Export to PDF", "export_pdf", "include_title", "File name as title", "Put the name of the note above its text."),
+    T("export_pdf", "Export to PDF", "export_pdf", "page_numbers", "Page numbers", "Put the number of each page and the number of pages at the foot of the page."),
 
     /* ---- Appearance ---- */
     S("appearance", "Colors", "appearance", "color_scheme", "Base color scheme", "Dark, light, or follow the setting of the operating system.", "Dark|Light|Follow the system"),

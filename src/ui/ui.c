@@ -901,7 +901,8 @@ static int cut_text(const ExWidget *w) {
 }
 static ExWidget *tip_target(ExWidget *w) {
     for (; w; w = w->parent)
-        if (w->type == EX_WIDGET_BUTTON && !w->menu_item && (((w->icon || w->tooltip) && w->name && w->name[0]) || (!w->icon && cut_text(w)))) return w;
+        if ((w->type == EX_WIDGET_BUTTON && !w->menu_item && (((w->icon || w->tooltip) && w->name && w->name[0]) || (!w->icon && cut_text(w))))
+            || (w->type == EX_WIDGET_LABEL && cut_text(w))) return w;   /* a label cut short (the status bar's message) says its whole text too */
     return NULL;
 }
 static const char *tip_label(const ExWidget *w) { return (w->icon || w->tooltip) && w->name && w->name[0] ? w->name : w->full; }

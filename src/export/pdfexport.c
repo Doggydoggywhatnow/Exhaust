@@ -892,7 +892,7 @@ static void d_line(Dg *d, const ExDiagram *dg, const ExDItem *it) {
 static void d_text(Dg *d, const ExDiagram *dg, const ExDItem *it) {
     const char *s = ex_diagram_text(dg, it);
     float k = it->size > 0 ? it->size : 1.0f, size = d->em * k, pitch = 1.25f * k * d->em, x = d->x0 + it->x * d->em, yc = d->y0 + it->y * d->em;
-    int font = it->bold ? FU_BOLD : FU_REG;
+    int font = FU_REG + ((it->bold & EXD_TEXT_BOLD) ? 1 : 0) + ((it->bold & EXD_TEXT_ITALIC) ? 2 : 0);
     const EFont *e = &d->c->fonts[font];
     ExPdfColor color = dcol(d, it->stroke);
     size_t pos = 0, len = it->tlen;
@@ -911,6 +911,7 @@ static void d_text(Dg *d, const ExDiagram *dg, const ExDItem *it) {
             float lx = it->align == 1 ? x : (it->align == 2 ? x - w : x - w / 2.0f);
             float base = yc - size * (float)e->lineh / 2000.0f + size * (float)e->asc / 1000.0f;
             put_text(d->c, font, size, px(d->g, lx), py(d->g, base), s + pos, en - pos, color);
+            if (it->bold & EXD_TEXT_UNDERLINE) { float ul[4] = { lx, base + size * 0.12f, lx + w, base + size * 0.12f }; d_poly(d, ul, 2, 0, NULL, &color, size / 16.0f, 0); }
         }
         yc += pitch;
         if (en >= len) break;
@@ -1029,7 +1030,7 @@ static void draw_item(Ctx *c, const Pg *g, const Item *it) {
     }
 }
 
-static void write_page(Ctx *c, float y0, float y1) {
+static void write_page(Ctx *c, float y0, float y1, int page, int pages) {
     Pg g;
     size_t i;
     g.c = c; g.ox = c->margin; g.oy = c->margin - y0;
@@ -1048,6 +1049,13 @@ static void write_page(Ctx *c, float y0, float y1) {
     }
     for (i = 0; i < c->nheads; i++)                                          /* the bookmarks of the headings on this page */
         if (c->heads[i].y >= y0 - 0.01f && c->heads[i].y < y1 - 0.01f) ex_pdfw_outline(c->doc, c->heads[i].level, c->heads[i].title, py(&g, c->heads[i].y));
+    if (pages > 0) {   /* `n / N` centred in the bottom margin (ISSUES 73) */
+        char num[40];
+        int len = snprintf(num, sizeof num, "%d / %d", page, pages);
+        float size = 9.0f, w = measure(c, FU_REG, size, num, (size_t)len);
+        float base = c->margin > 0.0f ? c->page_h - c->margin / 2.0f + size / 3.0f : c->page_h - 10.0f;
+        put_text(c, FU_REG, size, (c->page_w - w) / 2.0f, base, num, (size_t)len, tok(c, EX_COLOR_TEXT_MUTED));
+    }
 }
 
 /* ---- the whole export ---- */
@@ -1084,7 +1092,8 @@ int ex_pdf_export(const ExPdfExportIn *in, ExPdfExportOut *out) {
     ExReading *model = NULL;
     float pw = 595.28f, ph = 841.89f, y0 = 0, total;
     int rc = -1, k;
-    size_t bi = 0;
+    size_t bi = 0, ncut = 0, capcut = 0, ci;
+    float *cuts = NULL;   /* the top and bottom of each page in the virtual page */
     memset(out, 0, sizeof *out);
     if (!in || !in->text) { snprintf(out->err, sizeof out->err, "There is nothing to export."); return -1; }
     memset(&c, 0, sizeof c);
@@ -1113,7 +1122,7 @@ int ex_pdf_export(const ExPdfExportIn *in, ExPdfExportOut *out) {
     if (c.oom) { snprintf(out->err, sizeof out->err, "Out of memory."); goto done; }
     total = c.y;
     if (total < 1.0f) total = 1.0f;
-    /* cut the virtual page where a unit starts */
+    /* cut the virtual page where a unit starts: all the cuts first, so a page can say how many there are */
     for (;;) {
         float limit = y0 + c.ch, end;
         int last = total <= limit + 0.5f;
@@ -1128,15 +1137,21 @@ int ex_pdf_export(const ExPdfExportIn *in, ExPdfExportOut *out) {
                 if (best > y0 + 1.0f) end = best;
             }
         }
-        write_page(&c, y0, end);
-        if (in->progress) in->progress(in->user, 500 + (int)(500.0f * (end > total ? total : end) / total), (int)ex_pdfw_page_count(c.doc));
+        if (ncut == capcut) { size_t nc = capcut ? capcut * 2 : 16; float *t = realloc(cuts, nc * 2 * sizeof *t); if (!t) { snprintf(out->err, sizeof out->err, "Out of memory."); goto done; } cuts = t; capcut = nc; }
+        cuts[2 * ncut] = y0; cuts[2 * ncut + 1] = end; ncut++;
         if (last) break;
         y0 = end;
+    }
+    for (ci = 0; ci < ncut; ci++) {
+        if (in->cancel && *in->cancel) { out->cancelled = 1; snprintf(out->err, sizeof out->err, "Cancelled"); goto done; }
+        write_page(&c, cuts[2 * ci], cuts[2 * ci + 1], (int)ci + 1, in->opt.page_numbers ? (int)ncut : 0);
+        if (in->progress) in->progress(in->user, 500 + (int)(500.0f * (cuts[2 * ci + 1] > total ? total : cuts[2 * ci + 1]) / total), (int)ex_pdfw_page_count(c.doc));
     }
     if (ex_pdfw_finish(c.doc, &out->pdf, &out->len) != 0) { snprintf(out->err, sizeof out->err, "The PDF could not be written (out of memory or a font that cannot be cut)."); goto done; }
     out->pages = (int)ex_pdfw_page_count(c.doc);
     rc = 0;
 done:
+    free(cuts);
     ex_reading_free(model);
     free_ctx(&c);
     return rc;

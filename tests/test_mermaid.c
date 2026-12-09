@@ -589,6 +589,32 @@ static void test_class(void) {
         CHECK(!ex_diagram_error(g) && find_text(&gv, "Box<T>") && find_text(&gv, "+List<int> items") && find_text(&gv, "+get(T) T"));
         ex_diagram_free(g);
     }
+    {   /* `*` abstract is italic, `$` static underlined; the mark is not drawn (ISSUES 68) */
+        ExDiagram *g = parse("classDiagram\nclass Shape {\n  +int count$\n  +area() double*\n  +make()$ Shape\n  +name\n}\nShape : +draw()*");
+        View gv = view(g);
+        const ExDItem *cnt = find_text(&gv, "+int count"), *area = find_text(&gv, "+area() double"), *mk = find_text(&gv, "+make() Shape"), *nm = find_text(&gv, "+name"), *dr = find_text(&gv, "+draw()");
+        CHECK(!ex_diagram_error(g) && cnt && area && nm && dr && mk);
+        CHECK(cnt && cnt->bold == EXD_TEXT_UNDERLINE && area && area->bold == EXD_TEXT_ITALIC && nm && nm->bold == 0 && dr && dr->bold == EXD_TEXT_ITALIC);
+        CHECK(mk && mk->bold == EXD_TEXT_UNDERLINE && find_text(&gv, "+make()$ Shape") == NULL);   /* the mark right after `)` */
+        CHECK(find_text(&gv, "+int count$") == NULL && find_text(&gv, "+area() double*") == NULL);
+        ex_diagram_free(g);
+    }
+    {   /* notes (ISSUES 68): `note for` is a note box above its class with a dashed line to it, `\n` breaks its line; a free note stands alone */
+        ExDiagram *g = parse("classDiagram\nclass Duck\nclass Egg\nDuck --> Egg\nnote for Duck \"can fly\\ncan swim\"\nnote \"From Duck till Zebra\"");
+        View gv = view(g);
+        const ExDItem *duck = node_box(&gv, "Duck"), *t = find_text(&gv, "can fly\ncan swim"), *free_t = find_text(&gv, "From Duck till Zebra"), *nb = NULL;
+        int notes = 0, dashed = 0;
+        CHECK(!ex_diagram_error(g) && duck && t && free_t);
+        for (i = 0; i < gv.n; i++) {
+            const ExDItem *it = &gv.it[i];
+            if (it->kind == EXD_RECT && it->fill == EXD_C_NOTE_FILL) { notes++; if (t && inside(it, t->x, t->y, 0.01f)) nb = it; }
+            if (it->kind == EXD_LINE && it->dash == 1 && it->head_end == 0 && it->head_start == 0) dashed++;
+        }
+        CHECK(notes == 2 && dashed == 1 && nb);
+        if (nb && duck) CHECK(nb->y + nb->h < duck->y);                    /* above the class */
+        ex_diagram_free(g);
+        CHECK(has_error("classDiagram\nnote for") && has_error("classDiagram\nnote unquoted") && no_error("classDiagram\nnote \"alone\""));
+    }
     CHECK(no_error("classDiagram\nclass A[\"Shown name\"]\nA : +x"));
     CHECK(has_error("classDiagram\nclass") && has_error("classDiagram\nA <|-- ") && has_error("classDiagram\nA \"1 --> B") && has_error("classDiagram\nclass A {\n+x")
           && has_error("classDiagram\nA ?? B") && has_error("classDiagram\nA --> B extra") && has_error("classDiagram\ndirection XX"));
@@ -628,6 +654,32 @@ static void test_state(void) {
         CHECK(dashed == 1);
     }
     ex_diagram_free(d);
+    {   /* `--` splits a composite into concurrent regions: each has its own start, they are side by side with a dashed line between (ISSUES 68) */
+        ExDiagram *g = parse("stateDiagram-v2\n[*] --> Active\nstate Active {\n  [*] --> NumOff\n  NumOff --> NumOn\n  --\n  [*] --> CapsOff\n  CapsOff --> CapsOn\n}");
+        View gv = view(g);
+        const ExDItem *a = node_box(&gv, "NumOff"), *b = node_box(&gv, "CapsOff"), *pan = NULL;
+        int starts = 0, divs = 0;
+        CHECK(!ex_diagram_error(g) && a && b);
+        for (i = 0; i < gv.n; i++) {
+            const ExDItem *it = &gv.it[i];
+            if (it->kind == EXD_ELLIPSE && it->fill == EXD_C_LINE) starts++;
+            if (it->kind == EXD_ROUND && it->fill == EXD_C_PANEL) pan = it;
+        }
+        CHECK(starts == 3);   /* the diagram's and one for each region */
+        for (i = 0; i < gv.n; i++) {
+            const ExDItem *it = &gv.it[i];
+            if (it->kind == EXD_LINE && it->dash == 1 && it->npt == 2 && it->stroke == EXD_C_NODE_STROKE && fabsf(gv.pts[it->pt0] - gv.pts[it->pt0 + 2]) < 0.01f) {
+                float xdiv = gv.pts[it->pt0];
+                divs++;
+                if (a && b) CHECK(a->x + a->w < xdiv && xdiv < b->x);   /* between the regions */
+                if (pan) CHECK(inside(pan, xdiv, gv.pts[it->pt0 + 1], 0.01f) && inside(pan, xdiv, gv.pts[it->pt0 + 3], 0.01f));
+            }
+        }
+        CHECK(divs == 1 && pan);
+        if (a && b) CHECK(a->x + a->w < b->x && fabsf(a->y - b->y) < 0.01f);
+        ex_diagram_free(g);
+        CHECK(no_error("stateDiagram-v2\nstate A {\n  [*] --> X\n  --\n  --\n  [*] --> Y\n}\nstate B {\n direction LR\n [*] --> P\n --\n [*] --> Q\n}\n--\nA --> B"));
+    }
     CHECK(no_error("stateDiagram\n[*] --> A\nA --> B : go\nB --> [*]\nstate \"Long name\" as L\nL --> A\nstate F <<fork>>\nA --> F\nF --> B\nnote left of A\n  two\n  lines\nend note"));
     CHECK(has_error("stateDiagram-v2\n[*] --> [*]") && has_error("stateDiagram-v2\nstate X {\n[*] --> A") && has_error("stateDiagram-v2\n}") && has_error("stateDiagram-v2\nnote right of A\ntext")
           && has_error("stateDiagram-v2\nA -> B") && has_error("stateDiagram-v2\nstate X <<weird>>") && has_error("stateDiagram-v2\nA --> ") && has_error("stateDiagram-v2\nnote above A : x"));

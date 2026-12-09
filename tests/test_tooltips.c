@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 
 #include "exhaust_ui.h"
+#include "exhaust_statusbar.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -260,6 +261,36 @@ int main(void) {
     CHECK(ex_ui_tooltip_text(ui) == NULL && find(r, bg, 0).n == 0);
 
     ex_widget_free(root);
+
+    {   /* ISSUES 115: the status bar's message, cut short at a narrow window, says all of itself; a message that fits says nothing */
+        const char *msg = "A long message of the status bar that is much wider than the narrow window it is shown in, so it is cut with an ellipsis";
+        ExStatusBar *sb = ex_statusbar_create(ui);
+        ExWidget *page = ex_widget_box(ui, 1, "page"), *fill = ex_widget_box(ui, 0, "fill"), *ml;
+        page->width = ex_size_grow(); page->height = ex_size_grow();
+        fill->width = ex_size_grow(); fill->height = ex_size_grow();
+        ex_widget_add(page, fill);
+        ex_widget_add(page, ex_statusbar_widget(sb));
+        ml = ex_statusbar_message_label(sb);
+        ex_statusbar_message(sb, msg);
+        ex_ui_layout(ui, page, 300, H);
+        draw(ui, r, page, &dark);                                            /* the tick cuts what is drawn to the room */
+        ex_ui_layout(ui, page, 300, H);
+        CHECK(ml->text && strlen(ml->text) < strlen(msg));
+        ex_ui_pointer_moved(ui, page, ml->x + 20.0f, cy(ml));
+        draw(ui, r, page, &dark);
+        CHECK(ex_ui_tooltip_text(ui) && !strcmp(ex_ui_tooltip_text(ui), msg));
+        ex_ui_pointer_moved(ui, page, 150.0f, 10.0f);
+        draw(ui, r, page, &dark);
+        CHECK(ex_ui_tooltip_text(ui) == NULL);
+        ex_statusbar_message(sb, "Short");
+        ex_ui_layout(ui, page, 300, H);
+        draw(ui, r, page, &dark);
+        ex_ui_pointer_moved(ui, page, ml->x + 10.0f, cy(ml));
+        draw(ui, r, page, &dark);
+        CHECK(ex_ui_tooltip_text(ui) == NULL);
+        ex_widget_free(page);
+        ex_statusbar_free(sb);
+    }
     ex_ui_free(ui);
     ex_renderer_destroy(r);
     ex_theme_free(&dark); ex_theme_free(&light);

@@ -432,7 +432,7 @@ static int l_editor_cursor(lua_State *L) {
     int ok; Req *r;
     need(L, "editor.read");
     r = editor_get(L, &ok);
-    if (ok) lua_pushinteger(L, (lua_Integer)r->n2); else lua_pushnil(L);
+    if (ok && r->n2 != (size_t)-1) lua_pushinteger(L, (lua_Integer)r->n2); else lua_pushnil(L);   /* a note in reading mode has no caret */
     free_req(r);
     return 1;
 }

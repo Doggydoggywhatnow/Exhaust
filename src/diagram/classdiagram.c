@@ -1,6 +1,8 @@
 /* Mermaid class diagrams (6d-iii): classes with annotations, attributes and methods (in a `{ }` body or as `Name : member` lines), the relations `<|--`
  * `*--` `o--` `-->` `..>` `..|>` `--` `..` and their mirror images with cardinalities and a label, `direction`. Laid out with the layered layout: the class
- * written on the left of a relation is above the one on the right, so a parent written first is on top. */
+ * written on the left of a relation is above the one on the right, so a parent written first is on top. A member ending in `*` (abstract) is
+ * drawn in italic, one ending in `$` (static) underlined. `note for A "text"` is a note box above A, tied to it by a dashed line; `note "text"`
+ * stands on its own. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,9 +10,10 @@
 
 #include "diagram_internal.h"
 
-typedef struct CClass { char *id, *label, *annot, *cls; DgStyle own; char **attrs, **meths; int na, nm, capa, capm; float w, h, nameh; } CClass;
+typedef struct CClass { char *id, *label, *annot, *cls; DgStyle own; char **attrs, **meths; unsigned char *af, *mf; int na, nm, capa, capm; float w, h, nameh; } CClass;   /* af, mf: EXD_TEXT_* of each member */
 typedef struct CRel { int a, b, dash, hs, he; char *label, *ca, *cb; } CRel;
-typedef struct CC { ExDiagram *d; CClass *c; int nc; CRel *r; int nr, capr; int dir, in_body, ns_depth; DgClasses cls; } CC;
+typedef struct CNote { char *text; int target; } CNote;   /* `note for A "text"` (target A) or `note "text"` (-1) */
+typedef struct CC { ExDiagram *d; CClass *c; int nc; CRel *r; int nr, capr; CNote *notes; int nnotes; int dir, in_body, ns_depth; DgClasses cls; } CC;
 
 static int is_id_char(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80 || c == '~' || c == '.' ; }
 
@@ -53,18 +56,49 @@ static int class_for(CC *c, const char *id, size_t n) {
     return c->nc++;
 }
 
+/* A member ending in `*` is abstract (drawn in italic), one ending in `$` is static (underlined): `someMethod()*`, `someMethod() int$`, `String field$`;
+ * a method's mark can also follow its `)`: `someMethod()$ int`.
+ * The mark is not part of the text that is drawn. */
 static void add_member(CClass *k, const char *s, size_t n) {
     char *m;
+    unsigned char f = 0;
     while (n && (*s == ' ' || *s == '\t')) { s++; n--; }
     while (n && (s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
+    if (n > 1 && (s[n - 1] == '*' || s[n - 1] == '$')) {
+        f = s[n - 1] == '*' ? EXD_TEXT_ITALIC : EXD_TEXT_UNDERLINE;
+        n--;
+        while (n && (s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
+    }
     if (!n) return;
     m = generic(s, n);
     if (!m) return;
+    if (!f) {   /* Mermaid also reads the mark right after a method's `)`: `make()$ Shape` */
+        char *close = strrchr(m, ')');
+        if (close && strchr(m, '(') && (close[1] == '$' || close[1] == '*')) { f = close[1] == '*' ? EXD_TEXT_ITALIC : EXD_TEXT_UNDERLINE; memmove(close + 1, close + 2, strlen(close + 2) + 1); }
+    }
     if (strchr(m, '(')) {
-        if (k->nm == k->capm) { int nc = k->capm ? k->capm * 2 : 4; char **t = realloc(k->meths, (size_t)nc * sizeof *t); if (!t) { free(m); return; } k->meths = t; k->capm = nc; }
+        if (k->nm == k->capm) {
+            int nc = k->capm ? k->capm * 2 : 4;
+            char **t = realloc(k->meths, (size_t)nc * sizeof *t);
+            unsigned char *tf;
+            if (!t) { free(m); return; }
+            k->meths = t;
+            if (!(tf = realloc(k->mf, (size_t)nc))) { free(m); return; }
+            k->mf = tf; k->capm = nc;
+        }
+        k->mf[k->nm] = f;
         k->meths[k->nm++] = m;
     } else {
-        if (k->na == k->capa) { int nc = k->capa ? k->capa * 2 : 4; char **t = realloc(k->attrs, (size_t)nc * sizeof *t); if (!t) { free(m); return; } k->attrs = t; k->capa = nc; }
+        if (k->na == k->capa) {
+            int nc = k->capa ? k->capa * 2 : 4;
+            char **t = realloc(k->attrs, (size_t)nc * sizeof *t);
+            unsigned char *tf;
+            if (!t) { free(m); return; }
+            k->attrs = t;
+            if (!(tf = realloc(k->af, (size_t)nc))) { free(m); return; }
+            k->af = tf; k->capa = nc;
+        }
+        k->af[k->na] = f;
         k->attrs[k->na++] = m;
     }
 }
@@ -163,7 +197,31 @@ static void statement(CC *c, const char *s, size_t n) {
         }
         return;
     }
-    if (kw(s, n, "note") || kw(s, n, "click") || kw(s, n, "callback") || kw(s, n, "link") || kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "title")) return;
+    if (kw(s, n, "note")) {   /* `note for Name "text"`, `note "text"`; `\n` in the text is a line break (ISSUES 68) */
+        size_t q = 4, nst = 0, nl = 0;
+        int target = -1;
+        char *t, *o;
+        CNote *nn;
+        while (q < n && s[q] == ' ') q++;
+        if (n - q > 4 && !strncmp(s + q, "for ", 4)) {
+            q += 4;
+            while (q < n && s[q] == ' ') q++;
+            if (!name_at(s, n, &q, &nst, &nl)) { dg_fail(c->d, "a note needs a class: note for Name \"text\""); return; }
+            if ((target = class_for(c, s + nst, nl)) < 0) return;
+            while (q < n && s[q] == ' ') q++;
+        }
+        if (q >= n || s[q] != '"' || s[n - 1] != '"' || n - q < 2) { dg_fail(c->d, "the text of a note is written in quotes"); return; }
+        if (c->nnotes >= 100) { dg_fail(c->d, "more than 100 notes"); return; }
+        t = dg_clean_label(s + q, n - q);
+        if (!t) { dg_fail(c->d, "out of memory"); return; }
+        for (o = t; *o; o++) if (o[0] == '\\' && o[1] == 'n') { o[0] = '\n'; memmove(o + 1, o + 2, strlen(o + 2) + 1); }
+        nn = realloc(c->notes, (size_t)(c->nnotes + 1) * sizeof *nn);
+        if (!nn) { free(t); dg_fail(c->d, "out of memory"); return; }
+        c->notes = nn;
+        c->notes[c->nnotes].text = t; c->notes[c->nnotes].target = target; c->nnotes++;
+        return;
+    }
+    if (kw(s, n, "click") || kw(s, n, "callback") || kw(s, n, "link") || kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "title")) return;
     if (kw(s, n, "class")) {
         size_t q = 5, e;
         int idx;
@@ -235,8 +293,8 @@ int dg_class(ExDiagram *d, DgLines *L) {
     c.d = d; c.in_body = -1;
     while (!d->has_err && dg_next_line(L, &line, &ln)) statement(&c, line, ln);
     if (!d->has_err && c.in_body >= 0) dg_fail(d, "a class body is not closed with }");
-    if (!d->has_err && c.nc == 0) { d->w = d->h = 2.0f; }
-    if (d->has_err || c.nc == 0) goto done;
+    if (!d->has_err && c.nc == 0 && c.nnotes == 0) { d->w = d->h = 2.0f; }
+    if (d->has_err || (c.nc == 0 && c.nnotes == 0)) goto done;
     for (i = 0; i < c.nc; i++) {
         CClass *k = &c.c[i];
         float tw, th, w;
@@ -253,11 +311,17 @@ int dg_class(ExDiagram *d, DgLines *L) {
         if (!k->na && !k->nm) k->h += 0.5f;
         k->w = w < 5.0f ? 5.0f : w;
     }
-    g.nn = c.nc; g.ne = c.nr; g.dir = c.dir; g.nodesep = 2.2f; g.ranksep = 3.0f;
-    g.nodes = calloc((size_t)c.nc, sizeof *g.nodes);
-    g.edges = calloc((size_t)(c.nr ? c.nr : 1), sizeof *g.edges);
+    g.nn = c.nc + c.nnotes; g.ne = c.nr; g.dir = c.dir; g.nodesep = 2.2f; g.ranksep = 3.0f;
+    g.nodes = calloc((size_t)g.nn, sizeof *g.nodes);
+    g.edges = calloc((size_t)(c.nr + c.nnotes ? c.nr + c.nnotes : 1), sizeof *g.edges);
     if (!g.nodes || !g.edges) { dg_fail(d, "out of memory"); goto done; }
     for (i = 0; i < c.nc; i++) { g.nodes[i].w = c.c[i].w; g.nodes[i].h = c.c[i].h; }
+    for (i = 0; i < c.nnotes; i++) {   /* a note is a node of its own, above the class it is for, tied to it by a dashed line */
+        float tw, th;
+        dg_text_size(d, c.notes[i].text, strlen(c.notes[i].text), 0.95f, &tw, &th);
+        g.nodes[c.nc + i].w = tw + 1.4f; g.nodes[c.nc + i].h = th + 0.8f;
+        if (c.notes[i].target >= 0) { g.edges[g.ne].a = c.nc + i; g.edges[g.ne].b = c.notes[i].target; g.edges[g.ne].minlen = 1; g.ne++; }
+    }
     for (i = 0; i < c.nr; i++) {
         g.edges[i].a = c.r[i].a; g.edges[i].b = c.r[i].b; g.edges[i].minlen = 1;
         if (c.r[i].label) { float tw, th; dg_text_size(d, c.r[i].label, strlen(c.r[i].label), 0.9f, &tw, &th); g.edges[i].lw = tw + 0.6f; g.edges[i].lh = th + 0.3f; }
@@ -285,6 +349,15 @@ int dg_class(ExDiagram *d, DgLines *L) {
             }
         }
     }
+    for (i = c.nr; i < g.ne; i++) dg_edge_line(d, &g, i, EXD_RECT, EXD_RECT, EXD_C_LINE, 1, 0, 0);
+    for (i = 0; i < c.nnotes; i++) {
+        const LgNode *nd = &g.nodes[c.nc + i];
+        const char *t = c.notes[i].text, *q;
+        int lines = 1;
+        for (q = t; *q; q++) if (*q == '\n') lines++;
+        dg_box(d, EXD_RECT, nd->x - nd->w / 2.0f, nd->y - nd->h / 2.0f, nd->w, nd->h, EXD_C_NOTE_FILL, EXD_C_NODE_STROKE);
+        dg_label(d, nd->x, nd->y - (float)(lines - 1) * 1.25f * 0.95f / 2.0f, t, strlen(t), 0, 0.95f, EXD_C_TEXT, 0);
+    }
     for (i = 0; i < c.nc; i++) {
         const CClass *k = &c.c[i];
         float x = g.nodes[i].x - k->w / 2.0f, y = g.nodes[i].y - k->h / 2.0f, yy = y;
@@ -303,11 +376,11 @@ int dg_class(ExDiagram *d, DgLines *L) {
             float ln2[4];
             if (k->na || k->nm) { ln2[0] = x; ln2[1] = yy; ln2[2] = x + k->w; ln2[3] = yy; dg_line(d, ln2, 2, EXD_C_NODE_STROKE, 0, 0, 0); }
             if (k->na) {
-                for (j = 0; j < k->na; j++) dg_label(d, x + 0.8f, yy + 0.35f + (float)j * 1.3f + 0.65f, k->attrs[j], strlen(k->attrs[j]), 1, 1.0f, EXD_C_TEXT, 0);
+                for (j = 0; j < k->na; j++) dg_label(d, x + 0.8f, yy + 0.35f + (float)j * 1.3f + 0.65f, k->attrs[j], strlen(k->attrs[j]), 1, 1.0f, EXD_C_TEXT, k->af[j]);
                 yy += (float)k->na * 1.3f + 0.7f;
                 if (k->nm) { ln2[0] = x; ln2[1] = yy; ln2[2] = x + k->w; ln2[3] = yy; dg_line(d, ln2, 2, EXD_C_NODE_STROKE, 0, 0, 0); }
             }
-            for (j = 0; j < k->nm; j++) dg_label(d, x + 0.8f, yy + 0.35f + (float)j * 1.3f + 0.65f, k->meths[j], strlen(k->meths[j]), 1, 1.0f, EXD_C_TEXT, 0);
+            for (j = 0; j < k->nm; j++) dg_label(d, x + 0.8f, yy + 0.35f + (float)j * 1.3f + 0.65f, k->meths[j], strlen(k->meths[j]), 1, 1.0f, EXD_C_TEXT, k->mf[j]);
         }
         if (sty.has && b0 < d->n) {   /* the style: the box, every text in it (their weight stays) and the dividing lines */
             DgStyle textonly = sty;
@@ -327,10 +400,11 @@ done:
         free(c.c[i].id); free(c.c[i].label); free(c.c[i].annot); free(c.c[i].cls);
         for (j = 0; j < c.c[i].na; j++) free(c.c[i].attrs[j]);
         for (j = 0; j < c.c[i].nm; j++) free(c.c[i].meths[j]);
-        free(c.c[i].attrs); free(c.c[i].meths);
+        free(c.c[i].attrs); free(c.c[i].meths); free(c.c[i].af); free(c.c[i].mf);
     }
     for (i = 0; i < c.nr; i++) { free(c.r[i].label); free(c.r[i].ca); free(c.r[i].cb); }
-    free(c.c); free(c.r);
+    for (i = 0; i < c.nnotes; i++) free(c.notes[i].text);
+    free(c.c); free(c.r); free(c.notes);
     dg_classes_free(&c.cls);
     return d->has_err ? -1 : 0;
 }

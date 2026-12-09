@@ -16,6 +16,7 @@ typedef struct ExPdfExportOptions {
     const char *margin;         /* "default", "minimal" or "none" */
     int downscale_percent;      /* 10 to 200; 100 is the normal size */
     int include_title;          /* the file name as a heading above the note */
+    int page_numbers;           /* `n / N` at the foot of each page (2026-12-09) */
 } ExPdfExportOptions;
 
 typedef struct ExPdfExportIn {

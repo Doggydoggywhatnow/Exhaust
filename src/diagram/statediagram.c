@@ -1,5 +1,6 @@
 /* Mermaid state diagrams (6d-iii): `stateDiagram` and `stateDiagram-v2` with states, descriptions, `[*]` start and end points, transitions with labels,
- * composite states (`state X { ... }`, laid out on their own and put in a box in the parent), `<<choice>>`, `<<fork>>` and `<<join>>`, notes and `direction`.
+ * composite states (`state X { ... }`, laid out on their own and put in a box in the parent; `--` splits one into concurrent regions drawn side by side
+ * with a dashed line between), `<<choice>>`, `<<fork>>` and `<<join>>`, notes and `direction`.
  * A transition between states of different composites is drawn at the level where their composites meet, to the outline of the composite. */
 #include <math.h>
 #include <stdio.h>
@@ -11,7 +12,7 @@
 enum { K_STATE, K_START, K_END, K_CHOICE, K_FORK, K_NOTE };
 typedef struct SState { char *id, *label, *cls; DgStyle own; int kind, scope, child; char **desc; int nd, capd; float w, h; ExDiagram *sub; float subw, subh; } SState;
 typedef struct STrans { int a, b, dashed, arrow; char *label; } STrans;
-typedef struct SScope { int owner, parent; int start, end; } SScope;
+typedef struct SScope { int owner, parent; int start, end; int next; } SScope;   /* next: the composite's next concurrent region (`--`), or -1 */
 typedef struct SC {
     ExDiagram *d;
     SState *s; int ns;
@@ -55,7 +56,7 @@ static int new_scope(SC *c, int owner) {
     SScope *t = realloc(c->sc, (size_t)(c->nsc + 1) * sizeof *t);
     if (!t) { dg_fail(c->d, "out of memory"); return -1; }
     c->sc = t;
-    c->sc[c->nsc].owner = owner; c->sc[c->nsc].parent = c->cur; c->sc[c->nsc].start = c->sc[c->nsc].end = -1;
+    c->sc[c->nsc].owner = owner; c->sc[c->nsc].parent = c->cur; c->sc[c->nsc].start = c->sc[c->nsc].end = -1; c->sc[c->nsc].next = -1;
     return c->nsc++;
 }
 
@@ -152,7 +153,17 @@ static void statement(SC *c, const char *s, size_t n) {
         }
         return;
     }
-    if (kw(s, n, "click") || kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "hide") || kw(s, n, "scale") || (n == 2 && s[0] == '-' && s[1] == '-')) return;
+    if (n == 2 && s[0] == '-' && s[1] == '-') {   /* a concurrent region of the composite: its own [*] start and end, drawn beside the others */
+        int cur = c->cur, owner, parent, r;
+        if (cur == 0) return;   /* outside a composite Mermaid ignores it */
+        owner = c->sc[cur].owner; parent = c->sc[cur].parent;
+        if ((r = new_scope(c, owner)) < 0) return;
+        c->sc[r].parent = parent;
+        c->sc[cur].next = r;
+        c->cur = r;
+        return;
+    }
+    if (kw(s, n, "click") || kw(s, n, "accTitle") || kw(s, n, "accDescr") || kw(s, n, "hide") || kw(s, n, "scale")) return;
     if (n == 1 && s[0] == '}') {
         if (c->cur == 0) { dg_fail(c->d, "} without a composite state"); return; }
         c->cur = c->sc[c->cur].parent;
@@ -301,7 +312,35 @@ static int layout_scope(SC *c, int scope, ExDiagram *out, int dir) {
             ExDiagram *sub = calloc(1, sizeof *sub);
             if (!sub) { dg_fail(c->d, "out of memory"); goto done; }
             sub->font = c->d->font;
-            if (layout_scope(c, st->child, sub, dir)) { ex_diagram_free(sub); goto done; }
+            if (c->sc[st->child].next < 0) {
+                if (layout_scope(c, st->child, sub, dir)) { ex_diagram_free(sub); goto done; }
+            } else {   /* concurrent regions: each laid out on its own, side by side (one above the other when the flow is left to right), a dashed line between */
+                int r, across = dir == 2 || dir == 3, nparts = 0;
+                float off = 0.0f, extent = 0.0f, gap = 1.6f, divs[2 * 64];
+                for (r = st->child; r >= 0; r = c->sc[r].next) {
+                    ExDiagram *part = calloc(1, sizeof *part);
+                    if (!part) { dg_fail(c->d, "out of memory"); ex_diagram_free(sub); goto done; }
+                    part->font = c->d->font;
+                    if (layout_scope(c, r, part, dir)) { ex_diagram_free(part); ex_diagram_free(sub); goto done; }
+                    if (part->n) {
+                        if (nparts && nparts <= 64) divs[nparts - 1] = off - gap / 2.0f;
+                        dg_append(sub, part, across ? 0.0f : off, across ? off : 0.0f);
+                        off += (across ? part->h : part->w) + gap;
+                        if ((across ? part->w : part->h) > extent) extent = across ? part->w : part->h;
+                        nparts++;
+                    }
+                    ex_diagram_free(part);
+                }
+                for (r = 0; r + 1 < nparts && r < 64; r++) {
+                    float ln2[4];
+                    if (across) { ln2[0] = 0.0f; ln2[1] = divs[r]; ln2[2] = extent; ln2[3] = divs[r]; }
+                    else { ln2[0] = divs[r]; ln2[1] = 0.0f; ln2[2] = divs[r]; ln2[3] = extent; }
+                    dg_line(sub, ln2, 2, EXD_C_NODE_STROKE, 1, 0, 0);
+                }
+                sub->w = across ? extent : (nparts ? off - gap : 2.0f);
+                sub->h = across ? (nparts ? off - gap : 2.0f) : extent;
+                if (sub->has_err) { dg_fail(c->d, "%s", sub->err); ex_diagram_free(sub); goto done; }
+            }
             st->sub = sub;
             {
                 float tw, th;

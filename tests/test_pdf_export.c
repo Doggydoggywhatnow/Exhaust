@@ -137,9 +137,36 @@ int main(int argc, char **argv) {
             f = flat(chk.text ? chk.text : "");
             CHECK(strstr(f, "Line 0 of") && strstr(f, "Line 2500 of") && strstr(f, "Line 4999 of") && strstr(f, "Section 19"));
             CHECK(count(out.pdf, out.len, "/Dest [") == 20 && count(out.pdf, out.len, "/Type /Outlines /First") == 1);   /* 20 sections, all at the top level */
+            CHECK(strstr(f, " / ") == NULL);                                  /* no page numbers unless asked */
             free(f);
             ex_pdfw_check_free(&chk);
             ex_pdf_export_free(&out);
+        }
+        {   /* ISSUES 73: page numbers, `n / N` on every page, in order */
+            ExPdfExportOptions o3 = opt;
+            o3.page_numbers = 1;
+            export_it(big, n, o3, "Long", &out);
+            if (out.pdf) {
+                int pages = out.pages, k;
+                char want[40];
+                const char *pos;
+                CHECK(ex_pdfw_check(out.pdf, out.len, &chk) == 0 && chk.ok);
+                f = flat(chk.text ? chk.text : "");
+                pos = f;
+                for (k = 1; k <= pages; k++) {
+                    const char *q;
+                    snprintf(want, sizeof want, "%d / %d", k, pages);
+                    q = strstr(pos, want);
+                    if (!q) fprintf(stderr, "page number missing: [%s]\n", want);
+                    CHECK(q != NULL);
+                    if (q) pos = q + strlen(want);
+                }
+                snprintf(want, sizeof want, "%d / %d", pages + 1, pages);
+                CHECK(strstr(f, want) == NULL);
+                free(f);
+                ex_pdfw_check_free(&chk);
+                ex_pdf_export_free(&out);
+            }
         }
         free(big);
     }

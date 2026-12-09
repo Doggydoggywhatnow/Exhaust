@@ -1,0 +1,44 @@
+title: a plugin reads the text of a note shown in reading mode; it has no selection or caret there, and replacing the whole text works (ISSUES 79)
+open: Home.md
+file: Home.md
+| # Home
+|
+| Reading text.
+file: .exhaust/settings.ini
+| [plugins]
+| allow = true
+file: .exhaust/plugins.ini
+| [plugin.reader]
+| enabled = true
+| approved = commands.register,vault.write,editor.read,editor.write
+| version = 1.0.0
+file: .exhaust/plugins/reader/manifest.ini
+| [plugin]
+| id = reader
+| name = Reader
+| version = 1.0.0
+| api = 1
+| author = QA
+| description = Reads the open note
+| permissions = commands.register, vault.write, editor.read, editor.write
+file: .exhaust/plugins/reader/main.lua
+| exhaust.commands.register('read', 'Read the note', function()
+|   local t = exhaust.editor.text()
+|   exhaust.vault.write('Out.md', 'text=' .. tostring(t) .. '|sel=' .. tostring(exhaust.editor.selection()) .. '|cursor=' .. tostring(exhaust.editor.cursor()) .. '|path=' .. tostring(exhaust.editor.path()))
+| end)
+| exhaust.commands.register('swap', 'Swap the text', function()
+|   exhaust.editor.set_text('# Home\n\nSwapped.\n')
+| end)
+script:
+wait-for edit:Home.md 5000
+wait 1500
+key mod+e
+within 2000 expect-mode reading
+command plugin.reader.read
+within 5000 expect-file Out.md
+expect-file-has Out.md "text=# Home"
+expect-file-has Out.md "Reading text."
+expect-file-has Out.md "|sel=nil|cursor=nil|path=Home.md"
+command plugin.reader.swap
+within 5000 expect-file-is Home.md "# Home\n\nSwapped.\n"
+within 3000 expect-value-has label:Home.md "Swapped."

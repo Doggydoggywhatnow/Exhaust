@@ -285,7 +285,8 @@ static void line_item(Dc *c, const ExDiagram *d, const ExDItem *it) {
 }
 
 static void text_item(Dc *c, const ExDiagram *d, const ExDItem *it) {
-    ExFont *font = ex_diagram_font(d), *bold = ex_font_role(ex_renderer_fonts(c->r), EX_FONT_ROLE_TEXT, 1, 0);
+    int want_b = (it->bold & EXD_TEXT_BOLD) != 0, want_i = (it->bold & EXD_TEXT_ITALIC) != 0;
+    ExFont *font = ex_diagram_font(d), *styled = (want_b || want_i) ? ex_font_role(ex_renderer_fonts(c->r), EX_FONT_ROLE_TEXT, want_b, want_i) : NULL;
     const char *s = ex_diagram_text(d, it);
     float size = c->scale * (it->size > 0 ? it->size : 1.0f), pitch = 1.25f * (it->size > 0 ? it->size : 1.0f) * c->em;
     float x = c->x0 + it->x * c->em, yc = c->y0 + it->y * c->em;
@@ -296,7 +297,7 @@ static void text_item(Dc *c, const ExDiagram *d, const ExDItem *it) {
         ExColor back = col(c, it->fill), a = col(c, EXD_C_TEXT), b = col(c, EXD_C_LABEL_BG);
         color = contrast(a, back) >= contrast(b, back) ? a : b;
     }
-    ExFont *f = it->bold && bold ? bold : font;
+    ExFont *f = styled ? styled : font;
     if (ex_text_metrics(c->r, f, size, &m)) return;
     while (pos <= len) {
         size_t e = pos;
@@ -306,6 +307,10 @@ static void text_item(Dc *c, const ExDiagram *d, const ExDItem *it) {
         {
             float lx = it->align == 1 ? x : (it->align == 2 ? x - w : x - w / 2.0f);
             ex_text_draw(c->r, f, size, lx, yc - (float)m.line_height / 2.0f, s + pos, e - pos, color);
+            if (it->bold & EXD_TEXT_UNDERLINE) {   /* a static member: a line under the text, below the baseline */
+                float th = size / 14.0f < 1.0f ? 1.0f : size / 14.0f, uy = yc - (float)m.line_height / 2.0f + (float)m.ascent + th;
+                ex_fill_rect(c->r, lx, uy, w, th, color);
+            }
         }
         yc += pitch;
         if (e >= len) break;

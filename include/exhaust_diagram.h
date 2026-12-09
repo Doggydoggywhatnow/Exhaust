@@ -48,9 +48,12 @@ typedef enum ExDHead {
     EXD_H_CIRCLE_PLUS                 /* a circle with a plus: a requirement that contains another (2026-12-07) */
 } ExDHead;
 
+/* ExDItem.bold of a TEXT item is a set of bits (2026-12-09: a class member's `*` abstract and `$` static marks) */
+enum { EXD_TEXT_BOLD = 1, EXD_TEXT_ITALIC = 2, EXD_TEXT_UNDERLINE = 4 };
+
 typedef struct ExDItem {
     uint8_t kind, fill, stroke, dash;            /* dash: 0 solid, 1 dashed, 2 dotted */
-    uint8_t head_end, head_start, align, bold;   /* align: 0 centered, 1 left, 2 right */
+    uint8_t head_end, head_start, align, bold;   /* align: 0 centered, 1 left, 2 right; bold: EXD_TEXT_* bits */
     float x, y, w, h;
     float width;                                  /* stroke width in em */
     float a0, a1;
