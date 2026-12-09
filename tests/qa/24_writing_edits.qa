@@ -1,4 +1,4 @@
-title: writing edits: ** around a selection and its undo steps, a pair removed by Backspace, Tab and Shift+Tab on a list item, Ctrl+Backspace
+title: writing edits: ** around a selection and its undo steps, a pair removed by Backspace, Tab and Shift+Tab on a list item, Ctrl+Backspace (Alt+Backspace on a Mac)
 open: Note.md
 file: Note.md
 | alpha beta gamma
@@ -8,9 +8,9 @@ script:
 wait-for edit:Note.md 5000
 click edit:Note.md
 key mod+home
-key mod+right
-key mod+right
-key shift+mod+left
+key word+right
+key word+right
+key shift+word+left
 type "*"
 type "*"
 within 2000 expect-value-has edit:Note.md "alpha **beta** gamma"
@@ -29,7 +29,7 @@ within 2000 expect-value-has edit:Note.md "\n\t- item one\n"
 key shift+tab
 within 2000 expect-value-has edit:Note.md "\n- item one\n"
 type " more words here"
-key mod+backspace
+key word+backspace
 within 2000 expect-value-has edit:Note.md "- item one more words \n"
 key mod+z
 key mod+z

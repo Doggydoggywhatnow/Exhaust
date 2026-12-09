@@ -442,7 +442,7 @@ static void qa_fail(App *a, const char *line, const char *why) {
     script_quit();
 }
 
-/* The modifiers at the start of a script word, each followed by +: ctrl, shift, alt, gui and mod (Ctrl, or Cmd on a Mac). *spec is left at what follows them. */
+/* The modifiers at the start of a script word, each followed by +: ctrl, shift, alt, gui, mod (Ctrl, or Cmd on a Mac) and word (Ctrl, or Alt on a Mac: a move or delete by word). *spec is left at what follows them. */
 static SDL_Keymod script_mods(const char **spec) {
     const char *name = *spec, *plus;
     SDL_Keymod mod = 0;
@@ -452,6 +452,13 @@ static SDL_Keymod script_mods(const char **spec) {
         else if (n == 3 && !strncmp(name, "mod", 3)) {                                 /* the primary key: Ctrl, or Cmd on a Mac */
 #ifdef __APPLE__
             mod |= SDL_KMOD_GUI;
+#else
+            mod |= SDL_KMOD_CTRL;
+#endif
+        }
+        else if (n == 4 && !strncmp(name, "word", 4)) {                                /* moves and deletes by word: Ctrl, or Alt (Option) on a Mac */
+#ifdef __APPLE__
+            mod |= SDL_KMOD_ALT;
 #else
             mod |= SDL_KMOD_CTRL;
 #endif
