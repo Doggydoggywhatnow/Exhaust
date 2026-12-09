@@ -5554,8 +5554,9 @@ int main(int argc, char **argv) {
     if (app.import_job) { ex_importjob_free(app.import_job); app.import_job = NULL; }
     {
         ExMessage m;
-        while (ex_queue_pop(results, &m))
+        while (ex_queue_pop(results, &m))                                       /* what the workers sent while the program was leaving: freed, not read */
             if (m.type == MSG_FONTS_READY) ex_fontdb_free((ExFontDb *)m.payload);
+            else if (m.payload && m.free_payload) m.free_payload(m.payload);   /* a word count that finished as the window closed leaked here (CI sanitizers, 78869c4) */
     }
     ex_queue_destroy(results);
     stop_showing_diff(&app);
