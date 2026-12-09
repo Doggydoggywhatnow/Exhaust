@@ -45,6 +45,8 @@ typedef struct LLine {
     int quote_depth;
     char *text;                  /* a copy of the line's text; the runs point into it */
     int cached, refs;            /* cached: the editor's layout cache owns it (do not free; refs counts who is using it); 0: the caller frees it with ll_free */
+    int ordered;                 /* the runs' ends and right edges never decrease: ll_x_of and ll_offset_at search instead of walking (a long paragraph has many runs) */
+    unsigned long id;            /* a number no other layout of this run of the program has: a wrap made from this layout can be kept by it */
 } LLine;
 
 typedef struct LEnv {

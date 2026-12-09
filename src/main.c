@@ -281,7 +281,7 @@ static void relayout_and_draw(App *a) {
         static int slow_only = -1;
         if (slow_only < 0) { const char *v = getenv("EXHAUST_FRAME_LOG"); slow_only = v && !strcmp(v, "slow"); }      /* EXHAUST_FRAME_LOG=slow: only the frames over the 16 ms budget (without the wait for the screen) */
         if (slow_only && (double)(t3 - t0) * f < 16.0) return;
-        fprintf(stderr, "frame: sync %.1f ms, layout %.1f ms, draw %.1f ms, present %.1f ms\n", (double)(t1 - t0) * f, (double)(t2 - t1) * f, (double)(t3 - t2) * f, (double)(SDL_GetPerformanceCounter() - t3) * f);
+        fprintf(stderr, "frame at %llu ms: sync %.1f ms, layout %.1f ms, draw %.1f ms, present %.1f ms\n", (unsigned long long)SDL_GetTicks(), (double)(t1 - t0) * f, (double)(t2 - t1) * f, (double)(t3 - t2) * f, (double)(SDL_GetPerformanceCounter() - t3) * f);
     }
 }
 
@@ -486,6 +486,7 @@ static void script_step(App *a) {
             if ((*s && *s != '#') || !*g_script.next) break;
         }
     }
+    if (!g_script.pending && getenv("EXHAUST_FRAME_LOG")) fprintf(stderr, "script at %llu ms: %s\n", (unsigned long long)SDL_GetTicks(), line);   /* lines up the frame log with the input */
     {   /* the QA commands first (click by name, expect ..., within ...); the rest below are the old input commands */
         Uint64 next = 0;
         int r;

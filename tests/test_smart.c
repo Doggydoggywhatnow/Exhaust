@@ -156,6 +156,12 @@ static void pairs(void) {
     expect('t', "a\002bc\003d", "$", "a$\002bc\003$d", 1);
     expect('t', "a\002bc\003d", "`", "a`\002bc\003`d", 1);
     expect('t', "a\003bc\002d", "*", "a*\003bc\002*d", 1);           /* a backwards selection stays backwards */
+    /* a mark goes around the text, not the blanks at its ends (`** beta**` is not bold); a bracket takes the selection as it is */
+    expect('t', "alpha\002 beta\003 gamma", "*", "alpha *\002beta\003* gamma", 1);
+    expect('t', "alpha \002beta \003gamma", "=", "alpha =\002beta\003= gamma", 1);
+    expect('t', "a\003\t bc \002d", "*", "a\t *\003bc\002* d", 1);       /* backwards, blanks at both ends */
+    expect('t', "a\002  \003d", "*", "a*\002  \003*d", 1);              /* only blanks: as it is */
+    expect('t', "alpha\002 beta\003 gamma", "(", "alpha(\002 beta\003) gamma", 1);
     /* the marks do nothing without a selection, except the backtick */
     expect('t', "\001", "*", "\001", 0);
     expect('t', "\001", "_", "\001", 0);

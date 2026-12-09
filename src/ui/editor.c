@@ -37,6 +37,11 @@ typedef struct CachedLine {
  * stands for its Markdown tokens), the selections (live preview shows the syntax where the carets are), the size, the scale, the font and the fonts the system offered
  * as a fallback, the mode. Every place that wants a line's x positions used to build it again (and shape its text again): a frame did that two or three times for each
  * line on screen, whether or not anything had changed. */
+/* The rows a line wraps into, kept by the layout they were made from (its id stands for the text, the carets, the size, the font and the mode) and the width:
+ * a frame asked for the rows of every line on screen again, and a long paragraph has thousands of them. */
+#define WRAP_CACHE 16
+typedef struct WCEntry { unsigned long lid, used; size_t line; float avail; size_t *start; float *x; size_t n; } WCEntry;
+
 #define LAYOUT_CACHE 96
 typedef struct LCEntry { LLine *l; size_t line, ls, le; const ExDoc *doc; unsigned long ver, sel, fontgen, used; float size, scale; int mode; uint32_t font; } LCEntry;
 
@@ -75,6 +80,7 @@ struct ExEditor {
     CachedLine cache[CACHE_LINES];
     unsigned long tick;
     LCEntry lc[LAYOUT_CACHE]; unsigned long lc_tick;
+    WCEntry wc[WRAP_CACHE]; unsigned long wc_tick;
     ExEditorStats stats;         /* counts of work done, for the tests that check what a frame costs (counts, not clocks) */
     size_t drag_anchor;
     int dragging;
@@ -183,6 +189,7 @@ static void clear_cache(ExEditor *e) {
     for (i = 0; i < CACHE_LINES; i++)
         if (e->cache[i].valid) { free(e->cache[i].text); ex_shaped_free(&e->cache[i].sh); e->cache[i].valid = 0; }
     for (i = 0; i < LAYOUT_CACHE; i++) if (e->lc[i].l) { ll_free(e->lc[i].l); e->lc[i].l = NULL; }      /* nobody is using a layout when the font, the mode or the document is changed */
+    for (i = 0; i < WRAP_CACHE; i++) { free(e->wc[i].start); free(e->wc[i].x); memset(&e->wc[i], 0, sizeof e->wc[i]); }
 }
 
 static void blocks_free(ExEditor *e);
@@ -918,6 +925,22 @@ static void wrap_line(ExEditor *e, ExRenderer *r, size_t line, WrapLine *w) {
     e->stats.wrap_lines++;
     if (!wrap_active(e) || geom_open(e, r, line, &g) != 0) { size_t st, en, nx; line_range(e, line, &st, &en, &nx); wl_push(w, st, 0.0f); return; }
     avail = wrap_avail(e, r);
+    if (g.ll) {   /* the same layout and width give the same rows */
+        int i;
+        for (i = 0; i < WRAP_CACHE; i++) {
+            WCEntry *c = &e->wc[i];
+            if (c->n && c->lid == g.ll->id && c->line == line && c->avail == avail) {
+                w->start = malloc(c->n * sizeof *w->start); w->x = malloc(c->n * sizeof *w->x);
+                if (!w->start || !w->x) { wl_free(w); break; }
+                memcpy(w->start, c->start, c->n * sizeof *w->start); memcpy(w->x, c->x, c->n * sizeof *w->x);
+                w->n = w->cap = c->n;
+                c->used = ++e->wc_tick;
+                e->stats.wrap_hits++;
+                geom_close(&g);
+                return;
+            }
+        }
+    }
     cur = g.s;
     {   /* the rows after the first of a quote or a list item hang under its text */
         size_t pl = ex_line_hang_prefix(g.t, g.len);
@@ -941,6 +964,18 @@ static void wrap_line(ExEditor *e, ExRenderer *r, size_t line, WrapLine *w) {
         if (wl_push(w, b, geom_x(&g, b) - hang) != 0) break;                    /* the row is drawn hang to the right of the edge */
         cur = b;
         x0 = geom_x(&g, b);
+    }
+    if (g.ll && w->n) {   /* kept in the place used longest ago */
+        int i, v = 0;
+        WCEntry *c;
+        for (i = 1; i < WRAP_CACHE; i++) if (e->wc[i].used < e->wc[v].used) v = i;
+        c = &e->wc[v];
+        free(c->start); free(c->x);
+        c->start = malloc(w->n * sizeof *c->start); c->x = malloc(w->n * sizeof *c->x);
+        if (c->start && c->x) {
+            memcpy(c->start, w->start, w->n * sizeof *c->start); memcpy(c->x, w->x, w->n * sizeof *c->x);
+            c->n = w->n; c->lid = g.ll->id; c->line = line; c->avail = avail; c->used = ++e->wc_tick;
+        } else { free(c->start); free(c->x); memset(c, 0, sizeof *c); }
     }
     geom_close(&g);
 }

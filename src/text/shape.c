@@ -155,8 +155,11 @@ static uint32_t script_tag(hb_script_t s) { return (uint32_t)s; }
 
 /* ---- main entry ---- */
 
+static void span_cache_free(struct ExSpanCache *c);
+
 void ex_shaped_free(ExShaped *s) {
     if (!s) return;
+    span_cache_free(s->spans);
     free(s->glyphs);
     free(s->runs);
     memset(s, 0, sizeof *s);
@@ -330,54 +333,109 @@ static size_t make_spans(const ExShaped *s, Span **out) {
     return n;
 }
 
+/* The spans of a line are made once, by its first caret query, and kept with it: the editor asks for x positions and offsets many times a frame
+ * on the same line (wrapping a long paragraph asks once for each row), and making them again each time cost the whole line each time. When every
+ * span is left to right and their edges only grow (plain text, the usual case), a query is a binary search; otherwise the spans are scanned. */
+struct ExSpanCache {
+    Span *sp;            /* visual order */
+    size_t n;
+    uint32_t *by_cluster;   /* indices of sp sorted by (cluster, index) */
+    int mono;            /* all left to right, x0 and x1 never decrease */
+    int failed;
+};
+
+static void span_cache_free(struct ExSpanCache *c) { if (c) { free(c->sp); free(c->by_cluster); free(c); } }
+
+static const Span *g_sort_sp;
+static int cmp_by_cluster(const void *a, const void *b) {
+    uint32_t i = *(const uint32_t *)a, j = *(const uint32_t *)b;
+    if (g_sort_sp[i].cluster != g_sort_sp[j].cluster) return g_sort_sp[i].cluster < g_sort_sp[j].cluster ? -1 : 1;
+    return i < j ? -1 : i > j;
+}
+
+static struct ExSpanCache *spans_of(const ExShaped *cs) {
+    ExShaped *s = (ExShaped *)cs;                 /* the cache is not part of the line's value */
+    struct ExSpanCache *c;
+    size_t i;
+    if (s->spans) return s->spans->failed ? NULL : s->spans;
+    c = calloc(1, sizeof *c);
+    if (!c) return NULL;
+    s->spans = c;
+    c->n = make_spans(s, &c->sp);
+    if (!c->sp) { c->failed = 1; return NULL; }
+    c->mono = 1;
+    for (i = 0; i < c->n && c->mono; i++)
+        if (c->sp[i].rtl || (i && (c->sp[i].x0 < c->sp[i - 1].x0 || c->sp[i].x1 < c->sp[i - 1].x1))) c->mono = 0;
+    c->by_cluster = malloc((c->n ? c->n : 1) * sizeof *c->by_cluster);
+    if (!c->by_cluster) { c->failed = 1; return NULL; }
+    for (i = 0; i < c->n; i++) c->by_cluster[i] = (uint32_t)i;
+    {   /* a line's clusters are usually in order already: sort only when they are not */
+        int sorted = 1;
+        for (i = 1; i < c->n && sorted; i++) if (c->sp[i].cluster < c->sp[i - 1].cluster) sorted = 0;
+        if (!sorted) { g_sort_sp = c->sp; qsort(c->by_cluster, c->n, sizeof *c->by_cluster, cmp_by_cluster); g_sort_sp = NULL; }
+    }
+    return c;
+}
+
+/* The first position in by_cluster whose cluster is not below `cl`. */
+static size_t lower_cluster(const struct ExSpanCache *c, uint32_t cl) {
+    size_t lo = 0, hi = c->n;
+    while (lo < hi) { size_t mid = lo + (hi - lo) / 2; if (c->sp[c->by_cluster[mid]].cluster < cl) lo = mid + 1; else hi = mid; }
+    return lo;
+}
+
 float ex_shaped_x_for_offset(const ExShaped *s, size_t offset, size_t text_len) {
-    Span *sp;
-    size_t n = make_spans(s, &sp), i, best = (size_t)-1;
+    const struct ExSpanCache *c = spans_of(s);
+    const Span *sp;
+    size_t n, k;
     float x = 0.0f;
-    uint32_t best_cluster = 0;
     int have = 0;
-    if (!sp || n == 0) { free(sp); return s->base_rtl ? s->width : 0.0f; }
-    for (i = 0; i < n; i++)
-        if (sp[i].cluster == offset) { /* leading edge of the cluster that starts here */
-            float cand = sp[i].rtl ? sp[i].x1 : sp[i].x0;
-            if (!have || (sp[i].rtl ? cand > x : cand < x)) x = cand;
+    if (!c || c->n == 0) return s->base_rtl ? s->width : 0.0f;
+    sp = c->sp; n = c->n;
+    if (offset <= 0xffffffffu) {   /* leading edge of the cluster that starts here (the leftmost of a left to right one, the rightmost of a right to left one) */
+        for (k = lower_cluster(c, (uint32_t)offset); k < n && sp[c->by_cluster[k]].cluster == offset; k++) {
+            const Span *p = &sp[c->by_cluster[k]];
+            float cand = p->rtl ? p->x1 : p->x0;
+            if (!have || (p->rtl ? cand > x : cand < x)) x = cand;
             have = 1;
         }
-    if (!have) {
-        /* the end of the text, or inside a cluster: trailing edge of the last cluster before it */
-        for (i = 0; i < n; i++)
-            if (sp[i].cluster < offset || offset >= text_len) {
-                if (best == (size_t)-1 || sp[i].cluster >= best_cluster) { best = i; best_cluster = sp[i].cluster; }
-            }
-        if (best != (size_t)-1) x = sp[best].rtl ? sp[best].x0 : sp[best].x1;
     }
-    free(sp);
+    if (!have) {   /* the end of the text, or inside a cluster: trailing edge of the last cluster before it (the largest cluster, the last of equals) */
+        size_t at = offset >= text_len ? n : lower_cluster(c, offset > 0xffffffffu ? 0xffffffffu : (uint32_t)offset);
+        if (at > 0) { const Span *p = &sp[c->by_cluster[at - 1]]; x = p->rtl ? p->x0 : p->x1; }
+    }
     return x;
 }
 
 size_t ex_shaped_offset_for_x(const ExShaped *s, float x, size_t text_len) {
-    Span *sp;
-    size_t n = make_spans(s, &sp), i, k, result = 0;
-    if (!sp || n == 0) { free(sp); return 0; }
-    /* the cluster that x is in, or the nearest one at either end */
-    {
-        size_t pick = 0;
+    const struct ExSpanCache *c = spans_of(s);
+    const Span *sp;
+    size_t n, i, pick = 0;
+    if (!c || c->n == 0) return 0;
+    sp = c->sp; n = c->n;
+    /* the cluster that x is in, or the nearest one at either end (the first of equally near ones) */
+#define SPAN_D(q) (x < sp[q].x0 ? sp[q].x0 - x : (x > sp[q].x1 ? x - sp[q].x1 : 0.0f))
+    if (c->mono) {
+        size_t lo = 0, hi = n;
+        while (lo < hi) { size_t mid = lo + (hi - lo) / 2; if (sp[mid].x1 < x) lo = mid + 1; else hi = mid; }
+        /* before lo the distance only falls, from lo on it only grows: the nearest is lo or the run of equal spans that ends at lo - 1 */
+        if (lo == n || (lo > 0 && SPAN_D(lo - 1) <= SPAN_D(lo))) {
+            pick = lo - 1;
+            while (pick > 0 && SPAN_D(pick - 1) <= SPAN_D(pick)) pick--;
+        } else pick = lo;
+    } else {
         float best = 1e30f;
-        for (i = 0; i < n; i++) {
-            float d = x < sp[i].x0 ? sp[i].x0 - x : (x > sp[i].x1 ? x - sp[i].x1 : 0.0f);
-            if (d < best) { best = d; pick = i; }
-        }
-        {
-            /* its end in the text: the smallest cluster start above it */
-            size_t start = sp[pick].cluster, end = text_len;
-            float mid = (sp[pick].x0 + sp[pick].x1) / 2.0f;
-            int second_half = x >= mid;
-            for (k = 0; k < n; k++)
-                if (sp[k].cluster > start && sp[k].cluster < end) end = sp[k].cluster;
-            /* in a left to right cluster the second half is nearer its end; right to left is the reverse */
-            result = (sp[pick].rtl ? !second_half : second_half) ? end : start;
-        }
+        for (i = 0; i < n; i++) { float d = SPAN_D(i); if (d < best) { best = d; pick = i; } }
     }
-    free(sp);
-    return result;
+#undef SPAN_D
+    {   /* its end in the text: the smallest cluster start above it */
+        size_t start = sp[pick].cluster, end = text_len, k;
+        float mid = (sp[pick].x0 + sp[pick].x1) / 2.0f;
+        int second_half = x >= mid;
+        k = lower_cluster(c, (uint32_t)start);
+        while (k < n && sp[c->by_cluster[k]].cluster <= start) k++;
+        if (k < n && sp[c->by_cluster[k]].cluster < end) end = sp[c->by_cluster[k]].cluster;
+        /* in a left to right cluster the second half is nearer its end; right to left is the reverse */
+        return (sp[pick].rtl ? !second_half : second_half) ? end : start;
+    }
 }

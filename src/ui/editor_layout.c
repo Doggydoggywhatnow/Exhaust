@@ -327,6 +327,14 @@ LLine *ll_build(const LEnv *env) {
     }
     l->width = x;
     free(c.b);
+    {
+        static unsigned long next_id;      /* the interface thread builds every layout */
+        size_t k;
+        l->id = ++next_id;
+        l->ordered = 1;
+        for (k = 1; k < l->n && l->ordered; k++)
+            if (l->runs[k].e < l->runs[k - 1].e || l->runs[k].x + l->runs[k].w < l->runs[k - 1].x + l->runs[k - 1].w) l->ordered = 0;
+    }
     return l;
 }
 
@@ -340,9 +348,15 @@ void ll_free(LLine *l) {
 }
 
 float ll_x_of(const LLine *l, size_t off) {
-    size_t i;
+    size_t i = 0;
     float x = 0;
-    for (i = 0; i < l->n; i++) {
+    if (l->ordered && l->n > 8) {   /* the first run that ends after off; the ones before it only set x to their right edge */
+        size_t lo = 0, hi = l->n;
+        while (lo < hi) { size_t mid = lo + (hi - lo) / 2; if (off >= l->runs[mid].e) lo = mid + 1; else hi = mid; }
+        if (lo > 0) x = l->runs[lo - 1].x + l->runs[lo - 1].w;
+        i = lo;
+    }
+    for (; i < l->n; i++) {
         const LRun *r = &l->runs[i];
         if (off >= r->e) { x = r->x + r->w; continue; }
         if (off <= r->s) return r->x;
@@ -353,8 +367,13 @@ float ll_x_of(const LLine *l, size_t off) {
 }
 
 size_t ll_offset_at(const LLine *l, float x, size_t ls, size_t le) {
-    size_t i;
-    for (i = 0; i < l->n; i++) {
+    size_t i = 0;
+    if (l->ordered && l->n > 8) {   /* the runs before the first whose right edge is past x cannot be chosen (the last one is chosen only when no other is) */
+        size_t lo = 0, hi = l->n;
+        while (lo < hi) { size_t mid = lo + (hi - lo) / 2; if (x < l->runs[mid].x + l->runs[mid].w) hi = mid; else lo = mid + 1; }
+        i = lo < l->n ? lo : l->n - 1;
+    }
+    for (; i < l->n; i++) {
         const LRun *r = &l->runs[i];
         if (r->w <= 0 && r->kind == LRUN_HIDDEN) continue;
         if (x < r->x + r->w || i + 1 == l->n) {

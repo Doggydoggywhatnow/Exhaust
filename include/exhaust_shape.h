@@ -44,6 +44,7 @@ typedef struct ExShaped {
     size_t nruns;
     float width;                 /* sum of advances, pixels */
     int base_rtl;                /* the paragraph's base direction is right to left */
+    struct ExSpanCache *spans;   /* the caret geometry, made by the first query and freed with the line (private to shape.c) */
 } ExShaped;
 
 /* Shapes one line of text. primary is the preferred font. Returns 0 on success;

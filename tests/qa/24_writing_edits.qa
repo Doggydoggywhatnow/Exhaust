@@ -1,0 +1,36 @@
+title: writing edits: ** around a selection and its undo steps, a pair removed by Backspace, Tab and Shift+Tab on a list item, Ctrl+Backspace
+open: Note.md
+file: Note.md
+| alpha beta gamma
+| - item one
+| - item two
+script:
+wait-for edit:Note.md 5000
+click edit:Note.md
+key mod+home
+key mod+right
+key mod+right
+key shift+mod+left
+type "*"
+type "*"
+within 2000 expect-value-has edit:Note.md "alpha **beta** gamma"
+key mod+z
+within 2000 expect-value-has edit:Note.md "alpha *beta* gamma"
+key mod+z
+within 2000 expect-value-has edit:Note.md "alpha beta gamma"
+key end
+type " ("
+key backspace
+within 2000 expect-value-has edit:Note.md "alpha beta gamma \n"
+key down
+key end
+key tab
+within 2000 expect-value-has edit:Note.md "\n\t- item one\n"
+key shift+tab
+within 2000 expect-value-has edit:Note.md "\n- item one\n"
+type " more words here"
+key mod+backspace
+within 2000 expect-value-has edit:Note.md "- item one more words \n"
+key mod+z
+key mod+z
+within 2000 expect-value-has edit:Note.md "- item one\n"

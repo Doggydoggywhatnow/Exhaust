@@ -73,6 +73,89 @@ static int run_has_family(const ExShaped *sh, size_t i, const char *family) {
     return i < sh->nruns && strcmp(ex_font_family(sh->runs[i].font), family) == 0;
 }
 
+/* ---- caret geometry against the plain scan it replaced: the spans are kept with the line and searched (the editor asks many times a frame) ---- */
+
+typedef struct RSpan { uint32_t cluster; float x0, x1; int rtl; } RSpan;
+static size_t ref_spans(const ExShaped *s, RSpan *sp) {
+    size_t i, n = 0, g;
+    float pen = 0.0f;
+    for (g = 0; g < s->nglyphs; g++) {
+        const ExGlyph *gl = &s->glyphs[g];
+        int rtl = (s->runs[gl->run].level & 1) != 0;
+        float x0 = pen, x1 = pen + gl->advance;
+        for (i = n; i-- > 0 && i + 3 > n;)
+            if (sp[i].cluster == gl->cluster && sp[i].rtl == rtl) { if (x0 < sp[i].x0) sp[i].x0 = x0; if (x1 > sp[i].x1) sp[i].x1 = x1; goto joined; }
+        sp[n].cluster = gl->cluster; sp[n].x0 = x0; sp[n].x1 = x1; sp[n].rtl = rtl; n++;
+    joined:
+        pen += gl->advance;
+    }
+    return n;
+}
+static float ref_x(const ExShaped *s, size_t offset, size_t text_len) {
+    RSpan *sp = malloc((s->nglyphs + 1) * sizeof *sp);
+    size_t n = ref_spans(s, sp), i, best = (size_t)-1;
+    float x = 0.0f; uint32_t bc = 0; int have = 0;
+    if (n == 0) { free(sp); return s->base_rtl ? s->width : 0.0f; }
+    for (i = 0; i < n; i++) if (sp[i].cluster == offset) { float c = sp[i].rtl ? sp[i].x1 : sp[i].x0; if (!have || (sp[i].rtl ? c > x : c < x)) x = c; have = 1; }
+    if (!have) {
+        for (i = 0; i < n; i++) if (sp[i].cluster < offset || offset >= text_len) if (best == (size_t)-1 || sp[i].cluster >= bc) { best = i; bc = sp[i].cluster; }
+        if (best != (size_t)-1) x = sp[best].rtl ? sp[best].x0 : sp[best].x1;
+    }
+    free(sp);
+    return x;
+}
+static size_t ref_off(const ExShaped *s, float x, size_t text_len) {
+    RSpan *sp = malloc((s->nglyphs + 1) * sizeof *sp);
+    size_t n = ref_spans(s, sp), i, k, pick = 0, start, end = text_len, r;
+    float best = 1e30f, mid;
+    if (n == 0) { free(sp); return 0; }
+    for (i = 0; i < n; i++) { float d = x < sp[i].x0 ? sp[i].x0 - x : (x > sp[i].x1 ? x - sp[i].x1 : 0.0f); if (d < best) { best = d; pick = i; } }
+    start = sp[pick].cluster;
+    for (k = 0; k < n; k++) if (sp[k].cluster > start && sp[k].cluster < end) end = sp[k].cluster;
+    mid = (sp[pick].x0 + sp[pick].x1) / 2.0f;
+    r = (sp[pick].rtl ? !(x >= mid) : x >= mid) ? end : start;
+    free(sp);
+    return r;
+}
+
+static void test_caret_geometry(ExFontLib *lib, ExFont *f) {
+    static const char *texts[] = {
+        "plain left to right text with some words", "", "x", "a\tb\t\tc", "e\xCC\x81" "e\xCC\x81 marks", "fi fl ffi ligatures AV",
+        "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D", "abc \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D def", "\xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 and 12 34",
+        "\xF0\x9F\x91\x8D\xE2\x80\x8D\xF0\x9F\x98\x80 emoji \xF0\x9F\x87\xBA\xF0\x9F\x87\xB8", "\xE6\xBC\xA2\xE5\xAD\x97 CJK", "a\xFF\xC3z bad", "   spaces   ",
+    };
+    size_t t, off, bad = 0, checks = 0;
+    for (t = 0; t < sizeof texts / sizeof texts[0]; t++) {
+        ExShaped sh;
+        size_t len = strlen(texts[t]);
+        float xs;
+        if (ex_shape(lib, f, 20, texts[t], len, &sh) != 0) { CHECK(0); continue; }
+        for (off = 0; off <= len + 1; off++) { checks++; if (ex_shaped_x_for_offset(&sh, off, len) != ref_x(&sh, off, len)) { bad++; fprintf(stderr, "x mismatch: text %zu offset %zu\n", t, off); } }
+        for (xs = -30.0f; xs <= sh.width + 30.0f; xs += 0.73f) { checks++; if (ex_shaped_offset_for_x(&sh, xs, len) != ref_off(&sh, xs, len)) { bad++; fprintf(stderr, "offset mismatch: text %zu x %.2f\n", t, xs); } }
+        ex_shaped_free(&sh);
+    }
+    fprintf(stderr, "caret geometry: %zu checks against the plain scan, %zu differ\n", checks, bad);
+    CHECK(bad == 0 && checks > 1000);
+    {   /* a long paragraph: the spans are made once, so many queries cost little (a count, not a time: the wrap of a 300 KB line asked 3,000 times) */
+        size_t len = 200000, k;
+        char *big = malloc(len + 1);
+        ExShaped sh;
+        for (k = 0; k < len; k++) big[k] = (k % 7 == 6) ? ' ' : (char)('a' + k % 26);
+        big[len] = 0;
+        if (big && ex_shape(lib, f, 16, big, len, &sh) == 0) {
+            for (k = 0; k < 3000; k++) {
+                size_t o = (k * 6151) % len;
+                float x = ex_shaped_x_for_offset(&sh, o, len);
+                size_t back = ex_shaped_offset_for_x(&sh, x + 0.01f, len);
+                if (back != o && k < 50) { CHECK(back == o); }
+            }
+            CHECK(k == 3000 && ex_shaped_x_for_offset(&sh, 0, len) == 0.0f && ex_shaped_offset_for_x(&sh, sh.width + 5.0f, len) == len);
+            ex_shaped_free(&sh);
+        }
+        free(big);
+    }
+}
+
 int main(int argc, char **argv) {
     const char *unicode_dir = argc > 1 ? argv[1] : "third_party/unicode";
     const char *fonts_dir = argc > 2 ? argv[2] : "tests/fonts";
@@ -242,6 +325,7 @@ int main(int argc, char **argv) {
         ex_shaped_free(&sh);
     }
 
+    test_caret_geometry(lib, ui);
     ex_fontlib_destroy(lib);
     return failures ? 1 : 0;
 }

@@ -235,7 +235,7 @@ void ex_editor_set_week_start(ExEditor *e, int weekday);
 /* Counts of the work an editor has done since it was made, for the tests that check what a frame costs (counts, not clocks: a clock is a runner's, a count is ours).
  * layouts_built: lines laid out and shaped (source mode and live preview); layout_hits: layouts taken from the cache instead; prefix_runs: times the rows of the whole
  * note were added up (the work of that grows with the note); wrap_lines: lines cut into rows; estimates: rows guessed for a line not measured (two lookups in the text each). */
-typedef struct ExEditorStats { unsigned long layouts_built, layout_hits, prefix_runs, wrap_lines, estimates; } ExEditorStats;
+typedef struct ExEditorStats { unsigned long layouts_built, layout_hits, prefix_runs, wrap_lines, estimates, wrap_hits; } ExEditorStats;   /* wrap_hits: lines whose rows came from the wrap cache */
 void ex_editor_stats(const ExEditor *e, ExEditorStats *out);
 /* Soft wrap: a long line continues on the next row at the width of the viewport (default off; the note editors turn it on). */
 void ex_editor_set_wrap(ExEditor *e, int on);

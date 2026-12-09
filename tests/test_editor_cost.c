@@ -104,6 +104,73 @@ static void run(size_t lines) {
     ex_doc_free(doc);
 }
 
+/* one long paragraph (ISSUES 151): its rows are worked out once for a layout and a width, not at every frame (a frame used to wrap every line on screen again,
+ * which was most of a frame on a 300 KB paragraph), and a narrower editor or a typed character still gives new rows */
+static void run_long(void) {
+    ExRenderer *r = ex_ui_renderer(ui);
+    size_t cap = 60000, n = 0, i;
+    char *t = malloc(cap + 64), shown[200];
+    ExDoc *doc;
+    ExWidget *ed;
+    ExEditor *e;
+    ExEditorStats s0, s1;
+    float h0, h1;
+    while (n < cap) n += (size_t)snprintf(t + n, cap + 64 - n, "word%zu and **bold** text ", n % 997);
+    doc = ex_doc_create(t, n);
+    free(t);
+    ed = ex_widget_editor(ui, doc, "long");
+    ed->width = ex_size_px(ui, 600); ed->height = ex_size_px(ui, 400);
+    ex_widget_add(root, ed);
+    e = ed->editor;
+    ex_editor_set_mode(e, EX_EDITOR_LIVE);
+    ex_editor_set_wrap(e, 1);
+    ex_ui_set_focus(ui, ed);
+    ex_doc_set_caret(doc, 0);
+    for (i = 0; i < 4; i++) frame();
+    ex_editor_stats(e, &s0);
+    for (i = 0; i < 20; i++) frame();
+    ex_editor_stats(e, &s1);
+    CHECK(s1.wrap_hits > s0.wrap_hits);                                          /* the frames asked for the rows... */
+    CHECK(s1.wrap_lines - s1.wrap_hits == s0.wrap_lines - s0.wrap_hits);         /* ...and none was worked out again */
+    {   /* the caret's place and a click there agree, at word starts across the rows on screen: the runs of a long line are found by halving (ll_x_of, ll_offset_at) */
+        const char *text = NULL;
+        char probe[4096];
+        size_t len = ex_buffer_read(ex_doc_buffer(doc), 0, probe, sizeof probe - 1), at, tried = 0, agree = 0;
+        float x, y, w, h;
+        probe[len] = 0;
+        text = probe;
+        for (at = 1; at < len && tried < 60; at++) {
+            ExSel got;
+            if (text[at - 1] != ' ' || text[at] != 'w') continue;
+            ex_doc_set_caret(doc, at);
+            frame();
+            ex_editor_caret_rect(e, r, &x, &y, &w, &h);
+            if (y > 380.0f) continue;
+            tried++;
+            ex_editor_mouse(e, r, EX_MOUSE_DOWN, x + 1.0f, y + h * 0.5f, 0, 1);
+            ex_editor_mouse(e, r, EX_MOUSE_UP, x + 1.0f, y + h * 0.5f, 0, 1);
+            got = ex_doc_sel(doc, ex_doc_primary(doc));
+            if (got.head == at) agree++;
+            else fprintf(stderr, "click at the caret of %zu put it at %zu\n", at, got.head);
+        }
+        CHECK(tried >= 20 && agree == tried);
+        ex_doc_set_caret(doc, 0);
+        frame();
+    }
+    h0 = ex_editor_content_height(e, r);
+    ed->width = ex_size_px(ui, 400);
+    for (i = 0; i < 3; i++) frame();
+    h1 = ex_editor_content_height(e, r);
+    CHECK(h1 > h0 * 1.2f);                                                       /* narrower: more rows, not the rows kept for the old width */
+    ex_editor_text_input(e, "Q", 1);
+    frame();
+    ex_editor_line_display(e, r, 0, shown, sizeof shown);
+    CHECK(shown[0] == 'Q');
+    ex_widget_remove(root, ed);
+    ex_widget_free(ed);
+    ex_doc_free(doc);
+}
+
 int main(void) {
     ExTheme theme;
     ExRenderer *r;
@@ -116,6 +183,7 @@ int main(void) {
     root->width = ex_size_grow(); root->height = ex_size_grow();
     run(300);
     run(6000);
+    run_long();
     ex_widget_free(root);
     ex_ui_free(ui); ex_theme_free(&theme); ex_renderer_destroy(r);
     if (failures) { fprintf(stderr, "%d check(s) failed\n", failures); return 1; }

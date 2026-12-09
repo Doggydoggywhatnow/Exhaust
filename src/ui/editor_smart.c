@@ -401,6 +401,19 @@ static int wrap(ExDoc *d, ExSel s, char open, char close) {
     return ex_doc_apply(d, ch, 2, 0, &after, 1) == 0;
 }
 
+/* A Markdown mark goes around the text of the selection, not its blanks: `** beta**` is not bold, so blanks at either end (a double click or a drag
+ * that took the space after a word) stay outside the marks, and only the text stays selected. A selection of blanks only is wrapped as it is. */
+static int wrap_mark(ExDoc *d, ExSel s, char mark) {
+    const ExBuffer *b = ex_doc_buffer(d);
+    size_t lo = lo_of(s), hi = hi_of(s);
+    char ch;
+    while (lo < hi && ex_buffer_read(b, lo, &ch, 1) == 1 && is_blank(ch)) lo++;
+    while (hi > lo && ex_buffer_read(b, hi - 1, &ch, 1) == 1 && is_blank(ch)) hi--;
+    if (lo == hi) return wrap(d, s, mark, mark);
+    if (s.anchor <= s.head) { s.anchor = lo; s.head = hi; } else { s.anchor = hi; s.head = lo; }
+    return wrap(d, s, mark, mark);
+}
+
 static int insert_pair(ExDoc *d, size_t at, char open, char close) {
     char t[2];
     ExChange c;
@@ -458,7 +471,7 @@ int ex_doc_smart_type(ExDoc *d, const char *text, size_t len, const ExSmartOptio
         return 0;
     }
     if (o->markdown && !in_literal) {
-        if (sel) return wrap(d, s, c, c);
+        if (sel) return wrap_mark(d, s, c);
         if (c == '`') {
             if (have_next && nx == '`') { ex_doc_set_caret(d, lo + 1); ex_doc_seal(d); return 1; }
             if (have_prev && (prev == '`' || is_word((unsigned char)prev))) return 0;

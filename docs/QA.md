@@ -65,7 +65,7 @@ Quote a target or a text with spaces: `click "button:Update links"`, `type "two 
 
 **Waiting.** `wait-for T [MS]` (default 5000), `wait-gone T [MS]`, and `within MS CHECK`, which retries any check until it passes or the time is up.
 
-**Checking.** `expect T`, `expect-not T`, `expect-count T N`, `expect-focus T`; `expect-value T TEXT`, `expect-value-has T TEXT`, `expect-value-lacks T TEXT` (an edit's value is its text, a label's its text); `expect-view NAME` (`note`, `graph`, `canvas`, `settings`, ...), `expect-mode NAME` (`source`, `live`, `reading`), `expect-path PATH` (the active tab's file); `expect-file P`, `expect-no-file P`, `expect-file-has P TEXT`, `expect-file-lacks P TEXT`, `expect-file-is P TEXT` (the whole file, byte for byte); `expect-drawn T` (at least two colours inside the node's box: something was drawn), `expect-color T TOKEN` and `expect-no-color T TOKEN` (a theme colour token such as `colors.link` drawn inside the box); `reset-frames` and `expect-max-frame MS` (the longest frame since the reset, our own code, `EXHAUST_FRAME_LOG`'s number). `dump [FILE]` writes the tree; `log TEXT` prints.
+**Checking.** `expect T`, `expect-not T`, `expect-count T N`, `expect-focus T`; `expect-value T TEXT`, `expect-value-has T TEXT`, `expect-value-lacks T TEXT` (an edit's value is its text, a label's its text); `expect-view NAME` (`note`, `graph`, `canvas`, `settings`, ...), `expect-mode NAME` (`source`, `live`, `reading`), `expect-path PATH` (the active tab's file); `expect-file P`, `expect-no-file P`, `expect-file-has P TEXT`, `expect-file-lacks P TEXT`, `expect-file-is P TEXT` (the whole file, byte for byte); `expect-drawn T` (at least two colours inside the node's box: something was drawn), `expect-color T TOKEN` and `expect-no-color T TOKEN` (a theme colour token such as `colors.link` drawn inside the box); `reset-frames` and `expect-max-frame MS` (the longest frame since the reset, our own code, `EXHAUST_FRAME_LOG`'s number). With `EXHAUST_FRAME_LOG=1` set, the program prints `frame at T ms: ...` for each frame and `script at T ms: LINE` for each script line it starts (T is milliseconds since start), so a slow frame can be matched to the input that caused it. `dump [FILE]` writes the tree; `log TEXT` prints.
 
 The script ends with `QA PASS: N checks` and exit code 0 when every line ran; the first failure ends it with exit code 1.
 
@@ -95,6 +95,8 @@ The script ends with `QA PASS: N checks` and exit code 0 when every line ran; th
 | `20_big_vault` | 5,000 notes: the graph, search, the switcher and typing work |
 | `21_plugin_rename` | a plugin's `exhaust.vault.rename` rewrites the links to the file (ISSUES 77) |
 | `22_alias_link` | a click on `[[an alias]]` opens the note (ISSUES 119 a) |
+| `23_writing_helpers` | Enter continues lists, numbered lists, tasks and quotes and an empty item ends them; brackets, quotes and `[[` pair; the file holds exactly what was meant |
+| `24_writing_edits` | `*` twice around a selection makes bold in two undo steps; Backspace removes an empty pair; Tab and Shift+Tab move a list item; Ctrl+Backspace deletes a word |
 
 ## For agents
 

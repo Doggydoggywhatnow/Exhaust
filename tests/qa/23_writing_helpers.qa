@@ -1,0 +1,39 @@
+title: typing helpers in a note: lists, numbered lists, tasks and quotes go on with Enter and end on an empty item; brackets and quotes pair; [[ pairs
+open: Note.md
+file: Note.md
+| Start
+script:
+wait-for edit:Note.md 5000
+click edit:Note.md
+key mod+end
+key enter
+type "- one"
+key enter
+type "two"
+key enter
+key enter
+type "1. a"
+key enter
+type "b"
+key enter
+key enter
+type "- [x] done"
+key enter
+type "next"
+key enter
+key enter
+type "> quoted"
+key enter
+type "more"
+key enter
+key enter
+type "call(x"
+key end
+key enter
+type "say \"hi\" don't"
+key enter
+type "[[Lin"
+key escape
+key end
+key enter
+within 3000 expect-file-is Note.md "Start\n\n- one\n- two\n1. a\n2. b\n- [x] done\n- [ ] next\n> quoted\n> more\ncall(x)\nsay \"hi\" don't\n[[Lin]]\n"

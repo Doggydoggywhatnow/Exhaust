@@ -179,6 +179,28 @@ int main(void) {
         }
         ex_md_free(md);
     }
+
+    /* the count walks a whole text with one UTF-8 check (it was one per word, quadratic on a long note): the same words as ex_words_next,
+     * on a long text of every kind of word, and still none when a byte anywhere is not UTF-8 */
+    {
+        static const char *parts[] = { "word ", "don\xE2\x80\x99t ", "x-y ", "\xE6\x97\xA5\xE6\x9C\xAC ", "caf\xC3\xA9 ", "e\xCC\x81t\xC3\xA9 ", "3.14 ", "\xF0\x9F\x98\x80 ", "--- ", "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D\n" };
+        size_t cap = 200000, n = 0, pos = 0, st, en, ref = 0, k = 0;
+        char *t = malloc(cap + 1);
+        CHECK(t != NULL);
+        if (t) {
+            while (n + 32 < cap) { const char *p = parts[(k * 7 + k / 3) % 10]; size_t l = strlen(p); memcpy(t + n, p, l); n += l; k++; }
+            t[n] = 0;
+            while (ex_words_next(t, n, &pos, &st, &en)) ref++;
+            CHECK(ref > 1000);
+            CHECK(ex_wordcount(t, n, NULL).words == ref);
+            t[n / 2] = (char)0xFF;                                    /* one bad byte in the middle */
+            CHECK(ex_wordcount(t, n, NULL).words == 0);
+            pos = 0; ref = 0;
+            while (ex_words_next(t, n, &pos, &st, &en)) ref++;
+            CHECK(ref == 0);
+            free(t);
+        }
+    }
     printf("%s\n", failures ? "FAIL" : "ok");
     return failures ? 1 : 0;
 }
