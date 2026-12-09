@@ -43,7 +43,7 @@ int main(void) {
     ExTheme dark, light;
     ExRenderer *r;
     ExUi *ui;
-    ExWidget *root, *top, *sort, *plain, *menu, *low, *right, *flat, *xmark;
+    ExWidget *root, *top, *sort, *plain, *menu, *low, *right, *flat, *xmark, *cut;
     ExColor bg, fg;
     Box box, ink;
 
@@ -66,6 +66,8 @@ int main(void) {
     ex_widget_add(top, flat);
     xmark = ex_widget_button(ui, "\xC3\x97", NULL, NULL); free(xmark->name); xmark->name = malloc(16); if (xmark->name) strcpy(xmark->name, "Close Note"); xmark->tooltip = 1;   /* like a tab's x */
     ex_widget_add(top, xmark);
+    cut = ex_widget_button(ui, "A long ti\xE2\x80\xA6", NULL, NULL); ex_widget_set_full(cut, "A long title of a note");   /* like a tab whose title was cut */
+    ex_widget_add(top, cut);
     ex_widget_add(root, top);
     {   /* a button at the bottom edge and one at the right edge */
         ExWidget *spacer = ex_widget_box(ui, 1, "spacer"), *row = ex_widget_box(ui, 0, "row");
@@ -159,6 +161,23 @@ int main(void) {
     ex_ui_pointer_moved(ui, root, cx(xmark), cy(xmark));
     draw(ui, r, root, &dark);
     CHECK(ex_ui_tooltip_text(ui) && !strcmp(ex_ui_tooltip_text(ui), "Close Note") && find(r, bg, 0).n > 100);
+    ex_ui_pointer_moved(ui, root, W / 2.0f, H / 2.0f);
+
+    /* a text button whose text was cut with an ellipsis says its whole text; the same button with all of it shown says nothing */
+    ex_ui_pointer_moved(ui, root, cx(cut), cy(cut));
+    draw(ui, r, root, &dark);
+    CHECK(ex_ui_tooltip_text(ui) && !strcmp(ex_ui_tooltip_text(ui), "A long title of a note") && find(r, bg, 0).n > 100);
+    ex_ui_pointer_moved(ui, root, W / 2.0f, H / 2.0f);
+    ex_widget_set_text(cut, "A long title of a note");
+    ex_ui_layout(ui, root, W, H);
+    ex_ui_pointer_moved(ui, root, cx(cut), cy(cut));
+    draw(ui, r, root, &dark);
+    CHECK(ex_ui_tooltip_text(ui) == NULL && find(r, bg, 0).n == 0);
+    ex_ui_pointer_moved(ui, root, W / 2.0f, H / 2.0f);
+    ex_widget_set_full(plain, "Plain");                                         /* knowing its whole text is not enough: the text must be cut */
+    ex_ui_pointer_moved(ui, root, cx(plain), cy(plain));
+    draw(ui, r, root, &dark);
+    CHECK(ex_ui_tooltip_text(ui) == NULL);
     ex_ui_pointer_moved(ui, root, W / 2.0f, H / 2.0f);
 
     /* a button with no icon, an entry of a popup menu and the blank have none */

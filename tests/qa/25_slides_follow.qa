@@ -1,0 +1,33 @@
+title: a presentation follows the note: text typed in the note's tab shows on the slide, and the slide shown stays (ISSUES 71)
+open: Deck.md
+file: .exhaust/settings.ini
+| [features]
+| slides = true
+file: Deck.md
+| First slide
+|
+| ---
+|
+| Second slide
+script:
+wait-for edit:Deck.md 5000
+command slides.start-presentation
+within 3000 expect-value label:Deck.md "First slide\n"
+key right
+within 2000 expect-value label:Deck.md "Second slide\n"
+click "button:Tab: Deck#1"
+wait-for edit:Deck.md 3000
+click edit:Deck.md
+key mod+end
+type " grows"
+click "button:Tab: Deck#2"
+within 3000 expect-value label:Deck.md "Second slide\ngrows\n"
+click "button:Tab: Deck#1"
+click edit:Deck.md
+key mod+home
+type "The "
+within 3000 expect-file-has Deck.md "The First slide"
+click "button:Tab: Deck#2"
+within 3000 expect-value label:Deck.md "Second slide\ngrows\n"
+key left
+within 2000 expect-value label:Deck.md "The First slide\n"

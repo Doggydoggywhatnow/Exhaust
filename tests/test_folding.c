@@ -228,6 +228,32 @@ int main(int argc, char **argv) {
         CHECK(ex_editor_folded_lines(e2, got, 8) == -1);
         ex_editor_set_folding(e2, 1, 0);                                    /* headings only: the list item is not a region any more */
         CHECK(ex_editor_set_folded_lines(e2, want, 2) == 1 && ex_editor_folded_lines(e2, got, 8) == 1);
+        {   /* ISSUES 120 (e): the folds also know their header's text, so a heading that moved (lines added above it outside Exhaust) is folded again */
+            ExDoc *d4 = ex_doc_create(NOTE, strlen(NOTE)), *d5;
+            ExEditor *e4 = ex_editor_create(d4), *e5;
+            size_t hdr[2] = { 2, 8 }, at[2];
+            uint32_t keys[2], k2[2];
+            char *moved = malloc(strlen(NOTE) + 32);
+            ex_editor_set_mode(e4, EX_EDITOR_LIVE);
+            ex_editor_line_keys(e4, hdr, keys, 2);
+            CHECK(keys[0] && keys[1] && keys[0] != keys[1]);
+            { size_t past = 999; uint32_t z = 1; ex_editor_line_keys(e4, &past, &z, 1); CHECK(z == 0); }
+            sprintf(moved, "one\ntwo\nthree\n%s", NOTE);                       /* three lines more above everything */
+            d5 = ex_doc_create(moved, strlen(moved));
+            e5 = ex_editor_create(d5);
+            ex_editor_set_mode(e5, EX_EDITOR_LIVE);
+            CHECK(ex_editor_set_folded_lines_keyed(e5, hdr, keys, 2) == 2);
+            CHECK(ex_editor_folded_lines(e5, at, 2) == 2 && at[0] == 5 && at[1] == 11);
+            ex_editor_line_keys(e5, at, k2, 2);
+            CHECK(k2[0] == keys[0] && k2[1] == keys[1]);
+            CHECK(ex_editor_set_folded_lines(e5, hdr, 2) == 0 || ex_editor_folded_lines(e5, at, 2) != 2 || at[0] != 5);   /* by number alone they are lost */
+            k2[0] = 12345; k2[1] = keys[1];                                         /* a key no header has: the line, as before */
+            CHECK(ex_editor_set_folded_lines_keyed(e4, hdr, k2, 2) == 2 && ex_editor_folded_lines(e4, at, 2) == 2 && at[0] == 2 && at[1] == 8);
+            CHECK(ex_editor_set_folded_lines_keyed(e4, hdr, NULL, 2) == 2);         /* no keys: the numbers */
+            free(moved);
+            ex_editor_free(e4); ex_editor_free(e5);
+            ex_doc_free(d4); ex_doc_free(d5);
+        }
         ex_editor_free(e2); ex_editor_free(e3);
         ex_doc_free(d2); ex_doc_free(d3);
     }

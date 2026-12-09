@@ -366,6 +366,30 @@ static void test_view_state(void) {
         CHECK(ex_ws_tab(re, 2)->folds[0] == 0 && ex_ws_tab(re, 2)->callouts[0] == 0 && ex_ws_tab(re, 3)->folds[0] == 0 && ex_ws_tab(re, 3)->callouts[0] == 0);   /* an old file has none */
     }
 
+    /* ISSUES 120 (e): the keys of the folds: 8 lower-case hex digits each, written with the folds only, read back and cleaned, and not inherited by another file */
+    {
+        CHECK(ex_ws_tab(ws, a)->fold_keys && ex_ws_tab(ws, a)->fold_keys[0] == 0);
+        CHECK(ex_ws_set_tab_fold_keys(ws, 9999, "0000abcd") == -1);
+        CHECK(ex_ws_set_tab_fold_keys(ws, a, "0000abcd XYZ 0000ABCD 123 deadbeef 1234567890") == 0);
+        CHECK(strcmp(ex_ws_tab(ws, a)->fold_keys, "0000abcd deadbeef") == 0);
+        text = ex_ws_serialize(ws, &len);
+        CHECK(text && strstr(text, "fold_keys = 0000abcd deadbeef"));
+        CHECK(ex_ws_deserialize(re, text, len) == 0 && strcmp(ex_ws_tab(re, a)->fold_keys, "0000abcd deadbeef") == 0);
+        free(text);
+        {
+            const char *bad = "[session]\nversion = 1\n[tab.1]\npath = a.md\nview = note\nmode = live\nfolds = 3\nfold_keys = zz 0123abcd\n[tab.2]\npath = b.md\nview = note\nmode = live\nfold_keys = 0123abcd\n";
+            CHECK(ex_ws_deserialize(re, bad, strlen(bad)) == 0);
+            CHECK(strcmp(ex_ws_tab(re, 1)->fold_keys, "0123abcd") == 0);
+            text = ex_ws_serialize(re, &len);
+            {   /* not written without folds: tab 2's section has no fold_keys */
+                const char *t2 = text ? strstr(text, "[tab.2]") : NULL, *end = t2 ? strchr(t2 + 1, '[') : NULL, *fk = t2 ? strstr(t2, "fold_keys") : NULL;
+                CHECK(t2 && (!fk || (end && fk > end)));
+            }
+            free(text);
+        }
+        CHECK(ex_ws_set_tab_path(ws, a, "other.md", NULL) == 0 && ex_ws_tab(ws, a)->fold_keys[0] == 0);           /* another file: its folds are not these */
+    }
+
     /* ISSUES 120 (i): where the reading view is scrolled to is kept apart from the editor's scroll, written only when above 0, read back, cleaned, and not inherited by another file */
     {
         unsigned long rv;

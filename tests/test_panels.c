@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 
 #include "exhaust_history.h"
+#include "exhaust_notes.h"
 #include "exhaust_panels.h"
 #include "exhaust_platform.h"
 #include "exhaust_query.h"
@@ -1151,6 +1152,29 @@ int main(void) {
         CHECK(g_hist_old && !strcmp(g_hist_old, "# Alpha\n\nNewer text.\n") && g_hist_len == strlen("# Alpha\n\nNewer text.\n"));   /* the editing form: no BOM, LF */
         if (!(strstr(g_hist_diff, "-Newer text.") && strstr(g_hist_diff, "that version") && strstr(g_hist_diff, "+See [[Beta"))) fprintf(stderr, "diff: [%s]\n", g_hist_diff);
         CHECK(strstr(g_hist_diff, "-Newer text.") && strstr(g_hist_diff, "that version") && strstr(g_hist_diff, "+See [[Beta"));
+        /* ISSUES 50: a copy that another program wrote in Latin-1, with a NUL: listed with its changes and "not UTF-8", and chosen it gives
+         * its text with each such byte as U+FFFD, so it can be restored */
+        CHECK(ex_history_take(hd, "Alpha.md", "# Alpha\n\nCaf\xE9 \x00 end\n", 20, 1700001200, EX_SNAP_AUTO) == 0);
+        ex_panels_history_open(F.p, hd, "Alpha.md");
+        pump(400);
+        ov = ex_panels_overlay(F.p);
+        list = ov ? find(ov, EX_WIDGET_LIST, "Earlier versions of this note") : NULL;
+        CHECK(list != NULL && ex_list_count(list) == 3);
+        CHECK(list && has_row(list, "not UTF-8") && has_row(list, "differ"));
+        g_hist_calls = 0;
+        key(EX_KEY_ENTER, 0);                                                     /* the newest: the conflict's copy */
+        pump(500);
+        CHECK(g_hist_calls == 1 && strstr(g_hist_label, "not UTF-8") != NULL);
+        CHECK(g_hist_old && !strcmp(g_hist_old, "# Alpha\n\nCaf\xEF\xBF\xBD \xEF\xBF\xBD end\n") && g_hist_len == strlen(g_hist_old));
+        {   /* the repair itself */
+            size_t rl = 0, bad = 0;
+            char *r = ex_utf8_repair("a\xC3\xA9\xC3\x28\xF0\x9F\x98", 8, &rl, &bad);
+            CHECK(r && !strcmp(r, "a\xC3\xA9\xEF\xBF\xBD(\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD") && rl == strlen(r) && bad == 4);   /* a bad lead, then a cut-off emoji: one for each byte */
+            free(r);
+            r = ex_utf8_repair("", 0, &rl, &bad);
+            CHECK(r && rl == 0 && bad == 0);
+            free(r);
+        }
         /* a note with no earlier version says so */
         g_hist_calls = 0;
         snprintf(F.active, sizeof F.active, "Gamma.md");

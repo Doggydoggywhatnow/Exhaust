@@ -136,7 +136,8 @@ int main(void) {
             static const struct { const char *from, *target; int md; } hand[] = {
                 { "Notes/x.md", "Alpha", 0 }, { "Other/x.md", "Alpha", 0 }, { "Home.md", "Alpha", 0 }, { "Home.md", "alpha", 0 }, { "Home.md", "Sub/Gamma", 0 }, { "Pool/Here.md", "Sub/Gamma", 0 },
                 { "Home.md", "Notes/Sub/Gamma", 0 }, { "Home.md", "pic.png", 0 }, { "Home.md", "img/pic.png", 0 }, { "Home.md", "Beta.md", 0 }, { "Home.md", "Nothing", 0 },
-                { "Notes/Alpha.md", "../Other/Delta.md", 1 }, { "Notes/Alpha.md", "Beta.md", 1 }, { "Home.md", "Notes/Beta.md", 1 }, { "Home.md", "Delta.md", 1 }, { "Home.md", "Beta", 1 }, { "Home.md", "../Beta.md", 1 }
+                { "Notes/Alpha.md", "../Other/Delta.md", 1 }, { "Notes/Alpha.md", "Beta.md", 1 }, { "Home.md", "Notes/Beta.md", 1 }, { "Home.md", "Delta.md", 1 }, { "Home.md", "Beta", 1 }, { "Home.md", "../Beta.md", 1 },
+                { "Notes/Alpha.md", "../Other/Delta", 0 }, { "Notes/Sub/Gamma.md", "../beta", 0 }, { "Notes/Alpha.md", "./Sub/Gamma", 0 }, { "Notes/Alpha.md", "../../Home", 0 }, { "Notes/Alpha.md", "../Delta", 0 }
             };
             for (i = 0; i < sizeof hand / sizeof hand[0]; i++) {
                 int mem = ex_linkfmt_resolve(&files, hand[i].from, hand[i].target, hand[i].md, out, sizeof out);
@@ -144,6 +145,30 @@ int main(void) {
                 char *path = id ? ex_index_file_path(w, id) : NULL;
                 if (mem != (path != NULL) || (mem && strcmp(out, path))) { fprintf(stderr, "  %s -> %s (%s): memory [%s], index [%s]\n", hand[i].from, hand[i].target, hand[i].md ? "md" : "wiki", mem ? out : "none", path ? path : "none"); failures++; }
                 free(path);
+            }
+            /* ISSUES 119c: a hand-written [[../Note]] is read from the note's folder */
+            {
+                static const struct { const char *from, *target, *want; } rel[] = {
+                    { "Notes/Alpha.md", "../Other/Delta", "Other/Delta.md" }, { "Notes/Sub/Gamma.md", "../beta", "Notes/Beta.md" },
+                    { "Notes/Alpha.md", "./Sub/Gamma", "Notes/Sub/Gamma.md" }, { "Notes/Alpha.md", "../Delta", NULL }, { "Notes/Alpha.md", "../../Home", NULL }
+                };
+                for (i = 0; i < sizeof rel / sizeof rel[0]; i++) {
+                    int mem = ex_linkfmt_resolve(&files, rel[i].from, rel[i].target, 0, out, sizeof out);
+                    int64_t id = ex_link_resolve(w, rel[i].from, rel[i].target, EX_LINK_WIKI);
+                    char *path = id ? ex_index_file_path(w, id) : NULL;
+                    if (rel[i].want && !(mem && !strcmp(out, rel[i].want))) fprintf(stderr, "  rel %s -> %s: [%s]\n", rel[i].from, rel[i].target, mem ? out : "none");
+                    if (rel[i].want) { CHECK(mem && !strcmp(out, rel[i].want)); CHECK(path && !strcmp(path, rel[i].want)); }
+                    else { CHECK(!mem); CHECK(!path); }
+                    free(path);
+                }
+                /* two folders deep, "../" used to leave "a//b" (both resolvers, Markdown links too) */
+                CHECK(ex_linkfmt_resolve(&files, "Notes/Sub/Gamma.md", "../Beta.md", 1, out, sizeof out) && !strcmp(out, "Notes/Beta.md"));
+                {
+                    int64_t id = ex_link_resolve(w, "Notes/Sub/Gamma.md", "../Beta.md", EX_LINK_MD);
+                    char *path = id ? ex_index_file_path(w, id) : NULL;
+                    CHECK(path && !strcmp(path, "Notes/Beta.md"));
+                    free(path);
+                }
             }
         }
 

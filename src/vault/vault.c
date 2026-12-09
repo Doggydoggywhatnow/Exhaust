@@ -359,6 +359,43 @@ int ex_vault_rescan(ExVault *v) {
     return 0;
 }
 
+static char *strndup_(const char *s, size_t n) { char *o = malloc(n + 1); if (o) { memcpy(o, s, n); o[n] = 0; } return o; }
+
+int ex_vault_add_file(ExVault *v, const char *rel) {
+    const char *slash, *base;
+    char *parent_rel, *abs;
+    ExNode *parent, *c, **nk;
+    ExPathInfo ci;
+    if (!v || !rel || !rel[0]) return -1;
+    if (ex_vault_find(v, rel)) return 0;                                       /* known already */
+    slash = strrchr(rel, '/');
+    base = slash ? slash + 1 : rel;
+    parent_rel = slash ? strndup_(rel, (size_t)(slash - rel)) : dup_str("");
+    if (!parent_rel) return -1;
+    parent = (ExNode *)(parent_rel[0] ? ex_vault_find(v, parent_rel) : v->root);
+    free(parent_rel);
+    if (!parent || !parent->is_dir || parent->link_loop) return ex_vault_rescan(v);   /* a folder the tree does not have yet: read it all */
+    if (base[0] == '.' || !base[0]) return 0;                                  /* not shown */
+    abs = ex_vault_abs_path(v, rel);
+    if (!abs || ex_platform_path_info(abs, &ci) != 0 || !ci.is_file) { free(abs); return ex_vault_rescan(v); }   /* gone again, or a folder: read it all */
+    free(abs);
+    if (!v->opt.show_all_files && ex_file_kind(base) == EX_KIND_OTHER) return 0;
+    c = calloc(1, sizeof *c);
+    if (!c) return -1;
+    c->name = dup_str(base); c->rel = dup_str(rel); c->kind = ex_file_kind(base); c->size = ci.size; c->mtime = ci.mtime; c->ctime = ci.ctime;
+    nk = c->name && c->rel ? realloc(parent->kids, (parent->nkids + 1) * sizeof *nk) : NULL;
+    if (!nk) { free_node(c); return -1; }
+    parent->kids = nk;
+    c->parent = parent;
+    c->excluded = ex_vault_is_excluded(v, c->rel);
+    parent->kids[parent->nkids++] = c;
+    by_key = v->opt.sort_by;
+    by_key_asc = !v->opt.sort_descending;
+    if (parent->nkids > 1) qsort(parent->kids, parent->nkids, sizeof *parent->kids, cmp_nodes);
+    v->rows_valid = 0;
+    return 0;
+}
+
 ExVault *ex_vault_open(const char *folder) {
     ExVault *v = calloc(1, sizeof *v);
     ExPathInfo info;

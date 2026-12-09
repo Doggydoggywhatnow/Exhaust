@@ -26,20 +26,48 @@ typedef struct Ctx {
     int in_quote;                /* the line is inside a block quote or a callout */
     int callout_level;           /* the callout type of that callout, or -1 */
     size_t nsel;
+    struct TQ *tq;               /* every question asked of the selections, and its answer: the layout is the same while the answers are */
 } Ctx;
+
+typedef struct TQ { LTouch *v; size_t n, cap; int oom; } TQ;
 
 static size_t imin(size_t a, size_t b) { return a < b ? a : b; }
 static size_t imax(size_t a, size_t b) { return a > b ? a : b; }
 
 /* Is a cursor or selection touching the closed range [a, b]? */
-static int touched(const Ctx *c, size_t a, size_t b) {
+static int touched_doc(const ExDoc *d, size_t nsel, size_t a, size_t b) {
     size_t i;
-    for (i = 0; i < c->nsel; i++) {
-        ExSel s = ex_doc_sel(c->env->doc, i);
+    for (i = 0; i < nsel; i++) {
+        ExSel s = ex_doc_sel(d, i);
         size_t lo = imin(s.anchor, s.head), hi = imax(s.anchor, s.head);
         if (lo <= b && hi >= a) return 1;
     }
     return 0;
+}
+static int touched(const Ctx *c, size_t a, size_t b) {
+    int t = touched_doc(c->env->doc, c->nsel, a, b);
+    TQ *q = c->tq;
+    if (q && !q->oom) {
+        if (q->n && q->v[q->n - 1].a == a && q->v[q->n - 1].b == b) return t;      /* the same question twice in a row */
+        if (q->n == q->cap) {
+            size_t nc = q->cap ? q->cap * 2 : 16;
+            LTouch *p = realloc(q->v, nc * sizeof *p);
+            if (!p) { q->oom = 1; return t; }
+            q->v = p; q->cap = nc;
+        }
+        q->v[q->n].a = a; q->v[q->n].b = b; q->v[q->n].t = t;
+        q->n++;
+    }
+    return t;
+}
+
+/* Would the selections of `doc` give this layout again? Every question the layout asked of the selections (is a cursor in this span?) is asked
+ * again; the same answers make the same layout, so moving the caret through plain words of a long paragraph does not shape it again (ISSUES 151). */
+int ll_same_selections(const LLine *l, const ExDoc *doc) {
+    size_t i, nsel = doc ? ex_doc_sel_count(doc) : 0;
+    if (!l->touch_ok) return 0;
+    for (i = 0; i < l->ntouch; i++) if (touched_doc(doc, nsel, l->touch[i].a, l->touch[i].b) != l->touch[i].t) return 0;
+    return 1;
 }
 
 static void put(Ctx *c, size_t from, size_t to, int fg, int bg, unsigned flags) {
@@ -284,9 +312,10 @@ LLine *ll_build(const LEnv *env) {
     c.env = env; c.ls = env->ls; c.le = env->le; c.len = len; c.line = l;
     c.nsel = env->doc ? ex_doc_sel_count(env->doc) : 0;
     c.callout_level = -1;
+    c.tq = calloc(1, sizeof *c.tq);
     c.b = calloc(len + 1, sizeof *c.b);
     l->text = malloc(len + 1);
-    if (!c.b || !l->text) { free(c.b); free(l->text); free(l); return NULL; }
+    if (!c.b || !l->text || !c.tq) { free(c.b); free(l->text); free(l); free(c.tq); return NULL; }
     memcpy(l->text, env->line, len);
     l->text[len] = 0;
     for (i = 0; i < len; i++) { c.b[i].fg = -1; c.b[i].bg = -1; }
@@ -327,6 +356,8 @@ LLine *ll_build(const LEnv *env) {
     }
     l->width = x;
     free(c.b);
+    l->touch = c.tq->v; l->ntouch = c.tq->n; l->touch_ok = !c.tq->oom;
+    free(c.tq);
     {
         static unsigned long next_id;      /* the interface thread builds every layout */
         size_t k;
@@ -344,6 +375,7 @@ void ll_free(LLine *l) {
     for (i = 0; i < l->n; i++) if (l->runs[i].shaped) ex_shaped_free(&l->runs[i].sh);
     free(l->runs);
     free(l->text);
+    free(l->touch);
     free(l);
 }
 

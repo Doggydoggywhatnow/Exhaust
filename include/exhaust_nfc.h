@@ -10,6 +10,9 @@ extern "C" {
 char *ex_nfc(const char *s, size_t len);
 /* The key two names are compared by: NFC, then full case folding, then NFC again. */
 char *ex_name_key(const char *s, size_t len);
+/* The key a typed query is matched against for suggestions: the name key, decomposed, with combining marks left out,
+ * so "cafe" finds "Café" and "ESZETT" finds "eßzett" ("ss"). Not for links: two names that differ only by an accent are two notes. */
+char *ex_search_key(const char *s, size_t len);
 #ifdef __cplusplus
 }
 #endif

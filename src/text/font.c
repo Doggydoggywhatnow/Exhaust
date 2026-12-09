@@ -6,6 +6,7 @@
 #include FT_FREETYPE_H
 #include FT_SIZES_H
 #include FT_TRUETYPE_TABLES_H
+#include FT_OUTLINE_H
 
 #include <hb.h>
 #include <hb-ft.h>
@@ -22,6 +23,8 @@ struct ExFont {
     int px;            /* pixel size currently set on the face, 0 = none */
     int strike_ppem;   /* for bitmap-only faces: the strike in use */
     int bitmap_only;
+    unsigned synth;    /* EX_FONT_FLAG_BOLD and EX_FONT_FLAG_ITALIC drawn by hand: the family has no such face (ISSUES 118 b) */
+    int synth_idx;     /* the database face it was made from, for finding it again */
     uint8_t *tmp;      /* converted bitmap for the last rasterized glyph */
     size_t tmp_cap;
     struct ExFont *next;
@@ -117,6 +120,29 @@ const char *ex_fontlib_family(const ExFontLib *lib, ExFontRole role) {
     return lib && (int)role >= 0 && role < EX_FONT_ROLE_COUNT && lib->family[role] ? lib->family[role] : "";
 }
 
+/* Synthetic styles (ISSUES 118 b): a family with no bold or italic face (DejaVu Serif has no italic on many systems) would draw emphasis in its
+ * regular face, and the emphasis would be lost. A second copy of the face is opened with the style made by hand: an oblique by a shear of
+ * 0.2 (FT_Set_Transform; HarfBuzz is told the same slant), a bold by thickening each outline by an em/24 and widening its advance as much
+ * (FT_Outline_EmboldenXY; HarfBuzz's synthetic bold widens the advances the same). */
+#define SYNTH_SLANT 0.2f
+#define SYNTH_BOLD (1.0f / 24.0f)
+static ExFont *synthetic(ExFontLib *lib, int idx, unsigned need) {
+    const ExFontEntry *e = ex_fontdb_entry(lib->db, idx);
+    ExFont *f;
+    for (f = lib->fonts; f; f = f->next) if (f->synth == need && f->synth_idx == idx) return f;
+    if (!e || !(f = ex_font_open_file(lib, e->path, e->index))) return NULL;
+    f->synth = need;
+    f->synth_idx = idx;
+    if (need & EX_FONT_FLAG_ITALIC) {
+        FT_Matrix m;
+        m.xx = 0x10000; m.xy = (FT_Fixed)(SYNTH_SLANT * 65536.0f); m.yx = 0; m.yy = 0x10000;
+        FT_Set_Transform(f->face, &m, NULL);
+        hb_font_set_synthetic_slant(f->hb, SYNTH_SLANT);
+    }
+    if (need & EX_FONT_FLAG_BOLD) hb_font_set_synthetic_bold(f->hb, SYNTH_BOLD, 0.0f, 0);
+    return f;
+}
+
 /* The font for a role and a style, not kept. */
 static ExFont *resolve_role(ExFontLib *lib, ExFontRole role, int bold, int italic) {
     const char *fam = lib->family[role] ? lib->family[role] : "";
@@ -129,7 +155,11 @@ static ExFont *resolve_role(ExFontLib *lib, ExFontRole role, int bold, int itali
             int idx = ex_fontdb_find_family(lib->db, fam, (bold ? EX_FONT_FLAG_BOLD : 0u) | (italic ? EX_FONT_FLAG_ITALIC : 0u));
             if (idx >= 0) {
                 ExFont *f = ex_fontlib_db_font(lib, idx);
-                if (f) return f;
+                if (f) {
+                    unsigned want = (bold ? EX_FONT_FLAG_BOLD : 0u) | (italic ? EX_FONT_FLAG_ITALIC : 0u), need = want & ~ex_font_style_flags(f);
+                    if (need && !f->bitmap_only && !FT_HAS_COLOR(f->face)) { ExFont *sf = synthetic(lib, idx, need); if (sf) return sf; }   /* a bitmap or colour face stays plain */
+                    return f;
+                }
             }
         }
     }
@@ -316,6 +346,8 @@ static int convert_color(ExFont *font, const FT_Bitmap *bm, float f, ExGlyphBitm
     return 0;
 }
 
+static float synth_extra(const ExFont *font, int px) { return (font->synth & EX_FONT_FLAG_BOLD) ? (float)px * SYNTH_BOLD : 0.0f; }   /* what a synthetic bold adds to an advance */
+
 int ex_font_rasterize(ExFont *font, uint32_t glyph, int px, ExGlyphBitmap *out) {
     FT_GlyphSlot slot;
     FT_Int32 flags;
@@ -326,6 +358,7 @@ int ex_font_rasterize(ExFont *font, uint32_t glyph, int px, ExGlyphBitmap *out) 
                                       : (FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP);
     if (FT_Load_Glyph(font->face, glyph, flags)) return -1;
     slot = font->face->glyph;
+    if ((font->synth & EX_FONT_FLAG_BOLD) && slot->format == FT_GLYPH_FORMAT_OUTLINE) FT_Outline_EmboldenXY(&slot->outline, (FT_Pos)((float)px * SYNTH_BOLD * 64.0f), 0);
     if (slot->format != FT_GLYPH_FORMAT_BITMAP && FT_Render_Glyph(slot, FT_RENDER_MODE_NORMAL)) return -1;
     if (font->bitmap_only) f = (float)px / (float)font->strike_ppem;
 
@@ -343,7 +376,7 @@ int ex_font_rasterize(ExFont *font, uint32_t glyph, int px, ExGlyphBitmap *out) 
     out->pitch = slot->bitmap.pitch;
     out->left = slot->bitmap_left;
     out->top = slot->bitmap_top;
-    out->advance = (float)slot->linearHoriAdvance / 65536.0f; /* unhinted: layout scales smoothly */
+    out->advance = (float)slot->linearHoriAdvance / 65536.0f + synth_extra(font, px); /* unhinted: layout scales smoothly */
     return 0;
 }
 
@@ -354,7 +387,7 @@ float ex_font_advance(ExFont *font, uint32_t glyph, int px) {
         return (float)font->face->glyph->advance.x / 64.0f * (float)px / (float)font->strike_ppem;
     }
     if (FT_Load_Glyph(font->face, glyph, FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP)) return 0.0f;
-    return (float)font->face->glyph->linearHoriAdvance / 65536.0f;
+    return (float)font->face->glyph->linearHoriAdvance / 65536.0f + synth_extra(font, px);
 }
 
 float ex_font_kerning(ExFont *font, uint32_t left, uint32_t right, int px) {
@@ -387,5 +420,5 @@ ExFont *ex_fontlib_db_font(ExFontLib *lib, int idx) {
 
 unsigned ex_font_style_flags(const ExFont *font) {
     return (font->face->style_flags & FT_STYLE_FLAG_BOLD ? EX_FONT_FLAG_BOLD : 0) |
-           (font->face->style_flags & FT_STYLE_FLAG_ITALIC ? EX_FONT_FLAG_ITALIC : 0);
+           (font->face->style_flags & FT_STYLE_FLAG_ITALIC ? EX_FONT_FLAG_ITALIC : 0) | font->synth;
 }

@@ -50,6 +50,9 @@ void ex_pdfw_image_draw(ExPdfDoc *d, int image, float x, float y, float w, float
 void ex_pdfw_link(ExPdfDoc *d, float x, float y, float w, float h, const char *uri);
 
 /* Writes the file: *out is malloc'ed (*len bytes). Fonts are cut down here. 0, or -1 (out of memory, no pages, a font that cannot be cut). */
+/* A bookmark of the document's outline (ISSUES 73): a heading's level (1 to 6), its text (UTF-8) and where it is: the current page, `y` points from its top.
+ * The bookmarks nest by level in the order they are added (a level 3 after a level 1 goes under it). */
+void ex_pdfw_outline(ExPdfDoc *d, int level, const char *title, float y);
 int ex_pdfw_finish(ExPdfDoc *d, unsigned char **out, size_t *len);
 
 /* ---- the structure check (tests and the export's own verification) ---- */

@@ -428,7 +428,9 @@ static LLine *layout_of(ExEditor *e, ExRenderer *r, size_t line, size_t *ls_out,
         sig = sel_sig(e);
         for (i = 0; i < LAYOUT_CACHE; i++) {
             LCEntry *c = &e->lc[i];
-            if (c->l && c->line == line && c->ver == ver && c->doc == e->doc && c->sel == sig && c->size == e->size && c->scale == scale && c->mode == (int)e->mode && c->font == fid && c->fontgen == fgen) {
+            if (c->l && c->line == line && c->ver == ver && c->doc == e->doc && c->size == e->size && c->scale == scale && c->mode == (int)e->mode && c->font == fid && c->fontgen == fgen
+                && (c->sel == sig || ll_same_selections(c->l, e->doc))) {        /* other selections that answer the layout's questions the same way give the same layout */
+                c->sel = sig;
                 c->used = ++e->lc_tick;
                 c->l->refs++;
                 e->stats.layout_hits++;
@@ -742,6 +744,66 @@ size_t ex_editor_set_folded_lines(ExEditor *e, const size_t *lines, size_t n) {
     pull_caret_out(e);
     return done;
 }
+static uint32_t line_key(const ExEditor *e, size_t line) {
+    size_t s, en, n, i;
+    uint32_t h = 2166136261u;
+    char tmp[256];
+    if (line >= line_count(e)) return 0;
+    line_range(e, line, &s, &en, &n);
+    while (en > s) {                                                             /* no trailing blanks or carriage return */
+        char c;
+        ex_buffer_read(buf(e), en - 1, &c, 1);
+        if (c != ' ' && c != '\t' && c != '\r') break;
+        en--;
+    }
+    while (s < en) {
+        size_t k = ex_buffer_read(buf(e), s, tmp, en - s < sizeof tmp ? en - s : sizeof tmp);
+        if (!k) break;
+        for (i = 0; i < k; i++) h = (h ^ (unsigned char)tmp[i]) * 16777619u;
+        s += k;
+    }
+    return h ? h : 1;
+}
+
+void ex_editor_line_keys(ExEditor *e, const size_t *lines, uint32_t *keys, size_t n) {
+    size_t i;
+    for (i = 0; i < n; i++) keys[i] = e ? line_key(e, lines[i]) : 0;
+}
+
+size_t ex_editor_set_folded_lines_keyed(ExEditor *e, const size_t *lines, const uint32_t *keys, size_t n) {
+    size_t i, done = 0, *want;
+    uint32_t *hk = NULL;
+    if (!keys) return ex_editor_set_folded_lines(e, lines, n);
+    fold_sync(e);
+    if (e->mode == EX_EDITOR_PLAIN || (!e->fold_headings && !e->fold_lists)) return 0;
+    want = malloc((n ? n : 1) * sizeof *want);
+    if (!want) return ex_editor_set_folded_lines(e, lines, n);
+    for (i = 0; i < n; i++) {
+        long k = ex_folds_find_hdr(&e->folds, lines[i]), best = -1;
+        size_t j;
+        want[i] = lines[i];
+        if (!keys[i] || (k >= 0 && line_key(e, lines[i]) == keys[i])) continue;    /* the header is where it was */
+        if (!hk) {                                                                 /* the keys of every header, once */
+            hk = malloc((e->folds.n ? e->folds.n : 1) * sizeof *hk);
+            if (!hk) break;
+            for (j = 0; j < e->folds.n; j++) hk[j] = line_key(e, e->folds.r[j].hdr);
+        }
+        for (j = 0; j < e->folds.n; j++) {
+            size_t d, bd;
+            if (hk[j] != keys[i]) continue;
+            if (best < 0) { best = (long)j; continue; }
+            d = e->folds.r[j].hdr > lines[i] ? e->folds.r[j].hdr - lines[i] : lines[i] - e->folds.r[j].hdr;
+            bd = e->folds.r[best].hdr > lines[i] ? e->folds.r[best].hdr - lines[i] : lines[i] - e->folds.r[best].hdr;
+            if (d < bd) best = (long)j;
+        }
+        if (best >= 0) want[i] = e->folds.r[best].hdr;                             /* moved: found by its text */
+    }
+    free(hk);
+    done = ex_editor_set_folded_lines(e, want, n);
+    free(want);
+    return done;
+}
+
 int ex_editor_line_hidden(ExEditor *e, size_t line) { fold_sync(e); return line_hidden(e, line); }
 size_t ex_editor_row_count(ExEditor *e) { fold_sync(e); return row_count(e); }
 size_t ex_editor_row_of_line(ExEditor *e, size_t line) { fold_sync(e); return row_of_line(e, line); }

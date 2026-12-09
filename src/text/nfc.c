@@ -196,3 +196,28 @@ char *ex_name_key(const char *s, size_t len) {
     free(f.v);
     return out;
 }
+
+static int is_mark(unsigned cp) {
+    return (cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x1AB0 && cp <= 0x1AFF) || (cp >= 0x1DC0 && cp <= 0x1DFF) || (cp >= 0x20D0 && cp <= 0x20FF) || (cp >= 0xFE20 && cp <= 0xFE2F);
+}
+
+char *ex_search_key(const char *s, size_t len) {
+    char *k = ex_name_key(s, len), *out;
+    Buf in = {0}, d = {0};
+    size_t i, j;
+    if (!k) return NULL;
+    for (i = 0; k[i] && (unsigned char)k[i] < 0x80; i++) {}
+    if (!k[i]) return k;                               /* ASCII: the name key is the search key */
+    decode_all(&in, k, strlen(k));
+    free(k);
+    if (in.oom) { free(in.v); return NULL; }
+    for (i = 0; i < in.n; i++) {
+        if (in.v[i] >= 0xDC00 && in.v[i] <= 0xDCFF) put(&d, in.v[i]); else decompose(&d, in.v[i]);
+    }
+    free(in.v);
+    if (d.oom) { free(d.v); return NULL; }
+    for (i = j = 0; i < d.n; i++) if (!is_mark(d.v[i])) d.v[j++] = d.v[i];
+    out = encode_all(d.v, j);
+    free(d.v);
+    return out;
+}

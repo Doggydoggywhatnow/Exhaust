@@ -31,6 +31,19 @@ static long ci_find(const char *hay, const char *needle) {
     return -1;
 }
 
+static int ascii(const char *s) { for (; *s; s++) if ((unsigned char)*s >= 0x80) return 0; return 1; }
+/* ci_find, blind to case and accents beyond ASCII too (ISSUES 114f): 0 at the start, 1 inside, -1 not found. */
+static long key_find(const char *hay, const char *needle) {
+    char *h, *n, *at;
+    long r;
+    if (ascii(hay) && ascii(needle)) { r = ci_find(hay, needle); return r < 0 ? -1 : r > 0; }
+    h = ex_search_key(hay, strlen(hay)); n = ex_search_key(needle, strlen(needle));
+    at = h && n ? strstr(h, n) : NULL;
+    r = !at ? -1 : at != h;
+    free(h); free(n);
+    return r;
+}
+
 typedef struct Tuple { size_t name; char *text; long count; } Tuple;
 static int tuple_cmp(const void *a, const void *b) {
     const Tuple *x = a, *y = b;
@@ -186,7 +199,7 @@ static int skipped(const char *text, const char *const *skip, size_t nskip) { si
 static size_t collect(Match *m, size_t cap, const char *text, long count, int type, const char *query, const char *const *skip, size_t nskip, size_t n) {
     long at;
     if (n >= cap || skipped(text, skip, nskip)) return n;
-    at = ci_find(text, query ? query : "");
+    at = key_find(text, query ? query : "");
     if (at < 0) return n;
     m[n].rank = at == 0 ? 0 : 1; m[n].count = count; m[n].text = text; m[n].type = type;
     return n + 1;

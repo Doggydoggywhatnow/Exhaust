@@ -36,6 +36,7 @@ typedef struct LRun {
     int shaped;
 } LRun;
 
+typedef struct LTouch { size_t a, b; int t; } LTouch;   /* a question asked of the selections while laying out: is a cursor in [a, b]? and its answer */
 typedef struct LLine {
     LRun *runs; size_t n;
     float width;
@@ -47,6 +48,8 @@ typedef struct LLine {
     int cached, refs;            /* cached: the editor's layout cache owns it (do not free; refs counts who is using it); 0: the caller frees it with ll_free */
     int ordered;                 /* the runs' ends and right edges never decrease: ll_x_of and ll_offset_at search instead of walking (a long paragraph has many runs) */
     unsigned long id;            /* a number no other layout of this run of the program has: a wrap made from this layout can be kept by it */
+    LTouch *touch; size_t ntouch;   /* the questions the layout asked of the selections (ll_same_selections) */
+    int touch_ok;                /* all of them were kept */
 } LLine;
 
 typedef struct LEnv {
@@ -61,6 +64,7 @@ typedef struct LEnv {
 
 LLine *ll_build(const LEnv *env);
 void ll_free(LLine *l);
+int ll_same_selections(const LLine *l, const ExDoc *doc);   /* would these selections give the same layout (every question it asked has the same answer)? */
 float ll_x_of(const LLine *l, size_t offset);        /* x of a source offset (relative to the line's left edge) */
 size_t ll_offset_at(const LLine *l, float x, size_t ls, size_t le);
 size_t ll_display(const LLine *l, char *out, size_t cap);   /* the text that is shown, for tests */

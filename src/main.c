@@ -1304,7 +1304,7 @@ static int canvas_create_note(void *u, const char *text, char *path, size_t cap)
     if (len) ex_doc_apply(ex_note_doc(n), &ch, 1, 0, NULL, 0);
     snprintf(path, cap, "%s", ex_note_path(n));
     ex_notes_close(a->notes, n);                                                       /* writes it now (the user asked for it) */
-    if (a->vault) ex_vault_rescan(a->vault);   /* ui-ok: the user converted a card into a note */
+    if (a->vault) ex_vault_add_file(a->vault, path);   /* ui-ok: one stat for the new note (ISSUES 105); the user converted a card into a note */
     return 1;
 }
 
@@ -1383,7 +1383,7 @@ static int base_export_file(void *u, const char *name, const char *data, size_t 
     }
     if (n >= 1000) return -1;
     if (ex_platform_save_file(full, data, len, &sr) != 0) return -1;
-    ex_vault_rescan(a->vault);   /* ui-ok: the user exported a CSV file */
+    ex_vault_add_file(a->vault, rel);   /* ui-ok: one stat for the new file (ISSUES 105); the user exported a CSV file */
     snprintf(msg, sizeof msg, "Exported %s.", rel);
     set_status(a, msg);
     return 0;
@@ -2060,7 +2060,7 @@ static void cmd_merge(void *u) {
 }
 
 /* ---- slides (6e-iii) ---- */
-typedef struct SlideShow { App *a; ExId tab; char *text; size_t len; ExSlide *sl; size_t n, idx; ExWidget *w; } SlideShow;
+typedef struct SlideShow { App *a; ExId tab; char *text; size_t len; ExSlide *sl; size_t n, idx; ExWidget *w; ExNote *note; unsigned long ver; } SlideShow;
 static void slideshow_free(void *p) { SlideShow *s = p; if (s) { free(s->text); ex_slides_free(s->sl); free(s); } }
 static void slide_go(SlideShow *s, size_t idx) {
     char msg[200];
@@ -2084,6 +2084,38 @@ static int slide_key(ExWidget *w, ExKey key, int mods, void *user) {
     default: return 0;
     }
 }
+/* The slides follow the note (ISSUES 71): when its text changes (it is typed in another tab), the note is split again and the slide shown is
+ * drawn again only if its own text changed; the number of the slide shown stays (the last one, if there are fewer now). */
+static void slide_tick(ExWidget *w, void *user) {
+    SlideShow *s = user;
+    ExDoc *d;
+    unsigned long v;
+    char *t;
+    size_t len, n = 0, old_s = 0, old_e = 0;
+    ExSlide *sl = NULL;
+    (void)w;
+    if (!s->note || note_for_tab(s->a, s->tab) != s->note) return;
+    d = ex_note_doc(s->note);
+    v = ex_doc_version(d);
+    if (v == s->ver) return;
+    t = ex_buffer_text(ex_doc_buffer(d), &len);
+    if (!t) return;
+    if (ex_slides_split(t, len, &sl, &n) != 0) { free(t); return; }
+    s->ver = v;
+    if (s->idx < s->n) { old_s = s->sl[s->idx].start; old_e = s->sl[s->idx].end; }
+    {
+        char *old_text = s->text;
+        size_t idx = s->idx, old_n = s->n;
+        int same = 0;
+        if (n && idx >= n) idx = n - 1;
+        if (n && idx < n && old_n && sl[idx].end - sl[idx].start == old_e - old_s && !memcmp(t + sl[idx].start, old_text + old_s, old_e - old_s)) same = 1;
+        ex_slides_free(s->sl);
+        s->text = t; s->len = len; s->sl = sl; s->n = n;
+        free(old_text);
+        if (!same || n != old_n) { float y = ex_reading_scroll_y(s->w); slide_go(s, idx); if (same) ex_reading_set_scroll(s->w, y); }
+    }
+}
+
 static ExWidget *make_slides(App *a, ExNote *n, const ExTab *t) {
     SlideShow *s = calloc(1, sizeof *s);
     ExWidget *rv;
@@ -2101,6 +2133,8 @@ static ExWidget *make_slides(App *a, ExNote *n, const ExTab *t) {
     rv->on_key = slide_key; rv->on_key_user = s;
     rv->owned = s; rv->free_owned = slideshow_free;
     if (!note_for_tab(a, t->id)) remember_tab_note(a, t->id, n);
+    s->note = n; s->ver = ex_doc_version(ex_note_doc(n));
+    rv->on_tick = slide_tick; rv->on_tick_user = s;
     slide_go(s, 0);
     return rv;
 }
@@ -2229,7 +2263,8 @@ static ExWidget *make_content(ExPanes *p, const ExTab *t, void *user) {
     ex_editor_set_state(ed->editor, t->cursor_line, t->cursor_column, t->scroll_y);
     ex_editor_set_mode(ed->editor, editor_mode_for(t->mode));
     if (t->folds && t->folds[0]) {                                              /* the folds of last time (W9): header lines in the tab, applied once the mode is set */
-        size_t lines[1000], nl = 0;
+        size_t lines[1000], nl = 0, nk = 0;
+        uint32_t keys[1000];
         const char *p = t->folds;
         while (*p && nl < 1000) {
             char *end;
@@ -2238,7 +2273,14 @@ static ExWidget *make_content(ExPanes *p, const ExTab *t, void *user) {
             lines[nl++] = (size_t)v;
             p = end;
         }
-        ex_editor_set_folded_lines(ed->editor, lines, nl);
+        for (p = t->fold_keys ? t->fold_keys : ""; *p && nk < 1000;) {           /* the text of each header line (ISSUES 120 e): a heading that moved is found again */
+            char *end;
+            unsigned long v = strtoul(p, &end, 16);
+            if (end == p) break;
+            keys[nk++] = (uint32_t)v;
+            p = end;
+        }
+        ex_editor_set_folded_lines_keyed(ed->editor, lines, nk == nl ? keys : NULL, nl);
     }
     make_title(a, ed, t->id);
     if (!note_for_tab(a, t->id)) remember_tab_note(a, t->id, n);
@@ -3618,7 +3660,8 @@ static void host_history_version(void *u, const char *rel, const char *label, co
     snprintf(when, sizeof when, "%.19s", label);
     show_diff_doc(a, diff && diff[0] ? diff : "(this version has the same text as the note now)\n");
     a->banner_note = a->note;
-    snprintf(msg, sizeof msg, "Comparing with the version of %s. Lines with - are only in that version, lines with + only in the note now.", when);
+    snprintf(msg, sizeof msg, "Comparing with the version of %s. Lines with - are only in that version, lines with + only in the note now.%s", when,
+             strstr(label, "not UTF-8") ? " That version is not all UTF-8: the bytes that are not show as \xEF\xBF\xBD, and are restored that way." : "");
     show_banner(a, BANNER_HISTORY, msg, "Restore this version", "Back to the note", NULL);
 }
 
@@ -4205,9 +4248,19 @@ static void capture_tab_state(App *a) {
             if (nf >= 0) {
                 char fb[1000 * 11 + 1], *w = fb;
                 size_t k;
+                const ExTab *tt = ex_ws_tab(a->ws, t);
                 for (k = 0; k < (size_t)nf && k < 1000; k++) w += sprintf(w, "%s%zu", k ? " " : "", lines[k]);
                 *w = 0;
-                ex_ws_set_tab_view_state(a->ws, t, fb, NULL);
+                if (tt && (strcmp(fb, tt->folds ? tt->folds : "") != 0 || (fb[0] && !(tt->fold_keys && tt->fold_keys[0])))) {   /* the keys only when the folds changed: this runs every loop */
+                    uint32_t keys[1000];
+                    char kb[1000 * 9 + 1], *kw = kb;
+                    size_t nk = (size_t)nf < 1000 ? (size_t)nf : 1000;
+                    ex_editor_line_keys(c->editor, lines, keys, nk);
+                    for (k = 0; k < nk; k++) kw += sprintf(kw, "%s%08lx", k ? " " : "", (unsigned long)keys[k]);
+                    *kw = 0;
+                    ex_ws_set_tab_view_state(a->ws, t, fb, NULL);
+                    ex_ws_set_tab_fold_keys(a->ws, t, kb);
+                }
             }
         }
     }
@@ -4424,7 +4477,7 @@ static void handle_note_events(App *a) {
         switch (ev.kind) {
         case EX_NOTE_EVENT_SAVED:
             if (a->vault && !ex_vault_find(a->vault, ev.rel)) {                      /* the first write of a new note: the explorer shows it now */
-                ex_vault_rescan(a->vault);   /* ui-ok: the first write of a new note: once for each new note (ISSUES 105) */
+                ex_vault_add_file(a->vault, ev.rel);   /* ui-ok: one stat for the new note, not the whole vault (ISSUES 105) */
                 if (a->tree) ex_tree_select_path(a->tree, ev.rel);
             }
             if (a->plugins && a->plugins_allowed) ex_plugins_emit(a->plugins, "file-save", ev.rel, NULL);
@@ -4842,8 +4895,13 @@ static int host_file_op(void *u, int what, const char *path, const char *arg) {
             rc = ex_platform_write_file_atomic(dst, bytes, len) == 0 ? 0 : -1;
             break;
         }
-        free(bytes); free(src);
-        ex_vault_rescan(a->vault);   /* ui-ok: the user made a copy of a file (ISSUES 105) */
+        {   /* one stat for the copy (ISSUES 105): its path in the vault is what follows the vault's folder */
+            size_t vl = strlen(ex_vault_path(a->vault));
+            int wrote = bytes != NULL && k < 1000;
+            free(bytes); free(src);
+            if (rc == 0 && wrote && !strncmp(dst, ex_vault_path(a->vault), vl) && dst[vl] == '/') ex_vault_add_file(a->vault, dst + vl + 1);   /* ui-ok: the user made a copy of a file */
+            else ex_vault_rescan(a->vault);   /* ui-ok: the user made a copy of a file (ISSUES 105) */
+        }
         break;
     }
     case EX_FILEOP_SHOW: abs = ex_vault_abs_path(a->vault, path); if (abs) { rc = ex_platform_show_in_file_manager(abs); free(abs); } break;

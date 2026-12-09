@@ -2,7 +2,8 @@
  * step) that touches only the table's lines. See ExTableCmd in exhaust_editor.h and the "Table editing" part of docs/formats.md for the rules.
  *
  * A table is a header row, a delimiter row (cells of dashes with optional colons) with as many cells as the header, and the rows after it,
- * up to a blank line, a line without an unescaped pipe, or the start of another block (a quote, a fence, a heading). A table inside a
+ * up to a blank line, a line without an unescaped pipe, a line with another number of quote marks, or the start of another block (a fence, a heading).
+ * A table may be inside a block quote (`> | a |`) or indented under a list item: its prefix is kept on every line written. A table inside a
  * fenced code block is not a table. Cells are split at pipes that are not escaped; the outer pipes are optional.
  *
  * Column commands write every line of the table again with tidy column widths (the whole table is what they edit); row commands add,
@@ -47,8 +48,20 @@ static int is_ws(char c) { return c == ' ' || c == '\t'; }
 typedef struct Cell { size_t s, e; size_t rs, re; } Cell;      /* s..e: the text without the spaces around it; rs..re: everything between two pipes */
 typedef struct Row { size_t line; Cell *c; size_t n; size_t indent_end; } Row;
 
-static int has_pipe(const Text *x, size_t line) {
+/* Where a line's table text starts: after its blanks and the `>` marks of a block quote (each with the blanks after it), so a table inside a quote or
+ * indented under a list item is read (ISSUES 45). *depth gets the number of `>` marks: every line of one table has the same. The prefix of the
+ * header line is written again in front of every line a command writes. */
+static size_t prefix_end(const Text *x, size_t line, int *depth) {
     size_t i = x->ls[line], e = cend(x, line);
+    int q = 0;
+    while (i < e && is_ws(x->t[i])) i++;
+    while (i < e && x->t[i] == '>') { q++; i++; while (i < e && is_ws(x->t[i])) i++; }
+    if (depth) *depth = q;
+    return i;
+}
+
+static int has_pipe(const Text *x, size_t line) {
+    size_t i = prefix_end(x, line, NULL), e = cend(x, line);
     while (i < e) {
         if (x->t[i] == '\\' && i + 1 < e) { i += 2; continue; }
         if (x->t[i] == '|') return 1;
@@ -61,7 +74,7 @@ static int row_parse(const Text *x, size_t line, Row *r) {
     size_t ls = x->ls[line], le = cend(x, line), i = ls, cap = 8, n = 0, pipes = 0, first = 1;
     Cell *c = malloc(cap * sizeof *c);
     if (!c) return 0;
-    while (i < le && is_ws(x->t[i])) i++;
+    i = prefix_end(x, line, NULL);
     r->indent_end = i;
     r->line = line;
     if (i < le && x->t[i] == '|') { i++; pipes = 1; }
@@ -88,10 +101,8 @@ static void row_free(Row *r) { free(r->c); r->c = NULL; }
 
 /* A line that can belong to a table: not blank, has an unescaped pipe, and does not start another block. */
 static int pipe_line(const Text *x, size_t line) {
-    size_t i = x->ls[line], e = cend(x, line);
-    while (i < e && is_ws(x->t[i])) i++;
+    size_t i = prefix_end(x, line, NULL), e = cend(x, line);
     if (i >= e) return 0;
-    if (x->t[i] == '>') return 0;
     if (e - i >= 3 && ((x->t[i] == '`' && x->t[i + 1] == '`' && x->t[i + 2] == '`') || (x->t[i] == '~' && x->t[i + 1] == '~' && x->t[i + 2] == '~'))) return 0;
     if (x->t[i] == '#') { size_t k = i; while (k < e && x->t[k] == '#') k++; if (k - i <= 6 && (k == e || is_ws(x->t[k]))) return 0; }
     return has_pipe(x, line);
@@ -176,10 +187,12 @@ static int align_of(const Text *x, const Cell *c) {
     return l && r ? 2 : l ? 1 : r ? 3 : 0;
 }
 
+static int same_depth(const Text *x, size_t line, int depth) { int q; prefix_end(x, line, &q); return q == depth; }
+
 /* Finds the table the caret of the primary selection is in. Returns 1 and fills t (to be freed with tbl_free); 0 if there is none. */
 static int tbl_load(ExDoc *d, Tbl *t) {
     size_t a, b, k, n = ex_doc_sel_count(d), pi = ex_doc_primary(d), line, delim = 0, c, r;
-    int found = 0;
+    int found = 0, depth = 0;
     ExSel s;
     memset(t, 0, sizeof *t);
     if (pi >= n) pi = 0;
@@ -189,10 +202,11 @@ static int tbl_load(ExDoc *d, Tbl *t) {
     line = line_of(&t->x, s.head);
     t->cline = line;
     if (!pipe_line(&t->x, line)) goto no;
+    prefix_end(&t->x, line, &depth);
     a = line;
-    while (a > 0 && pipe_line(&t->x, a - 1)) a--;
+    while (a > 0 && pipe_line(&t->x, a - 1) && same_depth(&t->x, a - 1, depth)) a--;
     b = line;
-    while (b + 1 < t->x.nl && pipe_line(&t->x, b + 1)) b++;
+    while (b + 1 < t->x.nl && pipe_line(&t->x, b + 1) && same_depth(&t->x, b + 1, depth)) b++;
     for (k = a + 1; k <= b; k++) {
         Row rh, rd;
         int ok = 0;

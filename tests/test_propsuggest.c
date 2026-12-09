@@ -48,6 +48,8 @@ int main(void) {
     put("B.md", "---\ntitle: Beta\nstatus: draft\nauthor: Ben\ntags: [x]\naliases:\n  - p\n---\nBody\n");
     put("C.md", "---\nstatus: Done\nauthor: Ann\ntags: [z]\n---\nBody\n");
     put("D.md", "---\nStatus: done\n---\nSome text with #y and #only\n");
+    put("E.md", "---\nplace: Caf\xC3\xA9 de Flore\nGr\xC3\xB6\xC3\x9F" "e: 3\n---\n");
+    put("F.md", "---\nplace: Z\xC3\xBCrich\n---\n");
     for (i = 0; i < 14; i++) { char t[100]; snprintf(rel, sizeof rel, "code%zu.md", i); snprintf(t, sizeof t, "---\ncode: c%zu\nkind: %s\n---\n", i, i < 2 ? "shared" : "own"); put(rel, t); }
     root = ex_platform_realpath(V);
     w = ex_index_open(DB "/index.db", 1, err, sizeof err);
@@ -106,6 +108,17 @@ int main(void) {
     CHECK(n == 2 && !strcmp(hit[0].label, "Ann"));                                                       /* both contain "n"; Ann starts with a, but the rank is the prefix: none starts with n, so by use */
     n = ex_propsuggest_values(s, "author", "be", NULL, 0, hit, 16);
     CHECK(n == 1 && !strcmp(hit[0].label, "Ben"));
+    /* ISSUES 114f: blind to accents and to case beyond ASCII */
+    n = ex_propsuggest_values(s, "place", "cafe", NULL, 0, hit, 16);
+    CHECK(n == 1 && !strcmp(hit[0].label, "Caf\xC3\xA9 de Flore"));
+    n = ex_propsuggest_values(s, "place", "ZUR", NULL, 0, hit, 16);
+    CHECK(n == 1 && !strcmp(hit[0].label, "Z\xC3\xBCrich"));
+    n = ex_propsuggest_values(s, "place", "\xC3\x89 DE", NULL, 0, hit, 16);
+    CHECK(n == 1 && !strcmp(hit[0].label, "Caf\xC3\xA9 de Flore"));
+    n = ex_propsuggest_names(s, "GROSS", NULL, 0, hit, 16);
+    CHECK(n == 1 && !strcmp(hit[0].label, "Gr\xC3\xB6\xC3\x9F" "e"));
+    n = ex_propsuggest_values(s, "place", "xyz\xC3\xA9", NULL, 0, hit, 16);
+    CHECK(n == 0);
     skip[0] = "ann";
     n = ex_propsuggest_values(s, "author", "", skip, 1, hit, 16);
     CHECK(n == 1 && !strcmp(hit[0].label, "Ben"));                                                       /* the items a list has are not suggested again */

@@ -49,7 +49,7 @@ char *ex_path_normalize(const char *dir, size_t dlen, const char *rel) {
     for (seg = tmp; seg && *seg;) {
         save = strchr(seg, '/');
         if (save) *save++ = 0;
-        if (!strcmp(seg, "..")) { if (o == 0) { ok = 0; break; } o--; while (o > 0 && out[o - 1] != '/') o--; out[o] = 0; }
+        if (!strcmp(seg, "..")) { if (o == 0) { ok = 0; break; } o--; while (o > 0 && out[o - 1] != '/') o--; if (o > 0) o--; out[o] = 0; }
         else if (strcmp(seg, ".") && *seg) { if (o) out[o++] = '/'; strcpy(out + o, seg); o += strlen(seg); }
         seg = save;
     }
@@ -83,6 +83,17 @@ int64_t ex_link_resolve(ExIndex *r, const char *from, const char *target, int li
         p = ex_path_normalize("", 0, target);
         if (p) { id = by_path(r, p); free(p); }
         if (id) return id;
+    }
+    if (link_kind != EX_LINK_MD && link_kind != EX_LINK_MD_EMBED && (!strncmp(target, "./", 2) || !strncmp(target, "../", 3))) {
+        /* A hand-written [[../Note]] or [[./Note]]: from the note's folder, the whole path, case-insensitively (ISSUES 119c). */
+        char *p = ex_path_normalize(from ? from : "", from ? dir_len(from) : 0, target);
+        key = p ? ex_link_target_key(p) : NULL;
+        free(p);
+        if (!key) return 0;
+        st = ex_db_prepare(r, "SELECT f.id, f.path FROM names n JOIN files f ON f.id = n.file_id WHERE n.kind = 1 AND n.key = ?1");
+        if (st) { sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC); id = best_of(st, from); }
+        free(key);
+        return id;
     }
     key = ex_link_target_key(target);
     if (!key) return 0;

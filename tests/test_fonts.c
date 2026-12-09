@@ -105,7 +105,31 @@ int main(int argc, char **argv) {
         f = ex_font_role(lib, EX_FONT_ROLE_TEXT, 0, 0);
         CHECK(f != NULL && f != ui_reg && strcmp(ex_font_family(f), fam) == 0);
         fb = ex_font_role(lib, EX_FONT_ROLE_TEXT, 1, 0);
-        CHECK(fb == f);                                                                     /* a family with no bold face draws bold in its regular face */
+        {   /* ISSUES 118 b: a family with no bold or italic face gets them made by hand, so emphasis is not lost: the same family, a bold that is
+             * wider and darker, an italic that leans (its ink starts further right at the top than at the bottom) */
+            ExFont *fi = ex_font_role(lib, EX_FONT_ROLE_TEXT, 0, 1), *fbi = ex_font_role(lib, EX_FONT_ROLE_TEXT, 1, 1);
+            uint32_t g = ex_font_glyph_index(f, 0x05DC);                                    /* lamed: tall */
+            ExGlyphBitmap br, bb, bi;
+            long ink_r = 0, ink_b = 0;
+            int x, y, top_r = -1, bot_r = -1, top_i = -1, bot_i = -1;
+            CHECK(fb != NULL && fb != f && fi != NULL && fi != f && fi != fb && fbi != NULL && fbi != fb && fbi != fi);
+            CHECK(fb && strcmp(ex_font_family(fb), fam) == 0 && fi && strcmp(ex_font_family(fi), fam) == 0);
+            CHECK(ex_font_role(lib, EX_FONT_ROLE_TEXT, 1, 0) == fb && ex_font_role(lib, EX_FONT_ROLE_TEXT, 0, 1) == fi);      /* kept */
+            CHECK(g != 0);
+            CHECK(ex_font_advance(fb, g, 48) > ex_font_advance(f, g, 48) + 1.5f && fabsf(ex_font_advance(fi, g, 48) - ex_font_advance(f, g, 48)) < 0.01f);
+            if (g && ex_font_rasterize(f, g, 48, &br) == 0) {
+                for (y = 0; y < br.height; y++) for (x = 0; x < br.width; x++) ink_r += br.coverage[y * br.pitch + x];
+                for (x = 0; x < br.width && top_r < 0; x++) if (br.coverage[1 * br.pitch + x] > 128) top_r = x + br.left;
+                for (x = 0; x < br.width && bot_r < 0; x++) if (br.coverage[(br.height - 2) * br.pitch + x] > 128) bot_r = x + br.left;
+                if (ex_font_rasterize(fb, g, 48, &bb) == 0) { for (y = 0; y < bb.height; y++) for (x = 0; x < bb.width; x++) ink_b += bb.coverage[y * bb.pitch + x]; }
+                CHECK(ink_b > ink_r * 11 / 10);
+                if (ex_font_rasterize(fi, g, 48, &bi) == 0) {
+                    for (x = 0; x < bi.width && top_i < 0; x++) if (bi.coverage[1 * bi.pitch + x] > 128) top_i = x + bi.left;
+                    for (x = 0; x < bi.width && bot_i < 0; x++) if (bi.coverage[(bi.height - 2) * bi.pitch + x] > 128) bot_i = x + bi.left;
+                }
+                CHECK(top_i - bot_i > top_r - bot_r + 4);                                      /* the top moved right of the bottom */
+            } else CHECK(0);
+        }
         ex_fontlib_set_family(lib, EX_FONT_ROLE_INTERFACE, fam);
         CHECK(ex_font_role(lib, EX_FONT_ROLE_INTERFACE, 0, 0) == f);                        /* one font, however many roles name it */
         ex_fontlib_set_family(lib, EX_FONT_ROLE_INTERFACE, NULL);

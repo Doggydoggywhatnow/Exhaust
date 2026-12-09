@@ -111,6 +111,27 @@ static uint8_t *render_at(float scale, int *w, int *h, float *hello_width) {
     CHECK(fabsf(ex_renderer_scale(r) - scale) < 1e-4f);
     draw_scene(r);
     *hello_width = ex_text_measure(r, ex_font_builtin(ex_renderer_fonts(r), EX_FONT_UI_REGULAR), 16, "Exhaust: notes", 14);
+    {   /* the kept widths (ISSUES 44): the same answer again, from the table; another size, text or font is measured, not taken */
+        ExFont *f = ex_font_builtin(ex_renderer_fonts(r), EX_FONT_UI_REGULAR), *b = ex_font_builtin(ex_renderer_fonts(r), EX_FONT_UI_BOLD);
+        unsigned long h0, m0, h1, m1;
+        float again, big, other, bold;
+        ex_text_measure_stats(r, &h0, &m0);
+        again = ex_text_measure(r, f, 16, "Exhaust: notes", 14);
+        ex_text_measure_stats(r, &h1, &m1);
+        CHECK(again == *hello_width && h1 == h0 + 1 && m1 == m0);
+        big = ex_text_measure(r, f, 32, "Exhaust: notes", 14);
+        CHECK(big > *hello_width * 1.7f);
+        other = ex_text_measure(r, f, 16, "Exhaust: nodes WWW", 18);
+        CHECK(other > *hello_width);
+        bold = ex_text_measure(r, b, 16, "Exhaust: notes", 14);
+        CHECK(bold != *hello_width);
+        ex_text_measure_stats(r, &h1, &m1);
+        CHECK(h1 == h0 + 1 && m1 == m0 + 3);
+        ex_fontlib_set_family(ex_renderer_fonts(r), EX_FONT_ROLE_TEXT, "Some Family");   /* a new generation: measured again */
+        again = ex_text_measure(r, f, 16, "Exhaust: notes", 14);
+        ex_text_measure_stats(r, &h1, &m1);
+        CHECK(again == *hello_width && m1 == m0 + 4);
+    }
     px = ex_renderer_read_rgb(r, w, h);
     ex_renderer_present(r);
     ex_renderer_destroy(r);

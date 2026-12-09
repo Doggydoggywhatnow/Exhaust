@@ -248,6 +248,11 @@ void ex_widget_add(ExWidget *parent, ExWidget *child) {
 }
 
 void ex_widget_set_text(ExWidget *w, const char *text) { free(w->text); w->text = dup_str(text); }
+void ex_widget_set_full(ExWidget *w, const char *full) {
+    if (!w) return;
+    if (w->full && full && !strcmp(w->full, full)) return;
+    free(w->full); w->full = full && full[0] ? dup_str(full) : NULL;
+}
 
 float ex_ui_base_size(const ExUi *ui) { return ui->base_size; }
 
@@ -259,6 +264,7 @@ void ex_widget_free(ExWidget *w) {
         ex_readingview_free(w->reading);
         if (w->owned && w->free_owned) w->free_owned(w->owned);
         free(w->name);
+        free(w->full);
         free(w->text);
         free(w);
         w = n;
@@ -888,16 +894,22 @@ static void draw_widget(ExUi *ui, ExWidget *w, int blink_on) {
 /* ---- tooltips: the name of an icon button, in white-grey text on a grey box below the pointer ---- */
 static int inside(const ExWidget *root, const ExWidget *w);
 
+/* A text button whose text was cut (it ends with an ellipsis) and that knows its whole text says it (ISSUES 115 a). */
+static int cut_text(const ExWidget *w) {
+    size_t n = w->text ? strlen(w->text) : 0;
+    return w->full && w->full[0] && n >= 3 && !memcmp(w->text + n - 3, "\xE2\x80\xA6", 3) && strcmp(w->text, w->full) != 0;
+}
 static ExWidget *tip_target(ExWidget *w) {
     for (; w; w = w->parent)
-        if (w->type == EX_WIDGET_BUTTON && (w->icon || w->tooltip) && !w->menu_item && w->name && w->name[0]) return w;
+        if (w->type == EX_WIDGET_BUTTON && !w->menu_item && (((w->icon || w->tooltip) && w->name && w->name[0]) || (!w->icon && cut_text(w)))) return w;
     return NULL;
 }
+static const char *tip_label(const ExWidget *w) { return (w->icon || w->tooltip) && w->name && w->name[0] ? w->name : w->full; }
 
 void ex_ui_tooltip_hide(ExUi *ui) { if (ui) { ui->tip_off = 1; ui->tip_shown = 0; } }
 void ex_ui_set_tooltip_delay(ExUi *ui, int ms) { if (ui) ui->tip_delay = ms < 0 ? 0 : ms; }
 void ex_ui_set_tooltips_enabled(ExUi *ui, int on) { if (ui) { ui->tip_enabled = on != 0; if (!on) { ui->tip = NULL; ui->tip_shown = 0; } } }
-const char *ex_ui_tooltip_text(const ExUi *ui) { return ui && ui->tip && ui->tip_shown && !ui->tip_off ? ui->tip->name : NULL; }
+const char *ex_ui_tooltip_text(const ExUi *ui) { return ui && ui->tip && ui->tip_shown && !ui->tip_off ? tip_label(ui->tip) : NULL; }
 
 static int has_widget(const ExWidget *root, const ExWidget *w) {
     const ExWidget *c;
@@ -914,7 +926,10 @@ static void draw_tooltip(ExUi *ui, ExWidget *root) {
     ExFontMetrics m;
     float size, tw, bw, bh, x, y, px, py, scale;
     int ww = 0, wh = 0;
+    const char *label;
     if (!w || ui->tip_off || !has_widget(root, w) || w->hidden) return;       /* found by walking down from the root: a button freed without ex_ui_release is never read */
+    label = tip_label(w);
+    if (!label || !label[0] || !tip_target(w)) return;                       /* (a cut title that fits again says nothing) */
     if (!ui->tip_shown) {
         if ((unsigned long)SDL_GetTicks() - ui->tip_t0 < (unsigned long)ui->tip_delay) { ex_ui_request_frame(); return; }    /* not yet: draw again until it is time */
         ui->tip_shown = 1;
@@ -923,7 +938,7 @@ static void draw_tooltip(ExUi *ui, ExWidget *root) {
     size = ui->base_size * 0.9f;
     if (!f || ex_text_metrics(r, f, size, &m) != 0) return;
     scale = ex_renderer_scale(r);
-    tw = ex_text_measure(r, f, size, w->name, strlen(w->name));
+    tw = ex_text_measure(r, f, size, label, strlen(label));
     px = 0.7f * size * scale; py = 0.4f * size * scale;
     bw = tw + 2.0f * px; bh = (float)m.line_height + 2.0f * py;
     ex_renderer_size(r, &ww, &wh);
@@ -935,7 +950,7 @@ static void draw_tooltip(ExUi *ui, ExWidget *root) {
     if (y < (float)ex_px(r, 4)) y = (float)ex_px(r, 4);
     ex_set_clip(r, 0, 0, -1, -1);
     ex_fill_round_rect(r, x, y, bw, bh, (float)ex_px(r, ex_theme_size(t, EX_SIZE_RADIUS)), ex_theme_color(t, EX_COLOR_TOOLTIP_BACKGROUND));
-    ex_text_draw(r, f, size, x + px, y + py, w->name, strlen(w->name), ex_theme_color(t, EX_COLOR_TOOLTIP_TEXT));       /* the box is as wide as the text and a margin on each side: the text is in the middle */
+    ex_text_draw(r, f, size, x + px, y + py, label, strlen(label), ex_theme_color(t, EX_COLOR_TOOLTIP_TEXT));       /* the box is as wide as the text and a margin on each side: the text is in the middle */
 }
 
 void ex_ui_draw(ExUi *ui, ExWidget *root, int blink_on) { draw_widget(ui, root, blink_on); draw_tooltip(ui, root); }

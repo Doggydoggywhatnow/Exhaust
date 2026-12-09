@@ -678,6 +678,7 @@ static ExWidget *build_tab_button(ExPanes *p, const ExTab *t, int active_tab, in
     }
     snprintf(name, sizeof name, "Tab: %s%s%s", title, t->pinned ? " (pinned)" : "", t->stacked ? " (stacked)" : "");
     set_name(b, name);
+    ex_widget_set_full(b, label);                         /* a title cut to the strip's room says itself when the pointer rests on it (ISSUES 115 a) */
     b->bg_token = EX_COLOR_BACKGROUND_ALT;
     b->border_token = -1;
     b->pad_x = 1.0f;

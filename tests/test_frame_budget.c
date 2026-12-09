@@ -212,6 +212,29 @@ int main(void) {
         ex_doc_free(bdoc);
         free(bt);
     }
+    {   /* ISSUES 44: a reading view of the 6000-line note takes the note's new text after an edit made elsewhere (main.c's refresh_reading_views, 200 ms after the
+         * typing stops). Taking the text, laying out and drawing that frame is one frame of work, scrolled to the middle and at the top */
+        ExWidget *rroot = ex_widget_box(ui, 1, "rroot"), *rv;
+        double rframes[40];
+        size_t nr = 0, j;
+        rroot->width = ex_size_grow(); rroot->height = ex_size_grow();
+        rv = ex_widget_reading(ui, text, len, "reading");
+        rv->width = ex_size_grow(); rv->height = ex_size_grow();
+        ex_widget_add(rroot, rv);
+        ex_ui_layout(ui, rroot, 1000, 700); ex_ui_draw(ui, rroot, 1); finish_frame(r);
+        ex_reading_set_scroll(rv, 60000.0f);
+        ex_ui_layout(ui, rroot, 1000, 700); ex_ui_draw(ui, rroot, 1); finish_frame(r);
+        for (j = 0; j < 24; j++) {
+            double t0 = now_ms();
+            text[len / 2 + (j % 8)] = (char)('a' + (char)j);                      /* an edit in the middle of the note */
+            if (j == 12) ex_reading_set_scroll(rv, 0.0f);
+            ex_reading_set_text(rv, text, len);
+            ex_ui_layout(ui, rroot, 1000, 700); ex_ui_draw(ui, rroot, 1); finish_frame(r);
+            rframes[nr++] = now_ms() - t0;
+        }
+        report("a reading view of 6000 lines taking a changed text", rframes, nr, frame_limit);
+        ex_widget_free(rroot);
+    }
     {   /* the pane headers (5d): four panes with six tabs each and a history, brought up to date, laid out and drawn every frame */
         ExWorkspace *ws = ex_ws_create();
         ExPanesHooks hooks;

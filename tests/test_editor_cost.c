@@ -157,6 +157,27 @@ static void run_long(void) {
         ex_doc_set_caret(doc, 0);
         frame();
     }
+    {   /* the caret moving through plain words of the paragraph lays nothing out again (ISSUES 151); into a bold span it does, and shows its marks */
+        ExEditorStats a, b;
+        size_t k, at = 0;
+        for (k = 0; k < 4; k++) { ex_doc_set_caret(doc, 1 + k); frame(); }          /* in "word0 and **bold**": the first two words */
+        ex_editor_stats(e, &a);
+        for (k = 0; k < 3; k++) { ex_doc_set_caret(doc, 6 + k); frame(); ex_doc_set_caret(doc, 2 + k); frame(); }
+        ex_editor_stats(e, &b);
+        CHECK(b.layouts_built == a.layouts_built);
+        {
+            char probe[200];
+            size_t len = ex_buffer_read(ex_doc_buffer(doc), 0, probe, sizeof probe - 1);
+            probe[len] = 0;
+            at = (size_t)(strstr(probe, "**bold") - probe) + 4;
+        }
+        ex_doc_set_caret(doc, at); frame();
+        ex_editor_stats(e, &a);
+        CHECK(a.layouts_built > b.layouts_built);
+        ex_editor_line_display(e, r, 0, shown, sizeof shown);
+        CHECK(strstr(shown, "**bold**") != NULL);
+        ex_doc_set_caret(doc, 0); frame();
+    }
     h0 = ex_editor_content_height(e, r);
     ed->width = ex_size_px(ui, 400);
     for (i = 0; i < 3; i++) frame();

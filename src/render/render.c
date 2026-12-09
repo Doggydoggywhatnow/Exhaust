@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +22,16 @@ struct ExRenderer {
     float display_scale, zoom;
     void *cache;                                       /* what a module keeps for this renderer: textures belong to it (ex_renderer_set_cache) */
     void (*cache_free)(ExRenderer *r, void *cache);
+    struct MeasureSlot *measured;                      /* widths of short texts already shaped (ISSUES 44); NULL until the first measure */
+    unsigned long measure_hits, measure_misses;
 };
+
+/* ex_text_measure is asked for the same words again and again (a reading view lays out a whole page after each edit: 6000 lines shaped word by word took
+ * 125 ms a frame). The width of a short text is kept by font, pixel size, the font library's generation and the text itself, in a table that is written over
+ * on a collision: a miss only shapes again. */
+#define MEASURE_SLOTS 16384
+#define MEASURE_TEXT 40
+typedef struct MeasureSlot { const ExFont *font; unsigned long gen; int px; unsigned char len; char text[MEASURE_TEXT]; float width; } MeasureSlot;
 
 static char g_error[256] = "";
 
@@ -69,6 +79,7 @@ void ex_renderer_destroy(ExRenderer *r) {
     if (!r) return;
     if (r->cache_free) r->cache_free(r, r->cache);                          /* its textures go before the renderer they belong to */
     r->cache = NULL; r->cache_free = NULL;
+    free(r->measured);
     ex_atlas_destroy(r->atlas);
     ex_fontlib_destroy(r->fonts);
     if (r->renderer) SDL_DestroyRenderer(r->renderer);
@@ -648,8 +659,32 @@ float ex_text_draw(ExRenderer *r, ExFont *font, float size, float x, float y, co
 
 float ex_text_measure(ExRenderer *r, ExFont *font, float size, const char *utf8, size_t len) {
     ExColor unused; /* measuring draws nothing, so the color is never read */
+    MeasureSlot *m = NULL;
+    unsigned long gen = 0;
+    int px = 0;
+    float w;
     memset(&unused, 0, sizeof unused);
-    return layout(r, font, size, 0, 0, utf8, len, unused, 0);
+    if (font && utf8 && len > 0 && len <= MEASURE_TEXT) {
+        uint32_t h = 2166136261u;
+        size_t i;
+        if (!r->measured) r->measured = calloc(MEASURE_SLOTS, sizeof *r->measured);
+        px = ex_px(r, size);
+        gen = ex_fontlib_generation(r->fonts);
+        for (i = 0; i < len; i++) h = (h ^ (unsigned char)utf8[i]) * 16777619u;
+        h ^= (uint32_t)(uintptr_t)font * 2654435761u; h ^= (uint32_t)px * 40503u;
+        if (r->measured) {
+            m = &r->measured[h % MEASURE_SLOTS];
+            if (m->font == font && m->gen == gen && m->px == px && m->len == len && !memcmp(m->text, utf8, len)) { r->measure_hits++; return m->width; }
+        }
+    }
+    w = layout(r, font, size, 0, 0, utf8, len, unused, 0);
+    if (m) { m->font = font; m->gen = gen; m->px = px; m->len = (unsigned char)len; memcpy(m->text, utf8, len); m->width = w; r->measure_misses++; }
+    return w;
+}
+
+void ex_text_measure_stats(const ExRenderer *r, unsigned long *hits, unsigned long *misses) {
+    if (hits) *hits = r ? r->measure_hits : 0;
+    if (misses) *misses = r ? r->measure_misses : 0;
 }
 
 void ex_glyphs_draw(ExRenderer *r, ExFont *font, const ExGlyphPlace *g, size_t n, ExColor color) {

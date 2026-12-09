@@ -136,6 +136,7 @@ uint8_t *ex_renderer_read_rgb(ExRenderer *r, int *w, int *h);
 float ex_text_draw(ExRenderer *r, ExFont *font, float size, float x, float y,
                    const char *utf8, size_t len, ExColor color);
 float ex_text_measure(ExRenderer *r, ExFont *font, float size, const char *utf8, size_t len);
+void ex_text_measure_stats(const ExRenderer *r, unsigned long *hits, unsigned long *misses);   /* widths taken from the kept table, and shaped (ISSUES 44); for tests */
 /* Fits text into max_w pixels: all of it when it fits, else the longest start of it (cut between grapheme clusters) followed by an
  * ellipsis (U+2026) that fits. Writes a NUL-terminated string of at most cap bytes to out and returns its length (an empty string when
  * not even the ellipsis fits). Used wherever a name may be longer than the room it has (rows of lists, the tree, popups). */

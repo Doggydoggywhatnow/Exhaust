@@ -72,6 +72,7 @@ struct ExWidget {
     int submenu;
     int icon;                     /* ExIcon: a button drawn as a picture (its name stays the accessible name) */
     int tooltip;                  /* a button that shows a mark, not words (a tab's x, the +): its name is its tooltip, as an icon button's is (ISSUES 115 a) */
+    char *full;                   /* the whole text of a button whose text may be cut (a tab's title): while the text shown ends with an ellipsis, this is its tooltip (ISSUES 115 a). ex_widget_set_full */
 
     /* behaviour */
     int focusable;
@@ -324,6 +325,7 @@ void ex_ui_pointer_moved(ExUi *ui, ExWidget *root, float x, float y);
 void ex_ui_pointer_left(ExUi *ui);
 /* [interface] show_tooltips: off and no tooltip ever appears (one that shows goes away). */
 void ex_ui_set_tooltips_enabled(ExUi *ui, int on);
+void ex_widget_set_full(ExWidget *w, const char *full);   /* ExWidget.full: copied; NULL or "" for none */
 /* Tooltips: the name of an icon button (a button with an icon, not an entry of a popup menu) appears below the pointer after it has rested on the button for the delay (500 ms by
  * default), in the theme's tooltip colours (colors.tooltip_text on colors.tooltip_background) with the text in the middle of its box. A click, a key, the wheel and the pointer
  * leaving the button put it away. The pointer moves reach it through ex_ui_pointer_moved; ex_ui_draw draws it last. */

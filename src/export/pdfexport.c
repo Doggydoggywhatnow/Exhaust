@@ -72,6 +72,7 @@ typedef struct Ctx {
     ExDiagram **dgs; size_t ndg, capdg;
     float x, y, x_left, x_right, line_h;
     int suppress_break;
+    struct { int level; char *title; float y; } *heads; size_t nheads, capheads;   /* the headings, for the outline (ISSUES 73) */
     int cancelled, oom;
     char err[200];
 } Ctx;
@@ -461,6 +462,39 @@ static void layout_diagram(Ctx *c, const ExDiagram *dg, float col_right) {
     draw_stub();
 }
 
+/* A heading for the outline: its text is the text of its spans, without line breaks, at most 300 bytes. */
+static void head_add(Ctx *c, int level, const ExRSpan *sp, size_t n, float y) {
+    char t[300];
+    size_t k, w = 0;
+    int cut = 0;
+    for (k = 0; k < n && !cut; k++) {
+        const char *p = sp[k].text;
+        while (p && *p) {
+            char ch = *p++;
+            if (w + 1 >= sizeof t) { cut = 1; break; }
+            t[w++] = ch == '\n' || ch == '\r' || ch == '\t' ? ' ' : ch;
+        }
+    }
+    if (cut) {                                                                  /* not cut inside a character */
+        while (w && ((unsigned char)t[w - 1] & 0xC0) == 0x80) w--;
+        if (w && (unsigned char)t[w - 1] >= 0xC0) w--;
+    }
+    t[w] = 0;
+    if (!w) return;
+    if (c->nheads == c->capheads) {
+        size_t nc = c->capheads ? c->capheads * 2 : 16;
+        void *p = realloc(c->heads, nc * sizeof *c->heads);
+        if (!p) { c->oom = 1; return; }
+        c->heads = p; c->capheads = nc;
+    }
+    c->heads[c->nheads].title = malloc(w + 1);
+    if (!c->heads[c->nheads].title) { c->oom = 1; return; }
+    memcpy(c->heads[c->nheads].title, t, w + 1);
+    c->heads[c->nheads].level = level >= 1 && level <= 6 ? level : 1;
+    c->heads[c->nheads].y = y;
+    c->nheads++;
+}
+
 static void layout_blocks(Ctx *c, const ExReading *model, int include_title, const char *title) {
     size_t i, nb = ex_reading_block_count(model);
     float em = c->base;
@@ -488,6 +522,7 @@ static void layout_blocks(Ctx *c, const ExReading *model, int include_title, con
             static const float sc[] = {1.0f, 1.8f, 1.5f, 1.3f, 1.15f, 1.05f, 1.0f};
             if (c->y > 0.01f) c->y += 0.5f * line_height(c, c->base);
             top = c->y;
+            head_add(c, b->level, b->spans, b->nspans, top);
             flow(c, b->spans, b->nspans, EX_RS_BOLD, sc[b->level >= 1 && b->level <= 6 ? b->level : 1], EX_COLOR_TEXT);
             c->suppress_break = 1;                                           /* a heading stays with the line after it */
             break;
@@ -1011,6 +1046,8 @@ static void write_page(Ctx *c, float y0, float y1) {
         const Item *it = &c->items[i];
         if (it->y >= y0 - 0.01f && it->y < y1 - 0.01f) draw_item(c, &g, it);
     }
+    for (i = 0; i < c->nheads; i++)                                          /* the bookmarks of the headings on this page */
+        if (c->heads[i].y >= y0 - 0.01f && c->heads[i].y < y1 - 0.01f) ex_pdfw_outline(c->doc, c->heads[i].level, c->heads[i].title, py(&g, c->heads[i].y));
 }
 
 /* ---- the whole export ---- */
@@ -1029,6 +1066,8 @@ static void free_ctx(Ctx *c) {
     int f;
     for (i = 0; i < c->nown; i++) free(c->owned[i]);
     free(c->owned); free(c->items); free(c->decos); free(c->brk);
+    for (i = 0; i < c->nheads; i++) free(c->heads[i].title);
+    free(c->heads);
     for (i = 0; i < c->nimgs; i++) free(c->imgs[i].path);
     free(c->imgs);
     for (i = 0; i < c->ndg; i++) ex_diagram_free(c->dgs[i]);

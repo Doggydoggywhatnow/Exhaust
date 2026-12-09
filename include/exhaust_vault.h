@@ -73,6 +73,9 @@ void ex_vault_set_options(ExVault *v, const ExVaultOptions *o);
 void ex_vault_get_options(const ExVault *v, ExVaultOptions *o);
 /* Reads the folders again (after changes made outside Exhaust). */
 int ex_vault_rescan(ExVault *v);
+/* A file that was just written at `rel` joins the tree without reading the whole vault again (ISSUES 105): one stat. A file the explorer does not show is left out; a
+ * folder the tree does not have yet, or a path that is not a file, reads the whole tree (ex_vault_rescan). 0 on success. */
+int ex_vault_add_file(ExVault *v, const char *rel);
 
 const ExNode *ex_vault_root(const ExVault *v);
 const ExNode *ex_vault_find(const ExVault *v, const char *rel);

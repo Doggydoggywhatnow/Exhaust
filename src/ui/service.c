@@ -605,14 +605,22 @@ static size_t differing_lines(const char *a, const char *b) {
 }
 
 /* A snapshot's text in editing form (no byte-order mark, LF line ends), as the buffer holds it; NULL if it is not text we can compare and restore. */
-static char *snapshot_text(const char *dir, const char *file, size_t *len) {
+/* A snapshot's text in the editing form. A copy that is not valid UTF-8 or holds a NUL (the other side of a conflict that another program wrote
+ * in another encoding) is shown with each such byte as U+FFFD and can be restored that way (ISSUES 50); *bad counts them (0 for a clean copy). */
+static char *snapshot_text(const char *dir, const char *file, size_t *len, size_t *bad) {
     size_t raw_len = 0;
     char *raw = ex_history_read(dir, file, &raw_len), *text = NULL;
     ExNoteFormat fmt;
+    *bad = 0;
     if (!raw) return NULL;
-    if (ex_note_decode((const uint8_t *)raw, raw_len, &text, len, &fmt) != 0) text = NULL;
+    if (ex_note_decode((const uint8_t *)raw, raw_len, &text, len, &fmt) != 0 || strlen(text) != *len) {
+        size_t rl = 0, skip = raw_len >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF ? 3 : 0;
+        char *fixed = ex_utf8_repair(raw + skip, raw_len - skip, &rl, bad);
+        free(text); text = NULL;
+        if (fixed && ex_note_decode((const uint8_t *)fixed, rl, &text, len, &fmt) != 0) text = NULL;
+        free(fixed);
+    }
     free(raw);
-    if (text && strlen(text) != *len) { free(text); text = NULL; }            /* a NUL in the text: it could not be put back whole */
     return text;
 }
 
@@ -629,10 +637,12 @@ static void do_history(QJob *j, QRes *res) {
             if (l[i].size < 1024) snprintf(size, sizeof size, "%lld bytes", (long long)l[i].size);
             else if (l[i].size < 1024 * 1024) snprintf(size, sizeof size, "%.1f KB", (double)l[i].size / 1024.0);
             else snprintf(size, sizeof size, "%.1f MB", (double)l[i].size / (1024.0 * 1024.0));
+            size_t bad = 0;
             if (i < 30 && l[i].size < 400000 && j->len < 400000) {          /* how much it differs from now, for the newest ones */
-                char *t = snapshot_text(dir, l[i].file, &sl);
+                char *t = snapshot_text(dir, l[i].file, &sl, &bad);
                 if (t) { diff = differing_lines(t, now_text); known = 1; free(t); }
             }
+            if (bad) snprintf(size + strlen(size), sizeof size - strlen(size), ", not UTF-8");
             if (known && diff == 0) snprintf(label, sizeof label, "%s  ·  %s  ·  same as now%s", when, size, l[i].kind == EX_SNAP_CONFLICT ? "  ·  the other side of a conflict" : "");
             else if (known) snprintf(label, sizeof label, "%s  ·  %s  ·  %zu line%s differ%s", when, size, diff, diff == 1 ? "" : "s", l[i].kind == EX_SNAP_CONFLICT ? "  ·  the other side of a conflict" : "");
             else snprintf(label, sizeof label, "%s  ·  %s%s", when, size, l[i].kind == EX_SNAP_CONFLICT ? "  ·  the other side of a conflict" : "");
@@ -643,11 +653,11 @@ static void do_history(QJob *j, QRes *res) {
         snprintf(res->summary, sizeof res->summary, "%zu earlier version%s", n, n == 1 ? "" : "s");
         res->ok = 1;
     } else if (j->i1 == 1) {
-        size_t len = 0;
-        char *t = snapshot_text(dir, j->a ? j->a : "", &len);
+        size_t len = 0, bad = 0;
+        char *t = snapshot_text(dir, j->a ? j->a : "", &len, &bad);
         if (!t) { snprintf(res->summary, sizeof res->summary, "That version could not be read as text"); return; }
         res->text = ex_diff_unified(t, now_text, "that version", "now");
-        qrows_add(&res->rows2, t, NULL, j->a, 0, 0, 0, 0, 0, len, 0);
+        qrows_add(&res->rows2, t, NULL, j->a, 0, 0, 0, 0, 0, len, bad);
         free(t);
         res->ok = res->text != NULL;
     } else if (j->i1 == 2) {

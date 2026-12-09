@@ -100,6 +100,21 @@ int ex_linkfmt_resolve(const ExLinkFiles *f, const char *from, const char *targe
         if (p) { hit = exact_path(f, p); free(p); }
         if (hit < 0) { p = ex_path_normalize("", 0, target); if (p) { hit = exact_path(f, p); free(p); } }
     }
+    if (hit < 0 && !md && (!strncmp(target, "./", 2) || !strncmp(target, "../", 3))) {
+        /* A hand-written [[../Note]] or [[./Note]]: from the note's folder, the whole path, case-insensitively (ISSUES 119c). */
+        char *p = ex_path_normalize(from, dir_len(from), target);
+        size_t i;
+        tkey = p ? ex_link_target_key(p) : NULL;
+        free(p);
+        if (!tkey) return 0;
+        for (i = 0; i < f->n && hit < 0; i++) {
+            char *k = file_path_key(f->paths[i]);
+            if (k && !strcmp(k, tkey)) hit = (long)i;
+            free(k);
+        }
+        free(tkey);
+        if (hit < 0) return 0;
+    }
     if (hit < 0) {
         tkey = ex_link_target_key(target);
         if (!tkey) return 0;

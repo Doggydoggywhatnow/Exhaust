@@ -30,6 +30,9 @@ typedef struct ExNoteFormat {
 
 /* Strict UTF-8: no overlong forms, surrogates or values above U+10FFFF. */
 int ex_utf8_valid(const char *s, size_t len);
+/* The bytes as valid UTF-8 with no NUL (malloc'ed): each byte that is not part of a valid sequence, and each NUL, becomes U+FFFD. *replaced counts them.
+ * For showing and restoring a copy that another program wrote in another encoding (ISSUES 50); a note itself is never read this way. */
+char *ex_utf8_repair(const char *s, size_t len, size_t *out_len, size_t *replaced);
 /* File bytes to editing text. Returns 0, or -1 if the bytes are not valid UTF-8 (nothing is
  * produced). *text is malloc'ed and NUL terminated. */
 int ex_note_decode(const uint8_t *bytes, size_t len, char **text, size_t *text_len, ExNoteFormat *fmt);

@@ -8,6 +8,7 @@
 #ifndef EXHAUST_EDITOR_H
 #define EXHAUST_EDITOR_H
 
+#include <stdint.h>
 #include "exhaust_buffer.h"
 #include "exhaust_render.h"
 #include "exhaust_theme.h"
@@ -333,6 +334,11 @@ long ex_editor_folded_lines(ExEditor *e, size_t *out, size_t cap);
 /* Folds the regions whose header lines are given and no other (the editor's folds are replaced); a line that is not the header of a region is ignored. Returns how many
  * were folded. Call it after the mode is set; a caret inside a folded region opens it at the next sync, as typing there does. */
 size_t ex_editor_set_folded_lines(ExEditor *e, const size_t *lines, size_t n);
+/* The key of each of `n` lines (ISSUES 120 e): the FNV-1a hash of its text without the line break and trailing blanks; never 0. A line past the end is 0. */
+void ex_editor_line_keys(ExEditor *e, const size_t *lines, uint32_t *keys, size_t n);
+/* As ex_editor_set_folded_lines, each header also known by its key (0: none): a saved line that no longer holds that text folds the header that does (the nearest),
+ * and a key no header has falls back to the line. */
+size_t ex_editor_set_folded_lines_keyed(ExEditor *e, const size_t *lines, const uint32_t *keys, size_t n);
 int ex_editor_line_hidden(ExEditor *e, size_t line);
 size_t ex_editor_row_count(ExEditor *e);       /* lines shown: all lines minus the hidden ones */
 size_t ex_editor_row_of_line(ExEditor *e, size_t line);

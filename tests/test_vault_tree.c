@@ -134,6 +134,38 @@ static void build_vault(void) {
     write_file("clip.mkv", "video");
 }
 
+/* ISSUES 105: a file just written joins the tree with one stat, in its sorted place, without reading the rest of the vault again */
+static void test_add_file(void) {
+    ExVault *v;
+    char rows[4096];
+    ex_platform_remove_tree(ROOT); build_vault();
+    v = ex_vault_open(ROOT);
+    CHECK(v != NULL);
+    if (!v) return;
+    ex_vault_expand_all(v);
+    write_file("Projects/Beta/Middle.md", "m\n");
+    write_file("Projects/Beta/unseen.md", "u\n");                    /* written, not announced: a full rescan would show it */
+    CHECK(ex_vault_add_file(v, "Projects/Beta/Middle.md") == 0);
+    CHECK(ex_vault_find(v, "Projects/Beta/Middle.md") != NULL && ex_vault_find(v, "Projects/Beta/unseen.md") == NULL);
+    CHECK(ex_vault_find(v, "Projects/Beta/Middle.md")->parent == ex_vault_find(v, "Projects/Beta"));
+    row_names(v, rows, sizeof rows);
+    CHECK(strstr(rows, "  Beta/\n    Middle.md\n    notes.md\n") != NULL);                     /* sorted among its neighbours, and the rows were made again */
+    CHECK(ex_vault_add_file(v, "Projects/Beta/Middle.md") == 0);                               /* twice is once */
+    row_names(v, rows, sizeof rows);
+    CHECK(strstr(rows, "Middle.md\n    Middle.md") == NULL);
+    write_file("aaa.md", "a\n");
+    CHECK(ex_vault_add_file(v, "aaa.md") == 0 && ex_vault_find(v, "aaa.md") && ex_vault_find(v, "aaa.md")->parent == ex_vault_root(v));
+    write_file("Archive/more.csv", "x\n");                                                     /* a type the explorer does not show */
+    CHECK(ex_vault_add_file(v, "Archive/more.csv") == 0 && ex_vault_find(v, "Archive/more.csv") == NULL);
+    CHECK(ex_vault_add_file(v, ".hidden2.md") == 0 && ex_vault_find(v, ".hidden2.md") == NULL);
+    make_dir("Fresh");
+    write_file("Fresh/inside.md", "f\n");                                                       /* a folder the tree does not have: the whole tree is read */
+    CHECK(ex_vault_add_file(v, "Fresh/inside.md") == 0 && ex_vault_find(v, "Fresh/inside.md") != NULL && ex_vault_find(v, "Projects/Beta/unseen.md") != NULL);
+    CHECK(ex_vault_add_file(v, "") == -1 && ex_vault_add_file(NULL, "x.md") == -1);
+    ex_vault_close(v);
+    ex_platform_remove_tree(ROOT); build_vault();
+}
+
 static void test_tree_and_sorting(void) {
     ExVault *v;
     ExVaultOptions o;
@@ -449,6 +481,7 @@ int main(void) {
     test_sha256();
     test_names_and_globs();
     ex_platform_make_dirs(ROOT);
+    test_add_file();
     test_tree_and_sorting();
     test_actions(EX_TRASH_VAULT, "vault trash");
     ex_platform_remove_tree(ROOT); build_vault();           /* each mode starts from the same vault */

@@ -97,7 +97,13 @@ int main(int argc, char **argv) {
         CHECK(strstr(t, "Hidden") == NULL);                                    /* the properties are not part of the page */
         free(t);
         CHECK(count(out.pdf, out.len, "/Subtype /Link") >= 1 && count(out.pdf, out.len, "https://example.org/page") >= 1);
-        CHECK(count(out.pdf, out.len, "/Title <FEFF") == 1);
+        CHECK(count(out.pdf, out.len, "/Producer (Exhaust) /Title <FEFF") == 1);
+        /* ISSUES 73: the headings are the outline's bookmarks: "Heading One" and under it "Lists", each pointing at its page, and the reader opens with them */
+        CHECK(count(out.pdf, out.len, "/Type /Outlines") == 1 && count(out.pdf, out.len, "/PageMode /UseOutlines") == 1);
+        CHECK(count(out.pdf, out.len, "/Dest [") == 2 && count(out.pdf, out.len, " 0 R /XYZ 0 ") == 2 && count(out.pdf, out.len, " null] >>") == 2);   /* [page /XYZ left top zoom] */
+        CHECK(count(out.pdf, out.len, "/Title <FEFF00480065006100640069006E00670020004F006E0065>") == 1);      /* Heading One */
+        CHECK(count(out.pdf, out.len, "/Title <FEFF004C0069007300740073>") == 1);                              /* Lists */
+        CHECK(count(out.pdf, out.len, "/First ") == 2 && count(out.pdf, out.len, "/Count 1") == 1);           /* the root and Heading One have children; Heading One has one */
         ex_pdfw_check_free(&chk);
         ex_pdf_export_free(&out);
     }
@@ -130,6 +136,7 @@ int main(int argc, char **argv) {
             CHECK(ex_pdfw_check(out.pdf, out.len, &chk) == 0 && chk.ok && chk.fonts >= 2);
             f = flat(chk.text ? chk.text : "");
             CHECK(strstr(f, "Line 0 of") && strstr(f, "Line 2500 of") && strstr(f, "Line 4999 of") && strstr(f, "Section 19"));
+            CHECK(count(out.pdf, out.len, "/Dest [") == 20 && count(out.pdf, out.len, "/Type /Outlines /First") == 1);   /* 20 sections, all at the top level */
             free(f);
             ex_pdfw_check_free(&chk);
             ex_pdf_export_free(&out);

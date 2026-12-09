@@ -80,11 +80,14 @@ typedef struct Font {
 
 typedef struct Image { Buf rgb, alpha; int w, h, has_alpha; } Image;
 
+typedef struct Mark { int level; char *title; size_t page; float y; size_t parent, first, last, prev, next, count, id; } Mark;   /* tree links are indexes + 1, 0 none */
+
 struct ExPdfDoc {
     Page *pages; size_t npages, cappages;
     Font *fonts; size_t nfonts, capfonts;
     Image *imgs; size_t nimgs, capimgs;
     char *title;
+    Mark *marks; size_t nmarks, capmarks;
     int oom;
 };
 
@@ -101,7 +104,8 @@ void ex_pdfw_free(ExPdfDoc *d) {
     }
     for (i = 0; i < d->nfonts; i++) { free(d->fonts[i].used); free(d->fonts[i].cp); }
     for (i = 0; i < d->nimgs; i++) { buf_free(&d->imgs[i].rgb); buf_free(&d->imgs[i].alpha); }
-    free(d->pages); free(d->fonts); free(d->imgs); free(d->title);
+    for (i = 0; i < d->nmarks; i++) free(d->marks[i].title);
+    free(d->pages); free(d->fonts); free(d->imgs); free(d->title); free(d->marks);
     free(d);
 }
 
@@ -475,6 +479,49 @@ static void put_title(Buf *b, const char *s) {
     buf_str(b, ">");
 }
 
+void ex_pdfw_outline(ExPdfDoc *d, int level, const char *title, float y) {
+    Mark *m;
+    if (!d || !d->npages || !title || !*title) return;
+    if (d->nmarks == d->capmarks) {
+        size_t nc = d->capmarks ? d->capmarks * 2 : 16;
+        Mark *p = realloc(d->marks, nc * sizeof *p);
+        if (!p) { d->oom = 1; return; }
+        d->marks = p; d->capmarks = nc;
+    }
+    m = &d->marks[d->nmarks];
+    memset(m, 0, sizeof *m);
+    m->title = malloc(strlen(title) + 1);
+    if (!m->title) { d->oom = 1; return; }
+    strcpy(m->title, title);
+    m->level = level < 1 ? 1 : level > 6 ? 6 : level;
+    m->page = d->npages - 1;
+    m->y = y;
+    d->nmarks++;
+}
+
+/* Links the bookmarks into a tree by level: each one's parent is the nearest one before it with a lower level. Counts are of all the
+ * descendants, positive (the outline opens with everything shown). */
+static void marks_tree(ExPdfDoc *d) {
+    size_t i, stack[8], sp = 0;
+    for (i = 0; i < d->nmarks; i++) {
+        Mark *m = &d->marks[i];
+        size_t par;
+        while (sp && d->marks[stack[sp - 1]].level >= m->level) sp--;
+        par = sp ? stack[sp - 1] + 1 : 0;
+        m->parent = par;
+        if (par) {
+            Mark *p = &d->marks[par - 1];
+            if (p->last) { d->marks[p->last - 1].next = i + 1; m->prev = p->last; } else p->first = i + 1;
+            p->last = i + 1;
+        } else {
+            size_t k;                                   /* the previous top-level one */
+            for (k = i; k > 0; k--) if (d->marks[k - 1].parent == 0) { d->marks[k - 1].next = i + 1; m->prev = k; break; }
+        }
+        { size_t q = par; while (q) { d->marks[q - 1].count++; q = d->marks[q - 1].parent; } }
+        if (sp < 8) stack[sp++] = i;
+    }
+}
+
 int ex_pdfw_finish(ExPdfDoc *d, unsigned char **out, size_t *len) {
     Out o;
     size_t next = 4, i, k, *font_base = NULL, *img_id = NULL, *page_id = NULL, xref_at, size;
@@ -551,9 +598,37 @@ int ex_pdfw_finish(ExPdfDoc *d, unsigned char **out, size_t *len) {
         buf_str(&o.b, " >>\n");
         obj_end(&o);
     }
-    obj_begin(&o, 1);
-    buf_str(&o.b, "<< /Type /Catalog /Pages 2 0 R >>\n");
-    obj_end(&o);
+    if (d->nmarks) {
+        size_t root = next++, top_first = 0, top_last = 0, top_count = 0;
+        marks_tree(d);
+        for (i = 0; i < d->nmarks; i++) d->marks[i].id = next++;
+        for (i = 0; i < d->nmarks; i++) {
+            const Mark *m = &d->marks[i];
+            const Page *p = &d->pages[m->page];
+            if (!m->parent) { if (!top_first) top_first = m->id; top_last = m->id; top_count++; }
+            obj_begin(&o, m->id);
+            buf_str(&o.b, "<< /Title ");
+            put_title(&o.b, m->title);
+            buf_fmt(&o.b, " /Parent %zu 0 R", m->parent ? d->marks[m->parent - 1].id : root);
+            if (m->prev) buf_fmt(&o.b, " /Prev %zu 0 R", d->marks[m->prev - 1].id);
+            if (m->next) buf_fmt(&o.b, " /Next %zu 0 R", d->marks[m->next - 1].id);
+            if (m->first) buf_fmt(&o.b, " /First %zu 0 R /Last %zu 0 R /Count %zu", d->marks[m->first - 1].id, d->marks[m->last - 1].id, m->count);
+            buf_fmt(&o.b, " /Dest [%zu 0 R /XYZ 0 ", page_id[m->page]);
+            num(&o.b, p->h - m->y);
+            buf_str(&o.b, "null] >>\n");
+            obj_end(&o);
+        }
+        obj_begin(&o, root);
+        buf_fmt(&o.b, "<< /Type /Outlines /First %zu 0 R /Last %zu 0 R /Count %zu >>\n", top_first, top_last, (size_t)d->nmarks);
+        obj_end(&o);
+        obj_begin(&o, 1);
+        buf_fmt(&o.b, "<< /Type /Catalog /Pages 2 0 R /Outlines %zu 0 R /PageMode /UseOutlines >>\n", root);
+        obj_end(&o);
+    } else {
+        obj_begin(&o, 1);
+        buf_str(&o.b, "<< /Type /Catalog /Pages 2 0 R >>\n");
+        obj_end(&o);
+    }
     obj_begin(&o, 2);
     buf_fmt(&o.b, "<< /Type /Pages /Count %zu /Kids [", d->npages);
     for (i = 0; i < d->npages; i++) buf_fmt(&o.b, "%zu 0 R ", page_id[i]);

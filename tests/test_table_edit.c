@@ -152,6 +152,18 @@ int main(void) {
       "Intro\n| e\xCC\x81   | " S "    | n   |\n| --- | --- | --- |\n| a   |     | 1   |\nOutro\n");
     T("Intro\n| " S "\xF0\x9F\x98\x80\xF0\x9F\x98\x80 | n |\n|---|---|\n| a | 1 |\nOutro\n", EX_TBL_COL_RIGHT,   /* two emoji: four columns */
       "Intro\n| \xF0\x9F\x98\x80\xF0\x9F\x98\x80 | " S "    | n   |\n| ---- | --- | --- |\n| a    |     | 1   |\nOutro\n");
+    /* ISSUES 45: a table inside a block quote or indented under a list item; the prefix is kept on every line written */
+    T("Intro\n> | a | b |\n> |---|---|\n> | " S "1 | 2 |\nOutro\n", EX_TBL_ROW_BELOW, "Intro\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n> | " S "    |     |\nOutro\n");
+    T("Intro\n> | a | b |\n> |---|---|\n> | " S "1 | 2 |\nOutro\n", EX_TBL_DEL_COL, "Intro\n> | b   |\n> | --- |\n> | " S "2   |\nOutro\n");
+    T("Intro\n> > | a | b |\n> > |---|---|\n> > | 1 | " S "2 |\nOutro\n", EX_TBL_MOVE_COL_LEFT, "Intro\n> > | b   | a   |\n> > | --- | --- |\n> > | " S "2   | 1   |\nOutro\n");
+    T("Intro\n> | a | b |\n> |---|---|\n> | " S "1 | 2 |\nOutro\n", EX_TBL_ALIGN_RIGHT, "Intro\n> | a | b |\n> |--:|---|\n> | " S "1 | 2 |\nOutro\n");
+    T("Intro\n- item\n\n  | a | b |\n  |---|---|\n  | " S "1 | 2 |\nOutro\n", EX_TBL_ROW_ABOVE, "Intro\n- item\n\n  | a | b |\n  |---|---|\n  | " S "    |     |\n  | 1 | 2 |\nOutro\n");
+    T("Intro\n> | a | b |\n> |---|---|\n> | " S "1 | 2 |\n| x | y |\nOutro\n", EX_TBL_DEL_ROW, "Intro\n> | a | b |\n> |" S "---|---|\n| x | y |\nOutro\n");   /* a line outside the quote is not part of it */
+    {   /* quote text with a pipe and no delimiter row is not a table */
+        ExDoc *d = doc_from("> a | b\n> " S "c | d\n");
+        if (ex_doc_table_can(d, EX_TBL_ROW_BELOW)) { failures++; fputs("quoted text with pipes is not a table\n", stderr); }
+        ex_doc_free(d);
+    }
     {   /* a command applies to the primary caret only, and a caret on a line far from the table's start counts */
         ExDoc *d = doc_from("para\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | " S "4 |\n\nafter\n");
         if (!ex_doc_table(d, EX_TBL_DEL_ROW)) { failures++; fputs("a caret in the last row of a table in the middle of a note\n", stderr); }

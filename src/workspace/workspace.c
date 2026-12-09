@@ -265,7 +265,7 @@ static void clear_all(ExWorkspace *ws) {
     for (i = 0; i < ws->n; i++) free_node_data(&ws->nodes[i]);
     ws->n = 0;
     ws->nwin = 0;
-    for (i = 0; i < ws->ntabs; i++) { free(ws->tabs[i].path); free(ws->tabs[i].view); free(ws->tabs[i].mode); free(ws->tabs[i].folds); free(ws->tabs[i].callouts); }
+    for (i = 0; i < ws->ntabs; i++) { free(ws->tabs[i].path); free(ws->tabs[i].view); free(ws->tabs[i].mode); free(ws->tabs[i].folds); free(ws->tabs[i].fold_keys); free(ws->tabs[i].callouts); }
     ws->ntabs = 0;
     for (i = 0; i < 2; i++) { for (k = 0; k < ws->side[i].n; k++) free(ws->side[i].panels[k]); ws->side[i].n = 0; }
     free(ws->search); ws->search = NULL;
@@ -444,7 +444,7 @@ ExId ex_ws_new_tab(ExWorkspace *ws, ExId group, const char *path, const char *vi
     t->path = dup_str(path ? path : "");
     t->view = dup_str(view ? view : "note");
     t->mode = dup_str("live");
-    t->folds = dup_str(""); t->callouts = dup_str("");
+    t->folds = dup_str(""); t->fold_keys = dup_str(""); t->callouts = dup_str("");
     g = node(ws, group);
     push_id(&g->tabs, &g->ntabs, &g->captabs, t->id);
     g->active = t->id;
@@ -457,7 +457,7 @@ static void free_tab(ExWorkspace *ws, ExId id) {
     ExTab *t = tab(ws, id);
     size_t i;
     if (!t) return;
-    free(t->path); free(t->view); free(t->mode); free(t->folds); free(t->callouts);
+    free(t->path); free(t->view); free(t->mode); free(t->folds); free(t->fold_keys); free(t->callouts);
     i = (size_t)(t - ws->tabs);
     memmove(ws->tabs + i, ws->tabs + i + 1, (ws->ntabs - i - 1) * sizeof *t);
     ws->ntabs--;
@@ -667,8 +667,8 @@ int ex_ws_set_tab_path(ExWorkspace *ws, ExId tid, const char *path, const char *
     t->path = p; t->view = v;
     t->cursor_line = t->cursor_column = 0;
     t->scroll_y = 0;
-    free(t->folds); free(t->callouts);                              /* another file: its folds are not these (W9) */
-    t->folds = dup_str(""); t->callouts = dup_str("");
+    free(t->folds); free(t->fold_keys); free(t->callouts);          /* another file: its folds are not these (W9) */
+    t->folds = dup_str(""); t->fold_keys = dup_str(""); t->callouts = dup_str("");
     t->reading_scroll = 0;
     touch_layout(ws);
     return 0;
@@ -696,7 +696,8 @@ static char *clean_list(const char *in, int numbers, size_t max) {
         if (!*p) break;
         for (e = p; *e && *e != ' ' && *e != '\t'; e++) {}
         len = (size_t)(e - p);
-        if (numbers) { ok = len > 0 && len <= 9; for (k = 0; ok && k < len; k++) if (p[k] < '0' || p[k] > '9') ok = 0; }
+        if (numbers == 2) { ok = len == 8; for (k = 0; ok && k < len; k++) if (!((p[k] >= '0' && p[k] <= '9') || (p[k] >= 'a' && p[k] <= 'f'))) ok = 0; }
+        else if (numbers) { ok = len > 0 && len <= 9; for (k = 0; ok && k < len; k++) if (p[k] < '0' || p[k] > '9') ok = 0; }
         else {
             ok = len == 17 && (p[0] == 'c' || p[0] == 'o');
             for (k = 1; ok && k < 17; k++) if (!((p[k] >= '0' && p[k] <= '9') || (p[k] >= 'a' && p[k] <= 'f'))) ok = 0;
@@ -724,6 +725,16 @@ int ex_ws_set_tab_view_state(ExWorkspace *ws, ExId tid, const char *folds, const
     if (f && strcmp(f, t->folds ? t->folds : "") != 0) { free(t->folds); t->folds = f; f = NULL; touch(ws); }
     if (c && strcmp(c, t->callouts ? t->callouts : "") != 0) { free(t->callouts); t->callouts = c; c = NULL; touch(ws); }
     free(f); free(c);
+    return 0;
+}
+
+int ex_ws_set_tab_fold_keys(ExWorkspace *ws, ExId tid, const char *keys) {
+    ExTab *t = tab(ws, tid);
+    char *k;
+    if (!t) return -1;
+    k = clean_list(keys, 2, 1000);                                  /* (ISSUES 120 e) words of 8 hex digits */
+    if (!k) return -1;
+    if (strcmp(k, t->fold_keys ? t->fold_keys : "") != 0) { free(t->fold_keys); t->fold_keys = k; touch(ws); } else free(k);
     return 0;
 }
 
@@ -1005,6 +1016,7 @@ char *ex_ws_serialize(const ExWorkspace *ws, size_t *len) {
         snprintf(buf, sizeof buf, "%.1f", t->scroll_y);
         ex_ini_set(ini, sec, "scroll_y", buf);
         if (t->folds && t->folds[0]) ex_ini_set(ini, sec, "folds", t->folds);                 /* (W9) written only when there are some */
+        if (t->folds && t->folds[0] && t->fold_keys && t->fold_keys[0]) ex_ini_set(ini, sec, "fold_keys", t->fold_keys);   /* (ISSUES 120 e) */
         if (t->callouts && t->callouts[0]) ex_ini_set(ini, sec, "callouts", t->callouts);
         if (t->reading_scroll > 0) { snprintf(buf, sizeof buf, "%.1f", t->reading_scroll); ex_ini_set(ini, sec, "reading_scroll", buf); }     /* (ISSUES 120 i) written only when the page is scrolled */
     }
@@ -1219,11 +1231,13 @@ int ex_ws_deserialize(ExWorkspace *ws, const char *text, size_t len) {
             t->scroll_y = !(sy == sy) || sy < 0 ? 0.0f : sy > 1e9 ? 1e9f : (float)sy;       /* NaN, infinity and negative values are 0 or the top of the range */
         }
         t->folds = clean_list(ex_ini_get(ini, name, "folds"), 1, 1000);              /* (W9) a file written by hand or damaged: only whole numbers and state words stay */
+        t->fold_keys = clean_list(ex_ini_get(ini, name, "fold_keys"), 2, 1000);
         t->callouts = clean_list(ex_ini_get(ini, name, "callouts"), 0, 256);
         {   double rs = ex_ini_get_float(ini, name, "reading_scroll", 0);
             t->reading_scroll = !(rs == rs) || rs < 0 ? 0.0f : rs > 1e9 ? 1e9f : (float)rs;       /* NaN, infinity and negative values are 0 or the end of the range */
         }
         if (!t->folds) t->folds = dup_str("");
+        if (!t->fold_keys) t->fold_keys = dup_str("");
         if (!t->callouts) t->callouts = dup_str("");
         if (tid > max_tab) max_tab = tid;
     }
@@ -1374,6 +1388,7 @@ int ex_ws_deserialize(ExWorkspace *ws, const char *text, size_t len) {
                     for (k = 0; k < ex_ini_key_count(ini, name); k++) {
                         const char *key = ex_ini_key_name(ini, name, k);
                         if (!strncmp(key, "history_", 8)) continue;                    /* the entries of a pane's history are numbered again each time: they are the model's */
+                        if (!strncmp(name, "tab.", 4) && (!strcmp(key, "folds") || !strcmp(key, "fold_keys") || !strcmp(key, "callouts") || !strcmp(key, "reading_scroll"))) continue;   /* the model's, written only when not empty: an empty one kept as unknown would come back over a new value (ISSUES 120 e) */
                         if (!ex_ini_get(mine, name, key)) ex_ini_set(ws->extra, name, key, ex_ini_get(ini, name, key));
                     }
                 }
