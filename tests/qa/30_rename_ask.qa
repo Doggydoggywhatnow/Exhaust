@@ -1,0 +1,28 @@
+title: with link_update = ask, a rename from the title asks first and says how many links change; Update links updates them
+open: Home.md
+file: .exhaust/settings.ini
+| [files]
+| link_update = ask
+file: Home.md
+| # Home
+|
+| Hello.
+file: Alpha.md
+| See [[Home]] and [[Home#Section|the home]].
+file: Box/Beta.md
+| Also [Home](../Home.md).
+script:
+wait-for edit:Home.md 5000
+click "Note title"
+key end
+type " Base"
+key enter
+within 2000 expect "label:3 links in 2 notes point to \"Home\"."
+expect-file Home.md
+click "button:Update links"
+within 3000 expect-file "Home Base.md"
+expect-no-file Home.md
+within 2000 expect-path "Home Base.md"
+within 5000 expect-file-is Alpha.md "See [[Home Base]] and [[Home Base#Section|the home]].\n"
+within 5000 expect-file-has Box/Beta.md "Home%20Base.md"
+expect-file-is "Home Base.md" "# Home\n\nHello.\n"

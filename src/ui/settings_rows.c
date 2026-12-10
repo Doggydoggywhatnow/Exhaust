@@ -102,7 +102,7 @@ static const ExSettingsRow rows[] = {
     X("files", "New files", "files", "attachment_subfolder", "Name of the attachment subfolder", "Used when attachments go to a subfolder of the open note's folder."),
     S("files", "Links", "files", "link_format", "New link format", "How a new link names its note: by its name when that is enough, by its path from the folder of the note that holds the link, or by its path from the vault.", "Shortest path when possible|Relative path to the file|Absolute path in the vault"),
     T("files", "Links", "files", "auto_update_links", "Keep links working when a note is renamed", "Rename the links that point at a note when the note is renamed or moved."),
-    S("files", "Links", "files", "link_update", "Updating links", "Ask first, update the links without asking, or leave them.", "Ask|Update automatically|Do not update"),
+    S("files", "Links", "files", "link_update", "Updating links", "With the switch above on: update the links at once (the default), or ask first. Off leaves them as they are.", "Ask|Update automatically|Do not update"),
     T("files", "Links", "files", "use_wikilinks", "Use [[wikilinks]]", "Write new links as [[Note]]. Off writes [Note](Note.md)."),
     T("files", "Deleting", "files", "confirm_delete", "Ask before deleting", "Show a question before a file is deleted."),
     S("files", "Deleting", "files", "delete_attachments", "Attachments of a deleted note", "What to do with the images and files only that note used when you delete the note: ask each time, delete them too, or keep them.", "Ask each time|Delete them too|Keep them"),

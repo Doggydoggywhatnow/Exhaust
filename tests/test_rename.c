@@ -39,6 +39,7 @@ static char *read_file(const char *rel) {
 static const char *g_filter;
 static int g_expect_failed;     /* the case expects ex_rename_links to report a note it could not handle */
 static int g_resync;            /* the index learns of the move before the links are rewritten, as the indexer can in the program */
+static const File *g_late; static size_t g_nlate;   /* notes written after the index was made: the index has not read them (2026-12-10, the safety net) */
 static int active(const char *name) { return !g_filter || !strcmp(g_filter, name); }
 
 static size_t run_case(const char *name, const File *files, size_t nfiles, const Move *moves, size_t nmoves, const File *expect, size_t nexpect, int dry) {
@@ -55,6 +56,7 @@ static size_t run_case(const char *name, const File *files, size_t nfiles, const
     root = ex_platform_realpath(V);
     w = ex_index_open(g_db_index, 1, err, sizeof err);
     if (!w || ex_index_sync(w, root, NULL, 0, NULL, NULL, NULL) != 0) { fprintf(stderr, "%s: cannot index\n", name); failures++; free(root); return 0; }
+    for (i = 0; i < g_nlate; i++) write_file(g_late[i].path, g_late[i].content);
     io = ex_note_io_files(root);
     for (i = 0; i < nmoves; i++) {
         char from[512], to[512], *dir, *slash;
@@ -125,6 +127,34 @@ int main(int argc, char **argv) {
         g_resync = 1;                                          /* the same after the index has seen the move (the race the QA scenario 10_rename_title found) */
         run_case("markdown_up_rename_index_moved", f, 3, m, 1, e, 2, 0);
         g_resync = 0;
+    }
+    /* 2026-12-10: notes the index has not read yet (a link typed a moment before the rename, a note another program wrote) are found by the scan of the vault;
+     * a link in code is left alone, a [[Note]] that means another folder's Note is left alone, and `./` stays */
+    {
+        File f[] = {{"Note.md", "# Note\n"}, {"Other/Note.md", "other\n"}, {"A.md", "Old [[Note]].\n"}};
+        File late[] = {{"Late.md", "New [[Note]], [n](./Note.md), [m](Note.md#H) and `[[Note]]` in code.\n"}, {"Other/Near.md", "Near [[Note]].\n"}, {"Deep/Late2.md", "Up [u](../Note.md).\n"}};
+        Move m[] = {{"Note.md", "Renamed.md"}};
+        File e[] = {{"A.md", "Old [[Renamed]].\n"}, {"Late.md", "New [[Renamed]], [n](./Renamed.md), [m](Renamed.md#H) and `[[Note]]` in code.\n"},
+                    {"Other/Near.md", "Near [[Note]].\n"}, {"Deep/Late2.md", "Up [u](../Renamed.md).\n"}};
+        g_late = late; g_nlate = 3;
+        {   size_t got = run_case("not_indexed_yet", f, 3, m, 1, e, 4, 0);
+            if (active("not_indexed_yet")) CHECK(got == 5);   /* A 1, Late 3, Late2 1 */ }
+        g_late = NULL; g_nlate = 0;
+    }
+    {   /* the same when the index has seen the move (and read the late notes, but with their links resolving to nothing) */
+        File f[] = {{"Note.md", "# Note\n"}, {"A.md", "Old [[Note]].\n"}};
+        File late[] = {{"Late.md", "New [[Note]] and [n](./Note.md).\n"}};
+        Move m[] = {{"Note.md", "Renamed.md"}};
+        File e[] = {{"A.md", "Old [[Renamed]].\n"}, {"Late.md", "New [[Renamed]] and [n](./Renamed.md).\n"}};
+        g_late = late; g_nlate = 1; g_resync = 1;
+        run_case("not_indexed_yet_moved", f, 2, m, 1, e, 2, 0);
+        g_resync = 0; g_late = NULL; g_nlate = 0;
+    }
+    {   /* `./` stays in a note the index knows */
+        File f[] = {{"Note.md", "N\n"}, {"A.md", "[n](./Note.md) and [s](./sub/../Note.md)\n"}};
+        Move m[] = {{"Note.md", "New Name.md"}};
+        File e[] = {{"A.md", "[n](./New%20Name.md) and [s](./New%20Name.md)\n"}};
+        run_case("dot_slash", f, 2, m, 1, e, 1, 0);
     }
     /* URL-encoded links */
     {

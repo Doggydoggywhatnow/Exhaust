@@ -82,7 +82,7 @@ The script ends with `QA PASS: N checks` and exit code 0 when every line ran; th
 | `07_new_note` | Ctrl+N, the title names the note, Enter goes to the text, the file is written |
 | `08_palette_switcher` | the command palette runs a command; the quick switcher opens a note |
 | `09_links_backlinks` | a click on a link opens the note; backlinks list the linking note; back and forward |
-| `10_rename_title` | renaming from the title renames the file and rewrites wikilinks and Markdown links |
+| `10_rename_title` | renaming from the title renames the file and rewrites wikilinks and Markdown links, with no question by default; the note's text then takes the keys |
 | `11_formatting_tasks` | Ctrl+B and Ctrl+L change exactly the expected bytes |
 | `12_search` | search finds text, a result opens the note |
 | `13_settings_switch` | a settings switch is written to `settings.ini`, unknown keys kept |
@@ -102,6 +102,11 @@ The script ends with `QA PASS: N checks` and exit code 0 when every line ran; th
 | `27_preview_clicks` | one click in live preview and in reading mode follows a wikilink and a Markdown link, opens a web link and a bare address in the browser, and flips a task box (2026-12-10) |
 | `28_heading_links` | a link to a heading of another note opens that note at the heading (2026-12-10) |
 | `29_canvas_subpath` | a canvas file card with a subpath opens its note at that heading (ISSUES 56) |
+| `30_rename_ask` | with `link_update = ask`, a rename asks first and *Update links* updates them |
+| `31_rename_link_forms` | every kind of link follows a renamed note at once; code is left alone (ISSUES 154) |
+| `32_rename_before_index` | a rename before the index of a big vault is ready still updates the links (ISSUES 154) |
+| `33_rename_same_name` | with a same-named note in another folder, only the links to the renamed one follow (ISSUES 154) |
+| `34_rename_folder_move` | a folder renamed in the explorer and *Move to folder* update the links with paths |
 
 ## For agents
 

@@ -135,6 +135,31 @@ static int moved_by_link(const Moved *m, const char *s_old, const ExXLink *l) {
     return -1;
 }
 
+/* Does the text name one of the moved files: its name (without ".md"), blind to ASCII case, as written or with its spaces as %20? A quick test before a note
+ * the index did not list is read for links (the safety net of rename_impl). */
+static int ci_find(const char *hay, size_t hn, const char *needle, size_t nn) {
+    size_t i, k;
+    if (!nn || nn > hn) return 0;
+    for (i = 0; i + nn <= hn; i++) {
+        for (k = 0; k < nn && tolower((unsigned char)hay[i + k]) == tolower((unsigned char)needle[k]); k++) {}
+        if (k == nn) return 1;
+    }
+    return 0;
+}
+static int mentions_moved(const Moved *m, const char *text, size_t len) {
+    size_t k;
+    for (k = 0; k < m->n; k++) {
+        const char *b = base_of(m->from[k]);
+        size_t bl = strlen(b), i, o = 0;
+        char enc[900];
+        if (ends_md(b)) bl -= 3;
+        if (ci_find(text, len, b, bl)) return 1;
+        for (i = 0; i < bl && o + 4 < sizeof enc; i++) { if (b[i] == ' ') { memcpy(enc + o, "%20", 3); o += 3; } else enc[o++] = b[i]; }
+        if (o != bl && ci_find(text, len, enc, o)) return 1;
+    }
+    return 0;
+}
+
 static int collect_edits(ExIndex *r, const Moved *m, const char *s_old, const char *s_new, const char *text, size_t len, Edits *ed, size_t *nlinks) {
     ExExtract *x = ex_extract(text, len);
     size_t i;
@@ -174,7 +199,16 @@ static int collect_edits(ExIndex *r, const Moved *m, const char *s_old, const ch
                     char *path_new, *enc;
                     int enc_non_ascii = 0;
                     size_t k;
-                    if (relative) path_new = relative_path(s_new, dir_len(s_new), t_new);
+                    if (relative) {
+                        path_new = relative_path(s_new, dir_len(s_new), t_new);
+                        size_t rs = 0, re = 0;
+                        int dot = target_range(text, l, &rs, &re) == 0 && re - rs > 2 && text[rs] == '.' && text[rs + 1] == '/';
+                        if (path_new && dot && strncmp(path_new, "../", 3)) {   /* `./Note.md` stays written from `./` (2026-12-10) */
+                            char *dot = malloc(strlen(path_new) + 3);
+                            if (dot) { strcpy(dot, "./"); strcat(dot, path_new); }
+                            free(path_new); path_new = dot;
+                        }
+                    }
                     else if (from_root) path_new = dupn(t_new, strlen(t_new));
                     else { const char *b = base_of(t_new); path_new = dupn(b, strlen(b)); }   /* a bare name */
                     if (!path_new) { rc = -1; free(tp); break; }
@@ -390,6 +424,31 @@ static int rename_impl(ExIndex *r, const ExNoteIO *io, const ExMove *moves, size
         sources[nsrc++] = ex_strdup((const char *)sqlite3_column_text(st, 0));
     }
     sqlite3_finalize(st);
+    /* The safety net (2026-12-10): the index can be a moment behind the files (a link typed or written by another program just before the rename, a note it has
+     * not read yet). Every note of the vault that names a moved file is read too, when the io can list them and the move is of at most 256 files. */
+    if (io->list && m.n && m.n <= 256) {
+        char **all = NULL;
+        size_t na = 0, a, q;
+        if (io->list(io->user, &all, &na) == 0) {
+            for (a = 0; a < na; a++) {
+                const char *pth = all[a], *as_old = pth;
+                int known = 0;
+                char *txt;
+                size_t tl = 0;
+                for (q = 0; q < m.n; q++) if (!strcmp(m.to[q], pth)) { as_old = m.from[q]; break; }   /* a moved note, found under its new name */
+                for (q = 0; q < nsrc && !known; q++) if (!strcmp(sources[q], as_old) || !strcmp(sources[q], pth)) known = 1;
+                if (known) continue;
+                txt = io->read(io->user, pth, &tl);
+                if (txt && mentions_moved(&m, txt, tl)) {
+                    if (nsrc == cap) { size_t nc = cap ? cap * 2 : 16; char **na2 = realloc(sources, nc * sizeof *na2); if (na2) { sources = na2; cap = nc; } }
+                    if (nsrc < cap) sources[nsrc++] = ex_strdup(as_old);
+                }
+                free(txt);
+            }
+            for (a = 0; a < na; a++) free(all[a]);
+            free(all);
+        }
+    }
     source_old = sources;
     for (i = 0; i < nsrc; i++) {
         const char *s_old = source_old[i], *s_new = s_old;

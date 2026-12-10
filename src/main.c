@@ -4012,7 +4012,19 @@ static void title_commit(Title *t, int keep_focus) {
             free(typed);
             return;
         }
-    } else if (ex_panels_rename_to(a->panels, path, typed) != 0) title_revert(t);
+    } else {
+        /* the rename can finish inside this call (links updated without a question: the default since 2026-12-10): the tab is closed and opened again under the new
+         * name, and this title is freed with it. Only the tab's id is kept across the call; the title is looked for again (a heap-use-after-free that ASan found) */
+        ExId tab = t->tab;
+        int rc = ex_panels_rename_to(a->panels, path, typed);
+        ExWidget *c = ex_panes_content(a->panes, tab);
+        t = c && (c->type == EX_WIDGET_EDITOR || c->type == EX_WIDGET_READING) && c->first_child ? c->first_child->owned : NULL;
+        if (rc != 0 && t) title_revert(t);
+        free(typed);
+        if (keep_focus && t && t->ed) ex_ui_set_focus(a->ui, t->ed);
+        else if (keep_focus && !t) a->body_focus_next = 1;                   /* the note opened again under its new name: its text takes the keys */
+        return;
+    }
     free(typed);
     if (keep_focus && t->ed) ex_ui_set_focus(a->ui, t->ed);
 }
@@ -4139,9 +4151,9 @@ static void sync_title(App *a) {
             snprintf(t->path, sizeof t->path, "%s", tab->path);
             title_revert(t);
             t->fit_w = 0;
-            if (!ex_note_exists_on_disk(note) && tid == active) {
-                if (a->body_focus_next) { a->body_focus_next = 0; ex_ui_set_focus(a->ui, c); }      /* it was just named: Enter in the title goes on to the text */
-                else {                                                                               /* a new note: the first thing typed is its name, in place of "Untitled" */
+            if (a->body_focus_next && tid == active) { a->body_focus_next = 0; ex_ui_set_focus(a->ui, c); }   /* it was just named or renamed: Enter in the title goes on to the text */
+            else if (!ex_note_exists_on_disk(note) && tid == active) {
+                {                                                                               /* a new note: the first thing typed is its name, in place of "Untitled" */
                     ex_ui_set_focus(a->ui, t->w);
                     ex_editor_select(t->w->editor, a->r, 0, ex_buffer_size(ex_doc_buffer(t->doc)));
                 }

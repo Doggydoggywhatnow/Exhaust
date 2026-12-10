@@ -1,0 +1,32 @@
+title: renaming a folder in the explorer and Move to folder update the links with paths, the Markdown links from the moved note, and leave links by name alone
+open: Home.md
+file: Home.md
+| Path [[Box/Inner]], md [t](Box/Inner.md), name [[Inner]], loose [[Loose]] and [l](Loose.md).
+file: Box/Inner.md
+| Up [u](../Home.md).
+file: Loose.md
+| Back [b](Home.md) and [[Home]].
+script:
+wait-for tree-item:Box 5000
+wait 1500
+rclick tree-item:Box
+within 2000 expect button:~Rename
+click button:~Rename
+within 2000 expect focus
+key mod+a
+type "Crate"
+key enter
+within 5000 expect-file Crate/Inner.md
+within 5000 expect-file-has Home.md "Path [[Crate/Inner]], md [t](Crate/Inner.md), name [[Inner]]"
+expect-file-is Crate/Inner.md "Up [u](../Home.md).\n"
+wait 1000
+rclick tree-item:Loose.md
+within 2000 expect "button:~Move to folder"
+click "button:~Move to folder"
+within 2000 expect focus
+key mod+a
+type "Crate"
+key enter
+within 5000 expect-file Crate/Loose.md
+within 5000 expect-file-is Home.md "Path [[Crate/Inner]], md [t](Crate/Inner.md), name [[Inner]], loose [[Loose]] and [l](Crate/Loose.md).\n"
+within 5000 expect-file-is Crate/Loose.md "Back [b](../Home.md) and [[Home]].\n"

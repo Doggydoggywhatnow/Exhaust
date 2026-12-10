@@ -1,0 +1,22 @@
+title: with another note of the same name in another folder, the links to the renamed note follow it and the links to the other stay (the index is held while the links are written, so it cannot see the move first and send them to the other note)
+open: Note.md
+file: Note.md
+| # Note
+file: Other/Note.md
+| # Other note
+file: Home.md
+| Root [[Note]] and [n](Note.md).
+file: Other/Near.md
+| Near [[Note]].
+script:
+wait-for edit:Note.md 5000
+wait 1500
+click "Note title"
+key end
+type " Moved"
+key enter
+within 4000 expect-file "Note Moved.md"
+within 5000 expect-file-is Home.md "Root [[Note Moved]] and [n](Note%20Moved.md).\n"
+wait 1500
+expect-file-is Other/Near.md "Near [[Note]].\n"
+expect-file-is Home.md "Root [[Note Moved]] and [n](Note%20Moved.md).\n"

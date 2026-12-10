@@ -1,4 +1,4 @@
-title: renaming a note from its title renames the file and updates the links to it in other notes
+title: renaming a note from its title renames the file and updates the links to it in other notes, at once with the default settings (2026-12-10: no question)
 open: Home.md
 file: Home.md
 | # Home
@@ -14,11 +14,13 @@ click "Note title"
 key end
 type " Base"
 key enter
-within 2000 expect "label:3 links in 2 notes point to \"Home\"."
-click "button:Update links"
 within 3000 expect-file "Home Base.md"
 expect-no-file Home.md
 within 2000 expect-path "Home Base.md"
+expect-not "button:Update links"
 within 5000 expect-file-is Alpha.md "See [[Home Base]] and [[Home Base#Section|the home]].\n"
 within 5000 expect-file-has Box/Beta.md "Home%20Base.md"
 expect-file-is "Home Base.md" "# Home\n\nHello.\n"
+# the note opened again under its new name takes the keys (the title that was renamed is gone: ISSUES 154)
+type "Z"
+within 3000 expect-file-has "Home Base.md" "Z"

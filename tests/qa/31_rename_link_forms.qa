@@ -1,0 +1,46 @@
+title: with the switch "Keep links working" on, renaming a note updates every kind of link to it at once: wikilinks in any case, aliases, headings, blocks, embeds, Markdown links (encoded, in <>, with ./ or ../, without .md), properties and canvases; code is left alone
+open: Alpha.md
+file: .exhaust/settings.ini
+| [files]
+| auto_update_links = true
+file: Alpha.md
+| # Alpha
+|
+| Self [[Alpha#Top]].
+file: Home.md
+| ---
+| related: "[[Alpha]]"
+| list:
+|   - "[[Alpha|al]]"
+| ---
+| Wiki [[Alpha]], lower [[alpha]], alias [[Alpha|the a]], head [[Alpha#Sec]], block [[Alpha#^b1]], embed ![[Alpha]].
+| Md [t](Alpha.md), dot [t](./Alpha.md), angle [t](<Alpha.md>), noext [t](Alpha), head [t](Alpha.md#Sec).
+| Code `[[Alpha]]` stays.
+|
+| ```
+| [[Alpha]] in a fence stays
+| ```
+file: Sub/Deep.md
+| Up [t](../Alpha.md) and [[Alpha]].
+file: Board.canvas
+| {"nodes":[{"id":"a","type":"file","file":"Alpha.md","x":0,"y":0,"width":200,"height":80},{"id":"b","type":"text","text":"See [[Alpha]]","x":300,"y":0,"width":200,"height":80}],"edges":[]}
+script:
+wait-for edit:Alpha.md 5000
+wait 1500
+click "Note title"
+key end
+type " Two"
+key enter
+within 4000 expect-file "Alpha Two.md"
+expect-not "button:Update links"
+within 5000 expect-file-has Home.md "Wiki [[Alpha Two]], lower [[Alpha Two]], alias [[Alpha Two|the a]], head [[Alpha Two#Sec]], block [[Alpha Two#^b1]], embed ![[Alpha Two]]."
+expect-file-has Home.md "Md [t](Alpha%20Two.md), dot [t](./Alpha%20Two.md), angle [t](<Alpha Two.md>), noext [t](Alpha%20Two), head [t](Alpha%20Two.md#Sec)."
+expect-file-has Home.md "related: \"[[Alpha Two]]\""
+expect-file-has Home.md "\"[[Alpha Two|al]]\""
+expect-file-has Home.md "Code `[[Alpha]]` stays."
+expect-file-has Home.md "[[Alpha]] in a fence stays"
+expect-file-is Sub/Deep.md "Up [t](../Alpha%20Two.md) and [[Alpha Two]].\n"
+expect-file-has "Alpha Two.md" "Self [[Alpha Two#Top]]."
+expect-file-has Board.canvas "\"file\":\"Alpha Two.md\""
+expect-file-has Board.canvas "See [[Alpha Two]]"
+expect-no-file Alpha.md

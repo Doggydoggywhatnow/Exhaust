@@ -303,11 +303,42 @@ static int file_write(void *user, const char *rel, const char *text, size_t len)
     return rc;
 }
 
+typedef struct ListAcc { const char *root; size_t rl; char **v; size_t n, cap; int oom; } ListAcc;
+static int list_cb(const char *path, int is_dir, int64_t mtime, void *user) {
+    ListAcc *a = user;
+    const char *rel = path;
+    size_t n;
+    (void)mtime;
+    if (!strncmp(path, a->root, a->rl) && (path[a->rl] == '/' || path[a->rl] == '\\')) rel = path + a->rl + 1;
+    else if (!strcmp(path, a->root)) return 0;
+    if (rel[0] == '.' || strstr(rel, "/.")) return 0;                      /* .exhaust, .trash, .git and what is in them */
+    if (is_dir) return 0;
+    n = strlen(rel);
+    if (n < 4 || strcmp(rel + n - 3, ".md")) return 0;
+    if (a->n == a->cap) { size_t nc = a->cap ? a->cap * 2 : 256; char **nv = realloc(a->v, nc * sizeof *nv); if (!nv) { a->oom = 1; return 1; } a->v = nv; a->cap = nc; }
+    if (!(a->v[a->n] = ex_strdup(rel))) { a->oom = 1; return 1; }
+    { char *q; for (q = a->v[a->n]; *q; q++) if (*q == '\\') *q = '/'; }
+    a->n++;
+    return 0;
+}
+static int file_list(void *user, char ***paths, size_t *n) {
+    FileIo *f = user;
+    ListAcc a;
+    memset(&a, 0, sizeof a);
+    *paths = NULL; *n = 0;
+    if (!f || !f->root) return -1;
+    a.root = f->root; a.rl = strlen(f->root);
+    while (a.rl > 1 && (f->root[a.rl - 1] == '/' || f->root[a.rl - 1] == '\\')) a.rl--;
+    if (ex_platform_walk(f->root, list_cb, &a) != 0 || a.oom) { size_t i; for (i = 0; i < a.n; i++) free(a.v[i]); free(a.v); return -1; }
+    *paths = a.v; *n = a.n;
+    return 0;
+}
+
 ExNoteIO ex_note_io_files(const char *vault_root) {
     ExNoteIO io;
     FileIo *f = calloc(1, sizeof *f);
     if (f) f->root = ex_strdup(vault_root);
-    io.read = file_read; io.write = file_write; io.user = f;
+    io.read = file_read; io.write = file_write; io.user = f; io.list = file_list;
     return io;
 }
 

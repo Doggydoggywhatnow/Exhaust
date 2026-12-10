@@ -94,6 +94,9 @@ struct ExPanels {
     char merge_from[512], merge_into[512];     /* the merge in flight (6e-ii) */
     ExMove *pending_moves; size_t npending;
     int link_mode;                   /* 0 ask, 1 automatic, 2 off, as read when the rename started */
+    int rename_busy, sync_after_rename;   /* the links of a rename are being written: the indexer is not told of changes until then (it would see the move first) */
+    struct RenameWait { char from[512], to[512]; int moved, is_dir; ExMove *moves; size_t n; } waits[16]; size_t nwaits;   /* renames that wait for the index or for the one before (2026-12-10) */
+    int from_queue;                  /* the rename being started is the first of waits: it does not wait behind the others */
     /* questions the application asks (7e) and the list of earlier versions of a note */
     void *ask;                       /* the one pending question (an Ask in history_dialog.c) */
     unsigned long hist_req, hist_read_req;

@@ -1,0 +1,15 @@
+title: a rename right after start, before the index of a big vault is ready, waits for the index and then updates the links (before 2026-12-10 it renamed and left every link pointing at the old name)
+open: Alpha.md
+file: Alpha.md
+| # Alpha
+file: Home.md
+| See [[Alpha]] here.
+notes: 5000
+script:
+wait-for edit:Alpha.md 10000
+click "Note title"
+key end
+type " Two"
+key enter
+within 30000 expect-file "Alpha Two.md"
+within 30000 expect-file-is Home.md "See [[Alpha Two]] here.\n"

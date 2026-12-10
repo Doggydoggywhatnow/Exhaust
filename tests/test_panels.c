@@ -507,10 +507,23 @@ int main(void) {
         free(t);
     }
 
-    /* renaming Beta: the dialog, the question about the links, the update */
+    /* renaming Beta with the defaults (2026-12-10: auto_update_links on, link_update automatic): no question, the links follow */
     ex_panels_rename_file(F.p, "Beta.md");
     CHECK(ex_panels_modal(F.p));
     key(EX_KEY_END, 0);                                                  /* the name is selected: typing replaces it */
+    type("Beta first");
+    key(EX_KEY_ENTER, 0);
+    pump(800);
+    CHECK(!ex_panels_modal(F.p));                                        /* nothing is asked */
+    CHECK(F.moved == 1 && !strcmp(F.moved_to, "Beta first.md"));
+    t = ex_platform_read_file(V "/Alpha.md", NULL);
+    CHECK(t && strstr(t, "[[Beta first]]") && !strstr(t, "[[Beta]]"));
+    free(t);
+    /* link_update = ask, chosen: the question, then the update */
+    ex_settings_set(settings, "files", "link_update", "ask");
+    ex_panels_rename_file(F.p, "Beta first.md");
+    CHECK(ex_panels_modal(F.p));
+    key(EX_KEY_END, 0);
     type("Beta renamed");
     key(EX_KEY_ENTER, 0);
     pump(400);
@@ -521,10 +534,23 @@ int main(void) {
         if (yes) yes->on_click(yes, yes->on_click_user);
     }
     pump(800);
-    CHECK(F.moved == 1 && !strcmp(F.moved_to, "Beta renamed.md"));
+    CHECK(F.moved == 2 && !strcmp(F.moved_to, "Beta renamed.md"));
     t = ex_platform_read_file(V "/Alpha.md", NULL);
-    CHECK(t && strstr(t, "[[Beta renamed]]") && !strstr(t, "[[Beta]]"));
+    CHECK(t && strstr(t, "[[Beta renamed]]") && !strstr(t, "[[Beta first]]"));
     free(t);
+    /* the switch off: the note is renamed and no link is touched, whatever link_update says */
+    ex_settings_set(settings, "files", "link_update", "automatic");
+    ex_settings_set_bool(settings, "files", "auto_update_links", 0);
+    ex_panels_rename_file(F.p, "Beta renamed.md");
+    key(EX_KEY_END, 0);
+    type("Beta off");
+    key(EX_KEY_ENTER, 0);
+    pump(800);
+    CHECK(!ex_panels_modal(F.p) && F.moved == 3 && !strcmp(F.moved_to, "Beta off.md"));
+    t = ex_platform_read_file(V "/Alpha.md", NULL);
+    CHECK(t && strstr(t, "[[Beta renamed]]"));
+    free(t);
+    ex_settings_set_bool(settings, "files", "auto_update_links", 1);
     t = ex_platform_read_file(V "/Gamma.md", NULL);
     CHECK(t && strstr(t, "Plain note about Beta, not linked."));        /* a mention without a link is not a link */
     free(t);

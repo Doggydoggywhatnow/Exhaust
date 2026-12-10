@@ -239,9 +239,11 @@ void ex_panels_note_opened(ExPanels *p, const char *path) {
     p->nrecent++;
 }
 
-void ex_panels_file_changed(ExPanels *p, const char *path) { if (p->indexer) ex_indexer_file_changed(p->indexer, path); p->index_dirty_at = now_ms(); }
-void ex_panels_file_removed(ExPanels *p, const char *path) { if (p->indexer) ex_indexer_file_removed(p->indexer, path); p->index_dirty_at = now_ms(); }
-void ex_panels_tree_changed(ExPanels *p) { if (p->indexer) ex_indexer_sync(p->indexer); p->index_dirty_at = now_ms(); }
+/* While the links of a rename are being written, the index must stay as it was before the move (the rewrite asks it where each link pointed): a change the
+ * watcher reports then (the move itself, a save) waits, and one full sync follows the rewrite (finish_rename). */
+void ex_panels_file_changed(ExPanels *p, const char *path) { if (p->rename_busy) { p->sync_after_rename = 1; return; } if (p->indexer) ex_indexer_file_changed(p->indexer, path); p->index_dirty_at = now_ms(); }
+void ex_panels_file_removed(ExPanels *p, const char *path) { if (p->rename_busy) { p->sync_after_rename = 1; return; } if (p->indexer) ex_indexer_file_removed(p->indexer, path); p->index_dirty_at = now_ms(); }
+void ex_panels_tree_changed(ExPanels *p) { if (p->rename_busy) { p->sync_after_rename = 1; return; } if (p->indexer) ex_indexer_sync(p->indexer); p->index_dirty_at = now_ms(); }
 void ex_panels_files_moved(ExPanels *p, const char *from, const char *to) { if (p->bookmarks && ex_bookmarks_follow_rename(p->bookmarks, from, to)) p->views[V_BOOKMARKS].stale = 1; }
 
 static void mark_index_views_stale(ExPanels *p) {
@@ -255,13 +257,16 @@ static void mark_index_views_stale(ExPanels *p) {
 static void finish_rename(ExPanels *p, QRes *r) {
     size_t i;
     char msg[200];
+    p->rename_busy = 0;
     for (i = 0; i < p->npending; i++) { ex_panels_file_removed(p, p->pending_moves[i].from); ex_panels_file_changed(p, p->pending_moves[i].to); }
     if (p->rename_is_dir) ex_panels_tree_changed(p);
     if (r) for (i = 0; i < r->report.n; i++) ex_panels_file_changed(p, r->report.paths[i]);
     for (i = 0; i < p->npending; i++) { free((char *)p->pending_moves[i].from); free((char *)p->pending_moves[i].to); }
     free(p->pending_moves); p->pending_moves = NULL; p->npending = 0;
     snprintf(msg, sizeof msg, r && r->total ? "Renamed. %zu link%s in %zu note%s updated." : "Renamed.", r ? r->total : 0, r && r->total == 1 ? "" : "s", r ? r->changed : 0, r && r->changed == 1 ? "" : "s");
+    if (r && !r->ok) snprintf(msg, sizeof msg, "Renamed, but some notes could not be read or written: %zu link%s in %zu note%s updated.", r->total, r->total == 1 ? "" : "s", r->changed, r->changed == 1 ? "" : "s");
     if (p->in.host.message) p->in.host.message(p->in.host.user, msg);
+    if (p->sync_after_rename) { p->sync_after_rename = 0; ex_panels_tree_changed(p); }   /* what the watcher reported meanwhile */
     mark_index_views_stale(p);
 }
 
@@ -269,8 +274,11 @@ static void proceed_rename(ExPanels *p, int update) {
     int rc;
     size_t i;
     if (p->in.host.flush_notes) p->in.host.flush_notes(p->in.host.user);
+    p->rename_busy = update && p->index_ready && p->npending;              /* from before the move: the indexer must not learn of it before the links are written */
     rc = p->in.host.move_file ? p->in.host.move_file(p->in.host.user, p->rename_from, p->rename_to) : -1;
     if (rc != 0) {
+        p->rename_busy = 0;
+        if (p->sync_after_rename) { p->sync_after_rename = 0; ex_panels_tree_changed(p); }
         for (i = 0; i < p->npending; i++) { free((char *)p->pending_moves[i].from); free((char *)p->pending_moves[i].to); }
         free(p->pending_moves); p->pending_moves = NULL; p->npending = 0;
         if (p->in.host.message) p->in.host.message(p->in.host.user, "The file could not be renamed: the name is taken or the disk refused.");
@@ -296,9 +304,11 @@ static void proceed_rename(ExPanels *p, int update) {
 
 /* A move made already by someone else (a plugin's vault.rename, ISSUES 77): the links to the moved notes are rewritten on the service thread as after Exhaust's own
  * rename. moves are the notes that moved (copied); is_dir says a folder moved. -1 while another rename is still being finished (its links are not touched then). */
+static void wait_rename(ExPanels *p, const char *from, const char *to, const ExMove *moves, size_t n, int is_dir, int moved);
 int ex_panels_follow_moves(ExPanels *p, const ExMove *moves, size_t n, int is_dir) {
     size_t i;
-    if (!p || p->npending) return -1;                                   /* the moves of a rename still in flight are held until its links are written */
+    if (!p) return -1;
+    if (p->npending || !p->index_ready) { wait_rename(p, NULL, NULL, moves, n, is_dir, 1); return 0; }   /* after the rename in flight, or once the index is ready */
     p->pending_moves = n ? calloc(n, sizeof *p->pending_moves) : NULL;
     if (n && !p->pending_moves) return -1;
     for (i = 0; i < n; i++) { p->pending_moves[i].from = dup_s(moves[i].from); p->pending_moves[i].to = dup_s(moves[i].to); }
@@ -307,6 +317,7 @@ int ex_panels_follow_moves(ExPanels *p, const ExMove *moves, size_t n, int is_di
     for (i = 0; i < n; i++) ex_panels_files_moved(p, moves[i].from, moves[i].to);
     if (p->index_ready && n) {
         QJob *j = qjob_new(QJ_REWRITE, p->req_rewrite = ++p->next_req);
+        p->rename_busy = 1;
         if (j) {
             j->moves = calloc(n, sizeof *j->moves);
             if (j->moves) {
@@ -329,10 +340,12 @@ static void confirm_done(ExPanels *p, int button, void *arg) {
     else { size_t i; for (i = 0; i < p->npending; i++) { free((char *)p->pending_moves[i].from); free((char *)p->pending_moves[i].to); } free(p->pending_moves); p->pending_moves = NULL; p->npending = 0; }
 }
 
+/* The switch auto_update_links (on by default) says whether links follow a renamed note at all; link_update (default automatic since 2026-12-10) whether
+ * they are updated at once or after a question. Off is off, whatever link_update says. */
 void link_update_mode(ExPanels *p) {
     const char *m = ex_settings_get(p->in.settings, "files", "link_update");
-    p->link_mode = m && !strcmp(m, "automatic") ? 1 : m && !strcmp(m, "off") ? 2 : 0;
-    if (!ex_settings_is_set(p->in.settings, "files", "link_update") && !ex_settings_get_bool(p->in.settings, "files", "auto_update_links")) p->link_mode = 2;   /* the older switch, turned off */
+    if (!ex_settings_get_bool(p->in.settings, "files", "auto_update_links")) { p->link_mode = 2; return; }
+    p->link_mode = m && !strcmp(m, "ask") ? 0 : m && !strcmp(m, "off") ? 2 : 1;
 }
 
 /* The files that move: the note, or everything under a folder (from the index). */
@@ -362,16 +375,51 @@ static void collect_moves(ExPanels *p, const char *from, const char *to, int is_
     }
 }
 
+/* A rename that cannot start now: another one is still being finished (its moves and links), or the links must be updated and the index is not ready yet (it
+ * would find none of them). It starts in order once that is over (ex_panels_update). moved: the files moved already (a plugin's rename), only the links wait. */
+static void wait_rename(ExPanels *p, const char *from, const char *to, const ExMove *moves, size_t n, int is_dir, int moved) {
+    struct RenameWait *w;
+    size_t i;
+    if (p->nwaits == sizeof p->waits / sizeof p->waits[0]) { if (p->in.host.message) p->in.host.message(p->in.host.user, "Too many renames are waiting for the index: try again in a moment."); return; }
+    w = &p->waits[p->nwaits];
+    memset(w, 0, sizeof *w);
+    if (from) snprintf(w->from, sizeof w->from, "%s", from);
+    if (to) snprintf(w->to, sizeof w->to, "%s", to);
+    w->moved = moved; w->is_dir = is_dir;
+    if (n) {
+        w->moves = calloc(n, sizeof *w->moves);
+        if (!w->moves) return;
+        for (i = 0; i < n; i++) { w->moves[i].from = dup_s(moves[i].from); w->moves[i].to = dup_s(moves[i].to); }
+        w->n = n;
+    }
+    p->nwaits++;
+    if (!p->index_ready && p->in.host.message) p->in.host.message(p->in.host.user, moved ? "The links to the renamed file are updated as soon as the index is ready." : "The index is still being built: the rename happens as soon as it is ready, so the links to it are updated too.");
+}
+static void run_waiting_rename(ExPanels *p) {
+    struct RenameWait w = p->waits[0];
+    size_t i;
+    memmove(&p->waits[0], &p->waits[1], (p->nwaits - 1) * sizeof p->waits[0]);
+    p->nwaits--;
+    p->from_queue = 1;
+    if (w.moved) ex_panels_follow_moves(p, w.moves, w.n, w.is_dir);
+    else do_rename_flow(p, w.from, w.to);
+    p->from_queue = 0;
+    for (i = 0; i < w.n; i++) { free((char *)w.moves[i].from); free((char *)w.moves[i].to); }
+    free(w.moves);
+}
+
 void do_rename_flow(ExPanels *p, const char *from, const char *to) {
     ExPathInfo info;
     char abs[1100];
+    link_update_mode(p);
+    if (p->npending || (p->nwaits && !p->from_queue) || (p->link_mode != 2 && !p->index_ready)) { wait_rename(p, from, to, NULL, 0, 0, 0); return; }
     snprintf(abs, sizeof abs, "%s/%s", p->root, from);
     p->rename_is_dir = ex_platform_path_info(abs, &info) == 0 && info.is_dir;
     snprintf(p->rename_from, sizeof p->rename_from, "%s", from);
     snprintf(p->rename_to, sizeof p->rename_to, "%s", to);
     link_update_mode(p);
     collect_moves(p, from, to, p->rename_is_dir);
-    if (p->link_mode == 2 || !p->index_ready) { proceed_rename(p, 0); return; }
+    if (p->link_mode == 2) { proceed_rename(p, 0); return; }
     if (p->link_mode == 1) { proceed_rename(p, 1); return; }
     {   /* ask: first count what would change */
         QJob *j = qjob_new(QJ_PLAN, p->req_plan = ++p->next_req);
@@ -550,7 +598,9 @@ void ex_panels_update(ExPanels *p) {
             }
         }
         if (m.payload && m.free_payload) m.free_payload(m.payload);
+        if (p->nwaits && !p->npending && p->index_ready) run_waiting_rename(p);   /* the next rename in line, once the one before is finished */
     }
+    if (p->nwaits && !p->npending && p->index_ready) run_waiting_rename(p);
     /* asked after the results are handled, not before: a result can move or rename the open note (a rename's plan runs `host_move_file`), which closes it and frees the path
        the host handed out (ISSUES 126: a heap-use-after-free in the strcmp below, found by the real program under ASan) */
     path = p->in.host.active_path ? p->in.host.active_path(p->in.host.user) : NULL;

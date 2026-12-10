@@ -57,6 +57,8 @@ typedef struct ExNoteIO {
     char *(*read)(void *user, const char *rel, size_t *len);                      /* the editing text, malloc'ed */
     int (*write)(void *user, const char *rel, const char *text, size_t len);       /* 0 on success */
     void *user;
+    int (*list)(void *user, char ***paths, size_t *n);                            /* the vault's notes (.md), vault-relative and sorted, none in a hidden folder; 0 on success
+                                                                                     (free each path and the array). NULL when the io cannot list (2026-12-10) */
 } ExNoteIO;
 /* Files of a vault: reading drops the byte-order mark and CRLF the way the editor does; writing puts them back (each
  * note keeps its own) and replaces the file atomically. free_user with ex_note_io_free. */
