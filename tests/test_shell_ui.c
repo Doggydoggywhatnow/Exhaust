@@ -215,7 +215,33 @@ static void test_high_contrast(void) {
     ex_themes_free(t);
 }
 
+/* ISSUES 51: a change of the system's high contrast is seen while the program runs, asked on a thread of its own (the file stands in for the system) */
+static void test_high_contrast_watch(void) {
+    const char *f = "shell_ui_hc.txt";
+    Uint64 t0;
+    int seen = -1;
+    ex_platform_write_file_atomic(f, "0", 1);
+    SDL_setenv_unsafe("EXHAUST_HIGH_CONTRAST_FILE", f, 1);
+    CHECK(ex_platform_high_contrast() == 0 && ex_platform_high_contrast_latest() == -1);
+    ex_platform_high_contrast_watch(1, 60);
+    for (t0 = SDL_GetTicks(); SDL_GetTicks() - t0 < 5000 && (seen = ex_platform_high_contrast_latest()) != 0; ) SDL_Delay(10);
+    CHECK(seen == 0);
+    ex_platform_write_file_atomic(f, "1", 1);                                  /* the user turns it on in the system's settings */
+    for (t0 = SDL_GetTicks(); SDL_GetTicks() - t0 < 5000 && (seen = ex_platform_high_contrast_latest()) != 1; ) SDL_Delay(10);
+    CHECK(seen == 1);
+    ex_platform_write_file_atomic(f, "0", 1);                                  /* and off again */
+    for (t0 = SDL_GetTicks(); SDL_GetTicks() - t0 < 5000 && (seen = ex_platform_high_contrast_latest()) != 0; ) SDL_Delay(10);
+    CHECK(seen == 0);
+    ex_platform_high_contrast_watch(1, 60);                                    /* a second start is the same watcher */
+    ex_platform_high_contrast_watch(0, 0);
+    CHECK(ex_platform_high_contrast_latest() == -1);
+    ex_platform_high_contrast_watch(0, 0);                                     /* stopping twice is harmless */
+    SDL_unsetenv_unsafe("EXHAUST_HIGH_CONTRAST_FILE");
+    remove(f);
+}
+
 int main(void) {
+    test_high_contrast_watch();
     test_zoom_and_size();
     test_ribbon_list();
     test_ribbon_and_status();

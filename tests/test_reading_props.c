@@ -42,6 +42,24 @@ int main(void) {
     CHECK(tables(note, 0) >= 1 && tables(note, 1) == 0);
     free(v); free(h); free(s);
 
+    {   /* ISSUES 107 c: a links value is a link in the table (a click follows it), not its name as plain text; a flow list still loses its brackets */
+        const char *ln = "---\nrelated: \"[[Beta]]\"\nnamed: \"[[Beta|the beta]]\"\nlist: [a, b]\n---\nBody.\n";
+        ExReading *r = ex_reading_build_props(ln, strlen(ln), 0, 0);
+        size_t bi, c, q;
+        int links = 0;
+        char *p = r ? ex_reading_plain_text(r) : NULL;
+        CHECK(p && strstr(p, "Beta") && strstr(p, "the beta") && strstr(p, "a, b") && !strstr(p, "[[") && !strstr(p, "[a"));
+        for (bi = 0; r && bi < ex_reading_block_count(r); bi++) {
+            const ExRBlock *b = ex_reading_block(r, bi);
+            for (c = 0; c < b->ncells; c++) for (q = 0; q < b->cells[c].n; q++) {
+                const ExRSpan *sp = &b->cells[c].spans[q];
+                if (sp->kind == EX_RSK_LINK_INTERNAL && sp->target && !strncmp(sp->target, "Beta", 4)) links++;
+            }
+        }
+        CHECK(links >= 2);
+        free(p); ex_reading_free(r);
+    }
+
     {   /* the builders that were not told keep the page as it was */
         ExReading *r = ex_reading_build_ex(note, strlen(note), 0);
         char *p = r ? ex_reading_plain_text(r) : NULL;

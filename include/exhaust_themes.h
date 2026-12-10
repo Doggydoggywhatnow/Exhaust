@@ -51,9 +51,12 @@ char *ex_themes_snippet_name(ExThemes *t, size_t i);
 /* Writes one token into the user's theme file (the one named by `theme`; with the built-in one a new file `custom.theme` is made in the vault's
  * themes folder, named Custom, with the base of `scheme`): key is `colors.accent`, `fonts.text`, `sizes.radius`. Everything else in the file stays
  * as it was (comments, unknown keys). The worker sees the file change and builds again. Returns the name of the theme written (malloc'ed; the
- * caller sets `[appearance] theme` to it), or NULL when the token or the value is not valid. This one does write on the calling thread: a
- * file of a few hundred bytes, on the user's own edit. */
+ * caller sets `[appearance] theme` to it), or NULL when the token or the value is not valid. */
 char *ex_themes_set_token(ExThemes *t, const char *theme, const char *scheme, int system_dark, const char *key, const char *value);
+/* Since 2026-12-10 (ISSUES 49) the file is written by the worker, within a quarter second, in the order of the calls (and at ex_themes_free at the latest); the call
+ * itself only checks the token and the value. For tests: the writes not done yet, and whether the last one was done on the calling thread. */
+int ex_themes_writes_pending(ExThemes *t);
+int ex_themes_written_here(ExThemes *t);
 
 /* Pairs of colours that must stay readable, and the warnings for the ones that do not (at most max, each a sentence). Returns how many. */
 size_t ex_theme_contrast_warnings(const ExTheme *t, char (*out)[160], size_t max);

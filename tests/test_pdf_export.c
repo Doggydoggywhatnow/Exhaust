@@ -28,6 +28,13 @@ static int count(const unsigned char *h, size_t n, const char *pat) {
     return k;
 }
 
+/* the first place pat is at or after from, in bytes that may hold NULs; NULL when none */
+static const char *find_bin(const unsigned char *h, size_t n, const char *from, const char *pat) {
+    size_t pl = strlen(pat), i = from ? (size_t)(from - (const char *)h) : 0;
+    for (; i + pl <= n; i++) if (h[i] == (unsigned char)pat[0] && !memcmp(h + i, pat, pl)) return (const char *)h + i;
+    return NULL;
+}
+
 /* the text with line breaks and runs of spaces turned into single spaces */
 static char *flat(const char *t) {
     char *o = malloc(strlen(t) + 1), *w = o;
@@ -171,6 +178,63 @@ int main(int argc, char **argv) {
         free(big);
     }
 
+    {   /* ISSUES 73: a link to a heading of this note is a link to its place, on its page; a link to another note's heading is not a link in the file */
+        size_t cap = 200000, n = 0, i;
+        char *t = malloc(cap);
+        if (t) {
+            n += (size_t)snprintf(t + n, cap - n, "# Top\n\nSee [[#Far away]], [[Anchors#Far away]] and [[Other#Far away]].\n\n");
+            for (i = 0; i < 300; i++) n += (size_t)snprintf(t + n, cap - n, "Filler line %zu of the note.\n\n", i);
+            n += (size_t)snprintf(t + n, cap - n, "## Far away\n\nThe end.\n");
+            export_it(t, n, opt, "Anchors", &out);
+            if (out.pdf) {
+                int links = count(out.pdf, out.len, "/Subtype /Link"), dests = count(out.pdf, out.len, "/Dest [");
+                CHECK(out.pages > 3);
+                CHECK(links > 0 && dests == links + 2);   /* every link (one for each word drawn) goes to a place in the file; the outline has two bookmarks */
+                CHECK(count(out.pdf, out.len, "/S /URI") == 0);
+                CHECK(ex_pdfw_check(out.pdf, out.len, &chk) == 0 && chk.ok);
+                ex_pdfw_check_free(&chk);
+                {   /* the links point at the page the heading is on: the same page as its bookmark */
+                    const char *b = find_bin(out.pdf, out.len, NULL, "/Title <FEFF00460061007200200061007700610079>"), *bd = b ? find_bin(out.pdf, out.len, b, "/Dest [") : NULL;
+                    const char *l = find_bin(out.pdf, out.len, NULL, "/Border [0 0 0]"), *ld = l ? find_bin(out.pdf, out.len, l, "/Dest [") : NULL;
+                    CHECK(bd && ld);
+                    if (bd && ld) CHECK(atoi(bd + 7) == atoi(ld + 7) && atoi(ld + 7) > 0);
+                }
+                ex_pdf_export_free(&out);
+            }
+            n = 0;   /* only a link to another note's heading: no link in the file */
+            n += (size_t)snprintf(t + n, cap - n, "# Top\n\nSee [[Other#Far away]] and [[#Nowhere]].\n\n## Far away\n");
+            export_it(t, n, opt, "Anchors", &out);
+            if (out.pdf) { CHECK(count(out.pdf, out.len, "/Subtype /Link") == 0); ex_pdf_export_free(&out); }
+            free(t);
+        }
+    }
+    {   /* ISSUES 73: a table longer than a page draws its header row again at the top of each page it goes on onto */
+        size_t cap = 200000, n = 0, i;
+        char *t = malloc(cap);
+        if (t) {
+            n += (size_t)snprintf(t + n, cap - n, "Before the table.\n\n| Colhead | Second |\n| --- | --- |\n");
+            for (i = 0; i < 150; i++) n += (size_t)snprintf(t + n, cap - n, "| row %zu | value %zu with more words |\n", i, i);
+            n += (size_t)snprintf(t + n, cap - n, "\nAfter the table.\n");
+            export_it(t, n, opt, "Table", &out);
+            if (out.pdf && getenv("EXHAUST_PDF_TABLE")) ex_platform_write_file_atomic(getenv("EXHAUST_PDF_TABLE"), out.pdf, out.len);
+            if (out.pdf) {
+                const char *p;
+                int heads = 0, pages = out.pages;
+                CHECK(pages >= 3);
+                CHECK(ex_pdfw_check(out.pdf, out.len, &chk) == 0 && chk.ok);
+                f = flat(chk.text ? chk.text : "");
+                for (p = f; (p = strstr(p, "Colhead Second")) != NULL; p++) heads++;
+                if (heads != pages) fprintf(stderr, "header rows %d, pages %d\n", heads, pages);
+                CHECK(heads == pages);                                         /* once on each page the table is on: all of them here */
+                CHECK(strstr(f, "row 0 ") && strstr(f, "row 149 ") && strstr(f, "After the table."));
+                for (i = 0; i < 150; i++) { char w[40]; snprintf(w, sizeof w, "row %zu value %zu with", i, i); if (!strstr(f, w)) { fprintf(stderr, "lost: %s\n", w); CHECK(0); break; } }   /* no row lost under a repeated header */
+                free(f);
+                ex_pdfw_check_free(&chk);
+                ex_pdf_export_free(&out);
+            }
+            free(t);
+        }
+    }
     {   /* a cancel stops it */
         static volatile int stop = 1;
         ExPdfExportIn in;

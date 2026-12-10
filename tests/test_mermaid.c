@@ -654,6 +654,20 @@ static void test_state(void) {
         CHECK(dashed == 1);
     }
     ex_diagram_free(d);
+    {   /* a note stands on the side it names, beside its state (ISSUES 68) */
+        ExDiagram *g = parse("stateDiagram-v2\n[*] --> Alpha\nAlpha --> Beta\nnote right of Alpha : on the right\nnote left of Beta : on the left");
+        View gv = view(g);
+        const ExDItem *a = node_box(&gv, "Alpha"), *b = node_box(&gv, "Beta"), *nr = NULL, *nl = NULL, *tr = find_text(&gv, "on the right"), *tl = find_text(&gv, "on the left");
+        CHECK(!ex_diagram_error(g) && a && b && tr && tl);
+        for (i = 0; i < gv.n; i++) {
+            const ExDItem *it = &gv.it[i];
+            if (it->kind == EXD_RECT && it->fill == EXD_C_NOTE_FILL) { if (tr && inside(it, tr->x, tr->y, 0.01f)) nr = it; if (tl && inside(it, tl->x, tl->y, 0.01f)) nl = it; }
+        }
+        CHECK(nr && nl);
+        if (nr && a) CHECK(nr->x > a->x + a->w && fabsf(cy(nr) - cy(a)) < 0.01f);
+        if (nl && b) CHECK(nl->x + nl->w < b->x && fabsf(cy(nl) - cy(b)) < 0.01f);
+        ex_diagram_free(g);
+    }
     {   /* `--` splits a composite into concurrent regions: each has its own start, they are side by side with a dashed line between (ISSUES 68) */
         ExDiagram *g = parse("stateDiagram-v2\n[*] --> Active\nstate Active {\n  [*] --> NumOff\n  NumOff --> NumOn\n  --\n  [*] --> CapsOff\n  CapsOff --> CapsOn\n}");
         View gv = view(g);
@@ -1212,6 +1226,18 @@ static void test_git_xy(void) {
     CHECK(no_error("gitGraph\ncommit id: \"x\"\nbranch dev\ncommit\ncherry-pick id: \"x\"\n"));      /* x is on main, picked onto dev */
     CHECK(has_error("gitGraph\ncommit id: \"x\"\ncherry-pick id: \"x\"\n"));                            /* on its own branch */
     CHECK(has_error("gitGraph\ncommit\ncherry-pick id: \"none\"\n"));
+    {   /* ISSUES 140: a merge commit is picked from a parent named by parent:, and the label says so; without it, or with one that is not a parent, it is an error */
+        const char *base = "gitGraph\ncommit id: \"ZERO\"\nbranch develop\ncommit id: \"A\"\ncheckout main\ncommit id: \"ONE\"\ncheckout develop\ncommit id: \"B\"\ncheckout main\nmerge develop id: \"MERGE\"\nbranch release\ncheckout release\ncommit id: \"R\"\n";
+        char src[700];
+        ExDiagram *g;
+        snprintf(src, sizeof src, "%scherry-pick id: \"MERGE\" parent: \"B\"\n", base);
+        g = parse(src);
+        if (g) { View gv = view(g); CHECK(!ex_diagram_error(g) && find_text(&gv, "cherry-pick: MERGE | parent: B") != NULL); ex_diagram_free(g); }
+        snprintf(src, sizeof src, "%scherry-pick id: \"MERGE\"\n", base);
+        CHECK(has_error(src));
+        snprintf(src, sizeof src, "%scherry-pick id: \"MERGE\" parent: \"A\"\n", base);
+        CHECK(has_error(src));                                                          /* A is not a parent of the merge */
+    }
     /* xy chart: bar heights follow the values, a line goes through its points, a horizontal chart grows to the right */
     d = parse("xychart\nx-axis [a, b, c]\ny-axis \"Y\" 0 --> 10\nbar [2, 4, 8]\nline [8, 4, 2]\n");
     v = view(d);

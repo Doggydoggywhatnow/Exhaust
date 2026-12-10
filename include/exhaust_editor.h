@@ -202,7 +202,8 @@ void ex_editor_set_block_link(ExEditor *e, void (*fn)(int kind, const char *targ
  * ExPropType, or -1 if the vault has none), asked once for each text of the properties. A box is open while a value (or the name of a new property) is being edited. */
 void ex_editor_set_prop_type_hook(ExEditor *e, int (*fn)(void *user, const char *name), void *user);
 /* What the vault already uses, for the box of a property (W6e): kind 0 the names (query: what is typed; skip: the names the note has), 1 the values of `name` (skip: the items
- * a list has), 2 the type of `name` (out[0].type; 0 hits if the vault does not use the name). Answered from memory: the box asks again every frame it is drawn. */
+ * a list has), 2 the type of `name` (out[0].type; 0 hits if the vault does not use the name), 3 a value the box has just written (query: the value, a list's items one a line;
+ * nskip: the type + 1; nothing is returned), so it is offered at once (ISSUES 114 a). Answered from memory: the box asks again every frame it is drawn. */
 struct ExPropHit;
 typedef size_t (*ExPropSuggestFn)(void *user, int kind, const char *name, const char *query, const char *const *skip, size_t nskip, struct ExPropHit *out, size_t max);
 void ex_editor_set_prop_suggest(ExEditor *e, ExPropSuggestFn fn, void *user);

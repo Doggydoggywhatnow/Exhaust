@@ -42,6 +42,13 @@ static int has_extra(const ExTheme *t, const char *sec, const char *key) {
     return 0;
 }
 
+/* the theme files are written by the worker (ISSUES 49): wait for it, at most 5 seconds */
+static void wait_writes(ExThemes *t) {
+    Uint64 t0 = SDL_GetTicks();
+    while (ex_themes_writes_pending(t) > 0 && SDL_GetTicks() - t0 < 5000) SDL_Delay(5);
+    CHECK(ex_themes_writes_pending(t) == 0);
+}
+
 int main(void) {
     ExThemes *t;
     ExTheme th, dark, light;
@@ -128,10 +135,12 @@ int main(void) {
     CHECK(n >= 2 && strstr(warn[0], "Text") != NULL);
     ex_theme_free(&th);
 
-    /* editing a token keeps everything else in the file: comments, unknown keys, other sections */
+    /* editing a token keeps everything else in the file: comments, unknown keys, other sections; the worker writes it, not the caller (ISSUES 49) */
     name = ex_themes_set_token(t, "My theme", "dark", 0, "colors.accent", "#abcdef");
     CHECK(name && !strcmp(name, "My theme"));
     free(name);
+    wait_writes(t);
+    CHECK(!ex_themes_written_here(t));
     text = get(V "/themes/mine.theme");
     CHECK(text && strstr(text, "# my theme\n") && strstr(text, "unknown_color = #ffffff") && strstr(text, "[future]\nthing = 1") && strstr(text, "accent = #abcdef") && strstr(text, "base = dark   # always dark"));
     free(text);
@@ -144,11 +153,13 @@ int main(void) {
     /* the built-in theme is never written: a theme of the user's own, Custom, is made, and added to the next time */
     name = ex_themes_set_token(t, "exhaust", "light", 0, "colors.accent", "#aa0000");
     CHECK(name && !strcmp(name, "Custom")); free(name);
+    wait_writes(t);
     text = get(V "/themes/custom.theme");
     CHECK(text && strstr(text, "name = Custom") && strstr(text, "base = light") && strstr(text, "accent = #aa0000"));
     free(text);
     name = ex_themes_set_token(t, "Custom", "light", 0, "sizes.radius", "2");
     CHECK(name && !strcmp(name, "Custom")); free(name);
+    wait_writes(t);
     text = get(V "/themes/custom.theme");
     CHECK(text && strstr(text, "accent = #aa0000") && strstr(text, "radius = 2"));
     free(text);

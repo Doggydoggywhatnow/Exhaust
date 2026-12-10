@@ -123,6 +123,18 @@ int main(void) {
     n = ex_propsuggest_values(s, "author", "", skip, 1, hit, 16);
     CHECK(n == 1 && !strcmp(hit[0].label, "Ben"));                                                       /* the items a list has are not suggested again */
     CHECK(ex_propsuggest_values(s, "nothing", "", NULL, 0, hit, 16) == 0 && ex_propsuggest_values(NULL, "x", "", NULL, 0, hit, 16) == 0);
+    /* ISSUES 114a: a value just written is offered at once; a name the vault did not use comes with it; a value that is there already is not doubled */
+    CHECK(ex_propsuggest_learn(s, "author", EX_PROP_TEXT, "Cleo") == 0);
+    n = ex_propsuggest_values(s, "Author", "cle", NULL, 0, hit, 16);
+    CHECK(n == 1 && !strcmp(hit[0].label, "Cleo"));
+    CHECK(ex_propsuggest_learn(s, "AUTHOR", EX_PROP_TEXT, "ann") == 0);
+    CHECK(ex_propsuggest_values(s, "author", "", NULL, 0, hit, 16) == 3);
+    CHECK(ex_propsuggest_learn(s, "moodword", EX_PROP_LIST, "calm\n  happy \n\n") == 0);
+    n = ex_propsuggest_names(s, "moodw", NULL, 0, hit, 16);
+    CHECK(n == 1 && !strcmp(hit[0].label, "moodword") && hit[0].type == EX_PROP_LIST);
+    n = ex_propsuggest_values(s, "moodword", "", NULL, 0, hit, 16);
+    CHECK(n == 2 && (!strcmp(hit[0].label, "calm") || !strcmp(hit[1].label, "calm")) && (!strcmp(hit[0].label, "happy") || !strcmp(hit[1].label, "happy")));
+    CHECK(ex_propsuggest_learn(NULL, "x", 0, "y") == 0 && ex_propsuggest_learn(s, "", 0, "y") == 0);
 
     ex_propsuggest_free(s);
     ex_propsuggest_free(NULL);

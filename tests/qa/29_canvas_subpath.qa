@@ -1,0 +1,136 @@
+title: a canvas file card with a subpath opens its note at that heading (ISSUES 56)
+open: Board.canvas
+file: Far.md
+| # Far
+| Filler line 0 of the far note.
+| Filler line 1 of the far note.
+| Filler line 2 of the far note.
+| Filler line 3 of the far note.
+| Filler line 4 of the far note.
+| Filler line 5 of the far note.
+| Filler line 6 of the far note.
+| Filler line 7 of the far note.
+| Filler line 8 of the far note.
+| Filler line 9 of the far note.
+| Filler line 10 of the far note.
+| Filler line 11 of the far note.
+| Filler line 12 of the far note.
+| Filler line 13 of the far note.
+| Filler line 14 of the far note.
+| Filler line 15 of the far note.
+| Filler line 16 of the far note.
+| Filler line 17 of the far note.
+| Filler line 18 of the far note.
+| Filler line 19 of the far note.
+| Filler line 20 of the far note.
+| Filler line 21 of the far note.
+| Filler line 22 of the far note.
+| Filler line 23 of the far note.
+| Filler line 24 of the far note.
+| Filler line 25 of the far note.
+| Filler line 26 of the far note.
+| Filler line 27 of the far note.
+| Filler line 28 of the far note.
+| Filler line 29 of the far note.
+| Filler line 30 of the far note.
+| Filler line 31 of the far note.
+| Filler line 32 of the far note.
+| Filler line 33 of the far note.
+| Filler line 34 of the far note.
+| Filler line 35 of the far note.
+| Filler line 36 of the far note.
+| Filler line 37 of the far note.
+| Filler line 38 of the far note.
+| Filler line 39 of the far note.
+| Filler line 40 of the far note.
+| Filler line 41 of the far note.
+| Filler line 42 of the far note.
+| Filler line 43 of the far note.
+| Filler line 44 of the far note.
+| Filler line 45 of the far note.
+| Filler line 46 of the far note.
+| Filler line 47 of the far note.
+| Filler line 48 of the far note.
+| Filler line 49 of the far note.
+| Filler line 50 of the far note.
+| Filler line 51 of the far note.
+| Filler line 52 of the far note.
+| Filler line 53 of the far note.
+| Filler line 54 of the far note.
+| Filler line 55 of the far note.
+| Filler line 56 of the far note.
+| Filler line 57 of the far note.
+| Filler line 58 of the far note.
+| Filler line 59 of the far note.
+| Filler line 60 of the far note.
+| Filler line 61 of the far note.
+| Filler line 62 of the far note.
+| Filler line 63 of the far note.
+| Filler line 64 of the far note.
+| Filler line 65 of the far note.
+| Filler line 66 of the far note.
+| Filler line 67 of the far note.
+| Filler line 68 of the far note.
+| Filler line 69 of the far note.
+| Filler line 70 of the far note.
+| Filler line 71 of the far note.
+| Filler line 72 of the far note.
+| Filler line 73 of the far note.
+| Filler line 74 of the far note.
+| Filler line 75 of the far note.
+| Filler line 76 of the far note.
+| Filler line 77 of the far note.
+| Filler line 78 of the far note.
+| Filler line 79 of the far note.
+| Filler line 80 of the far note.
+| Filler line 81 of the far note.
+| Filler line 82 of the far note.
+| Filler line 83 of the far note.
+| Filler line 84 of the far note.
+| Filler line 85 of the far note.
+| Filler line 86 of the far note.
+| Filler line 87 of the far note.
+| Filler line 88 of the far note.
+| Filler line 89 of the far note.
+| Filler line 90 of the far note.
+| Filler line 91 of the far note.
+| Filler line 92 of the far note.
+| Filler line 93 of the far note.
+| Filler line 94 of the far note.
+| Filler line 95 of the far note.
+| Filler line 96 of the far note.
+| Filler line 97 of the far note.
+| Filler line 98 of the far note.
+| Filler line 99 of the far note.
+| Filler line 100 of the far note.
+| Filler line 101 of the far note.
+| Filler line 102 of the far note.
+| Filler line 103 of the far note.
+| Filler line 104 of the far note.
+| Filler line 105 of the far note.
+| Filler line 106 of the far note.
+| Filler line 107 of the far note.
+| Filler line 108 of the far note.
+| Filler line 109 of the far note.
+| Filler line 110 of the far note.
+| Filler line 111 of the far note.
+| Filler line 112 of the far note.
+| Filler line 113 of the far note.
+| Filler line 114 of the far note.
+| Filler line 115 of the far note.
+| Filler line 116 of the far note.
+| Filler line 117 of the far note.
+| Filler line 118 of the far note.
+| Filler line 119 of the far note.
+| ## Bottom part
+| The bottom line is here.
+file: Board.canvas
+| {"nodes":[{"id":"a","type":"file","file":"Far.md","subpath":"#Bottom part","x":0,"y":0,"width":300,"height":120}],"edges":[]}
+script:
+within 5000 expect-view canvas
+wait 800
+dclick-item "group:Board.canvas" Far.md
+within 3000 expect-path Far.md
+wait-for edit:Far.md 3000
+wait 500
+hover-text edit:Far.md "bottom line is here"

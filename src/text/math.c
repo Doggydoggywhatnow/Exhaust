@@ -870,10 +870,14 @@ static int read_delim(Ctx *C, uint32_t *cp) {
     return 1;
 }
 
-typedef struct EnvKind { const char *name; uint32_t l, r; int align; /* 0 centered, 1 left, 2 right-left pairs */ } EnvKind;
+typedef struct EnvKind { const char *name; uint32_t l, r; int align; /* 0 centered, 1 left, 2 right-left pairs, 3 by the column letters of an array */ int disp; /* the cells keep display style */ } EnvKind;
 static const EnvKind envs[] = {
-    {"matrix", 0, 0, 0}, {"pmatrix", '(', ')', 0}, {"bmatrix", '[', ']', 0}, {"Bmatrix", '{', '}', 0}, {"vmatrix", '|', '|', 0},
-    {"Vmatrix", 0x2016, 0x2016, 0}, {"cases", '{', 0, 1}, {"aligned", 0, 0, 2}, {"smallmatrix", 0, 0, 0},
+    {"matrix", 0, 0, 0, 0}, {"pmatrix", '(', ')', 0, 0}, {"bmatrix", '[', ']', 0, 0}, {"Bmatrix", '{', '}', 0, 0}, {"vmatrix", '|', '|', 0, 0},
+    {"Vmatrix", 0x2016, 0x2016, 0, 0}, {"cases", '{', 0, 1, 0}, {"aligned", 0, 0, 2, 1}, {"smallmatrix", 0, 0, 0, 0},
+    /* 2026-12-10 (ISSUES 66): the equation environments of amsmath, without numbers, and array with its column letters */
+    {"align", 0, 0, 2, 1}, {"align*", 0, 0, 2, 1}, {"split", 0, 0, 2, 1}, {"alignat", 0, 0, 2, 1}, {"alignat*", 0, 0, 2, 1},
+    {"gather", 0, 0, 0, 1}, {"gather*", 0, 0, 0, 1}, {"gathered", 0, 0, 0, 1}, {"equation", 0, 0, 0, 1}, {"equation*", 0, 0, 0, 1},
+    {"multline", 0, 0, 0, 1}, {"multline*", 0, 0, 0, 1}, {"array", 0, 0, 3, 0}, {"darray", 0, 0, 3, 1}, {"dcases", '{', 0, 1, 1}, {"rcases", 0, '}', 1, 0},
 };
 
 static Box make_env(Ctx *C, int st) {
@@ -887,9 +891,21 @@ static Box make_env(Ctx *C, int st) {
     float sc = style_scale(C, st), colgap, rowh;
     int cst = st_lvl(st) == 0 ? st_make(1, st_cramped(st)) : st;
     int done = 0;
+    char spec[32];                                 /* array: l, c or r for each column (| and spaces are skipped) */
+    size_t nspec = 0;
     if (!read_braced_name(C, name, sizeof name)) return result;
     for (i = 0; i < sizeof envs / sizeof envs[0]; i++) if (!strcmp(envs[i].name, name)) ek = &envs[i];
     if (!ek) { C->err = 1; return result; }
+    if (ek->disp) cst = st;
+    if (!strncmp(name, "alignat", 7)) { char cols[16]; if (!read_braced_name(C, cols, sizeof cols)) return result; }   /* alignat{n}: the pairs are counted by & */
+    if (ek->align == 3) {
+        char cols[64];
+        size_t k;
+        if (!read_braced_name(C, cols, sizeof cols)) return result;
+        for (k = 0; cols[k] && nspec < sizeof spec; k++) if (cols[k] == 'l' || cols[k] == 'c' || cols[k] == 'r') spec[nspec++] = cols[k];
+            else if (cols[k] != '|' && cols[k] != ' ') { C->err = 1; return result; }
+        if (!nspec) { C->err = 1; return result; }
+    }
     rowlen = NULL;
     while (!done && !C->err) {
         Box cell = parse_atoms(C, cst);
@@ -949,6 +965,7 @@ static Box make_env(Ctx *C, int st) {
                     float dx = 0;
                     if (ek->align == 0) dx = (colw[c] - cb->w) / 2.0f;
                     else if (ek->align == 2 && (c % 2) == 0) dx = colw[c] - cb->w;
+                    else if (ek->align == 3) { char a = c < nspec ? spec[c] : 'c'; dx = a == 'l' ? 0.0f : a == 'r' ? colw[c] - cb->w : (colw[c] - cb->w) / 2.0f; }
                     bx_append(C, &result, cb, colx[c] + dx, y);
                 }
                 idx += rowlen[r];
@@ -1236,6 +1253,24 @@ static int parse_nucleus(Ctx *C, int *st, Atom *out) {
             Atom a = atom_of(make_brace(C, *st, name[0] == 'o'), C_OP);
             a.lim = LIM_YES;
             *out = a;
+            return 1;
+        }
+        if (!strcmp(name, "notag") || !strcmp(name, "nonumber")) { *out = atom_of(bx_space(C, 0.0f), C_ORD); out->glue = 1; return 1; }   /* there are no numbers to leave out */
+        if (!strcmp(name, "tag")) {   /* \tag{x}: (x) after the equation, 2 em from it; \tag*{x} without the parentheses (ISSUES 66; at the end of the equation, not at the page's edge) */
+            int star = C->p < C->end && *C->p == '*';
+            Box t, r, l, rp;
+            float x = 2.0f * sc;
+            if (star) C->p++;
+            t = parse_text_arg(C, *st, 0, 0);
+            if (C->err) return 0;
+            r = bx_empty(C);
+            if (!star) { l = bx_text(C, "(", 1, sc, 0); bx_append(C, &r, &l, x, 0); x += l.w; r.h = l.h; r.d = l.d; }
+            bx_append(C, &r, &t, x, 0); x += t.w;
+            if (t.h > r.h) r.h = t.h;
+            if (t.d > r.d) r.d = t.d;
+            if (!star) { rp = bx_text(C, ")", 1, sc, 0); bx_append(C, &r, &rp, x, 0); x += rp.w; }
+            r.w = x;
+            *out = atom_of(r, C_ORD); out->glue = 1;
             return 1;
         }
         if (!strcmp(name, "boxed")) { *out = atom_of(make_boxed(C, *st), C_ORD); return 1; }

@@ -10,7 +10,7 @@
 #include "diagram_internal.h"
 
 enum { K_STATE, K_START, K_END, K_CHOICE, K_FORK, K_NOTE };
-typedef struct SState { char *id, *label, *cls; DgStyle own; int kind, scope, child; char **desc; int nd, capd; float w, h; ExDiagram *sub; float subw, subh; } SState;
+typedef struct SState { char *id, *label, *cls; DgStyle own; int kind, scope, child, side; char **desc; int nd, capd; float w, h; ExDiagram *sub; float subw, subh; } SState;
 typedef struct STrans { int a, b, dashed, arrow; char *label; } STrans;
 typedef struct SScope { int owner, parent; int start, end; int next; } SScope;   /* next: the composite's next concurrent region (`--`), or -1 */
 typedef struct SC {
@@ -95,10 +95,10 @@ static int kw(const char *s, size_t n, const char *w) { size_t l = strlen(w); re
 static void note(SC *c, int target, int side, const char *text, size_t n) {
     int idx;
     char id[24];
-    (void)side;
     snprintf(id, sizeof id, "note%d", c->ns);
     idx = new_state(c, id, strlen(id), K_NOTE);
     if (idx < 0) return;
+    c->s[idx].side = side;
     c->s[idx].label = dg_clean_label(text, n);
     c->s[idx].scope = c->s[target].scope;
     add_trans(c, target, idx, NULL, 0, 1, 0);
@@ -372,6 +372,23 @@ static int layout_scope(SC *c, int scope, ExDiagram *out, int dir) {
         if (tr[e].label) { float tw, th; dg_text_size(c->d, tr[e].label, strlen(tr[e].label), 0.9f, &tw, &th); g.edges[e].lw = tw + 0.6f; g.edges[e].lh = th + 0.3f; }
     }
     if (nn && lg_layout(&g)) { dg_fail(c->d, "the diagram is too large to lay out"); goto done; }
+    for (e = 0; e < ne; e++) {   /* a note goes beside its state, on the side it names, where that place is free (ISSUES 68); the link is then a short straight line */
+        int ni = tb[e], ti = ta[e], k, free_place = 1;
+        const SState *ns = &c->s[idx[ni]];
+        float x, y, w = g.nodes[ni].w, h = g.nodes[ni].h, gap = 1.6f;
+        if (ns->kind != K_NOTE || ni == ti) continue;
+        x = g.nodes[ti].x + (ns->side ? 1.0f : -1.0f) * (g.nodes[ti].w / 2.0f + gap + w / 2.0f);
+        y = g.nodes[ti].y;
+        for (k = 0; k < nn && free_place; k++)
+            if (k != ni && fabsf(g.nodes[k].x - x) < (g.nodes[k].w + w) / 2.0f + 0.6f && fabsf(g.nodes[k].y - y) < (g.nodes[k].h + h) / 2.0f + 0.6f) free_place = 0;
+        if (!free_place) continue;
+        g.nodes[ni].x = x; g.nodes[ni].y = y;
+        if (g.edges[e].pts && g.edges[e].npts >= 2) {
+            g.edges[e].pts[0] = g.nodes[ti].x; g.edges[e].pts[1] = y;
+            g.edges[e].pts[2] = x; g.edges[e].pts[3] = y;
+            g.edges[e].npts = 2;
+        }
+    }
     /* composite boxes, then transitions, then states */
     for (i = 0; i < nn; i++) {
         SState *st = &c->s[idx[i]];

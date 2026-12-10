@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL3/SDL.h>
+
 #include "exhaust_platform.h"
 
 static void fail(char *err, size_t cap, const char *msg) { if (err && cap) snprintf(err, cap, "%s", msg); }
@@ -163,7 +165,41 @@ void ex_platform_match_cursor_size(void) {
 
 /* ---- high contrast ---- */
 
+static SDL_AtomicInt g_hc_latest = { -1 }, g_hc_run, g_hc_interval;
+static SDL_Thread *g_hc_thread;
+
+static int SDLCALL hc_watch(void *unused) {
+    (void)unused;
+    while (SDL_GetAtomicInt(&g_hc_run)) {
+        int waited = 0, want = SDL_GetAtomicInt(&g_hc_interval);
+        SDL_SetAtomicInt(&g_hc_latest, ex_platform_high_contrast());
+        while (waited < want && SDL_GetAtomicInt(&g_hc_run)) { SDL_Delay(50); waited += 50; }   /* stops within 50 ms when asked */
+    }
+    return 0;
+}
+
+void ex_platform_high_contrast_watch(int on, int interval_ms) {
+    if (on) {
+        SDL_SetAtomicInt(&g_hc_interval, interval_ms > 50 ? interval_ms : 50);
+        if (g_hc_thread) return;
+        SDL_SetAtomicInt(&g_hc_run, 1);
+        g_hc_thread = SDL_CreateThread(hc_watch, "high contrast", NULL);
+        if (!g_hc_thread) SDL_SetAtomicInt(&g_hc_run, 0);
+    } else if (g_hc_thread) {
+        SDL_SetAtomicInt(&g_hc_run, 0);
+        SDL_WaitThread(g_hc_thread, NULL);
+        g_hc_thread = NULL;
+        SDL_SetAtomicInt(&g_hc_latest, -1);
+    }
+}
+
+int ex_platform_high_contrast_latest(void) { return SDL_GetAtomicInt(&g_hc_latest); }
+
 int ex_platform_high_contrast(void) {
+    {
+        const char *f = SDL_getenv("EXHAUST_HIGH_CONTRAST_FILE");
+        if (f && f[0]) { char c = 0; FILE *t = fopen(f, "rb"); if (t) { c = (char)fgetc(t); fclose(t); } return c == '1'; }
+    }
 #if defined(_WIN32)
     HIGHCONTRASTW hc;
     memset(&hc, 0, sizeof hc);

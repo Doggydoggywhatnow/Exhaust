@@ -58,7 +58,7 @@ static int flate(const void *src, size_t n, Buf *out) {
     return rc == Z_STREAM_END && !out->oom ? 0 : -1;
 }
 
-typedef struct Link { float x, y, w, h; char *uri; } Link;
+typedef struct Link { float x, y, w, h; char *uri; long page; float dy; } Link;   /* uri, or (uri NULL) a place in this document: page from 0 and y from its top */
 
 typedef struct Page {
     float w, h;
@@ -338,11 +338,25 @@ void ex_pdfw_link(ExPdfDoc *d, float x, float y, float w, float h, const char *u
         p->links = nl; p->caplinks = nc;
     }
     l = &p->links[p->nlinks];
-    l->x = x; l->y = y; l->w = w; l->h = h;
+    l->x = x; l->y = y; l->w = w; l->h = h; l->page = -1; l->dy = 0;
     l->uri = malloc(strlen(uri) + 1);
     if (!l->uri) return;
     strcpy(l->uri, uri);
     p->nlinks++;
+}
+
+void ex_pdfw_link_to(ExPdfDoc *d, float x, float y, float w, float h, size_t page, float dest_y) {
+    Page *p = cur(d);
+    Link *l;
+    if (!p) return;
+    if (p->nlinks == p->caplinks) {
+        size_t nc = p->caplinks ? p->caplinks * 2 : 8;
+        Link *nl = realloc(p->links, nc * sizeof *nl);
+        if (!nl) return;
+        p->links = nl; p->caplinks = nc;
+    }
+    l = &p->links[p->nlinks++];
+    l->x = x; l->y = y; l->w = w; l->h = h; l->uri = NULL; l->page = (long)page; l->dy = dest_y;
 }
 
 /* ---- writing the file ---- */
@@ -559,10 +573,13 @@ int ex_pdfw_finish(ExPdfDoc *d, unsigned char **out, size_t *len) {
         buf_str(&o.b, "\nendstream\n");
         obj_end(&o);
     }
+    {   /* the pages' numbers first: a link may point at a later page */
+        size_t at = next;
+        for (i = 0; i < d->npages; i++) { page_id[i] = at; at += 2 + d->pages[i].nlinks; }
+    }
     for (i = 0; i < d->npages; i++) {
         const Page *p = &d->pages[i];
         size_t content = next + 1, first_annot = next + 2;
-        page_id[i] = next;
         next += 2 + p->nlinks;
         stream_obj(&o, content, "", p->content.p ? p->content.p : (unsigned char *)"", p->content.n, 1);
         for (k = 0; k < p->nlinks; k++) {
@@ -570,9 +587,16 @@ int ex_pdfw_finish(ExPdfDoc *d, unsigned char **out, size_t *len) {
             obj_begin(&o, first_annot + k);
             buf_str(&o.b, "<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [");
             num(&o.b, l->x); num(&o.b, p->h - l->y - l->h); num(&o.b, l->x + l->w); num(&o.b, p->h - l->y);
-            buf_str(&o.b, "] /A << /S /URI /URI ");
-            put_uri(&o.b, l->uri);
-            buf_str(&o.b, " >> >>\n");
+            if (l->uri) {
+                buf_str(&o.b, "] /A << /S /URI /URI ");
+                put_uri(&o.b, l->uri);
+                buf_str(&o.b, " >> >>\n");
+            } else {   /* a place in this document (ISSUES 73: [[#Heading]]) */
+                size_t tp = l->page >= 0 && (size_t)l->page < d->npages ? (size_t)l->page : 0;
+                buf_fmt(&o.b, "] /Dest [%zu 0 R /XYZ 0 ", page_id[tp]);
+                num(&o.b, d->pages[tp].h - l->dy);
+                buf_str(&o.b, "null] >>\n");
+            }
             obj_end(&o);
         }
         obj_begin(&o, page_id[i]);

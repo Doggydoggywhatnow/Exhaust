@@ -30,7 +30,10 @@ struct ExThemes {
     Stamp *used; size_t nused;
     char *built_path;                                   /* the theme file the last build used (NULL: the built-in theme) */
     SDL_AtomicInt rescan_now;                          /* set when this program wrote a theme or snippet file: list the folders at once */
+    struct TokWrite *writes, *writes_last;             /* edits of theme files the worker writes, in order (under mu; ISSUES 49) */
+    SDL_AtomicInt pending; SDL_ThreadID writer;        /* writes not done yet; the thread that did the last one (tests) */
 };
+typedef struct TokWrite { char *path, *section, *name, *value; char base[96]; struct TokWrite *next; } TokWrite;   /* base: the start of a new Custom theme */
 
 static char *dup_str(const char *s) { size_t n = strlen(s); char *p = malloc(n + 1); if (p) memcpy(p, s, n + 1); return p; }
 static char *join(const char *a, const char *b) { char *p = malloc(strlen(a) + strlen(b) + 2); if (p) sprintf(p, "%s/%s", a, b); return p; }
@@ -288,6 +291,7 @@ static int files_changed(ExThemes *t) {
     return 0;
 }
 
+static void run_writes(ExThemes *t);
 static int worker_main(void *arg) {
     ExThemes *t = arg;
     unsigned long built_for = (unsigned long)-1;
@@ -302,6 +306,7 @@ static int worker_main(void *arg) {
         snprintf(accent, sizeof accent, "%s", t->accent); snprintf(snippets, sizeof snippets, "%s", t->snippets);
         sys = t->system_dark; hc = t->hc; gen = t->in_gen;
         SDL_UnlockMutex(t->mu);
+        run_writes(t);                                               /* the theme files the settings page edited (ISSUES 49) */
         if (SDL_SetAtomicInt(&t->rescan_now, 0)) relist = 1;
         if (relist) {                                                /* a new file in a folder shows up within two seconds */
             const char *now_path;
@@ -337,7 +342,8 @@ ExThemes *ex_themes_create(const char *vault_dir, const char *global_dir) {
 
 void ex_themes_free(ExThemes *t) {
     if (!t) return;
-    if (t->thr) { SDL_SetAtomicInt(&t->stop, 1); SDL_WaitThread(t->thr, NULL); }
+    if (t->thr) { SDL_SetAtomicInt(&t->stop, 1); SDL_WaitThread(t->thr, NULL); t->thr = NULL; }
+    run_writes(t);                                                   /* an edit asked for just before the end is still written */
     free_used(t);
     free(t->built_path);
     if (t->have) ex_theme_free(&t->built);
@@ -436,39 +442,67 @@ static int valid_token(const char *key, const char *value, char *section, size_t
     return 0;
 }
 
-char *ex_themes_set_token(ExThemes *t, const char *theme, const char *scheme, int system_dark, const char *key, const char *value) {
-    char section[16], name[48], *path = NULL, *text = NULL, *patched, *result = NULL;
+/* One edit of a theme file: read, patched (every other line kept), written atomically. On the worker (ISSUES 49), or at the end in ex_themes_free. */
+static void do_write(ExThemes *t, TokWrite *w) {
     size_t len = 0, plen = 0;
+    char *text, *patched;
+    if (w->base[0]) {   /* a Custom theme: its folder, and its first lines when there is no file yet (an earlier Custom is added to, not replaced) */
+        char *slash = strrchr(w->path, '/');
+        if (slash) { *slash = 0; ex_platform_make_dirs(w->path); *slash = '/'; }
+    }
+    text = ex_platform_read_file(w->path, &len);
+    if (!text && w->base[0]) { text = dup_str(w->base); len = text ? strlen(text) : 0; }
+    patched = text ? ex_ini_patch(text, len, w->section, w->name, w->value, &plen) : NULL;
+    if (patched) ex_platform_write_file_atomic(w->path, patched, plen);
+    free(text); free(patched);
+    t->writer = SDL_GetCurrentThreadID();
+    SDL_SetAtomicInt(&t->rescan_now, 1);                            /* the new file (or the changed name) shows up at once */
+}
+static void free_write(TokWrite *w) { if (w) { free(w->path); free(w->section); free(w->name); free(w->value); free(w); } }
+static void run_writes(ExThemes *t) {
+    for (;;) {
+        TokWrite *w;
+        SDL_LockMutex(t->mu);
+        w = t->writes;
+        if (w) { t->writes = w->next; if (!t->writes) t->writes_last = NULL; }
+        SDL_UnlockMutex(t->mu);
+        if (!w) return;
+        do_write(t, w);
+        free_write(w);
+        SDL_AddAtomicInt(&t->pending, -1);
+    }
+}
+int ex_themes_writes_pending(ExThemes *t) { return t ? SDL_GetAtomicInt(&t->pending) : 0; }
+int ex_themes_written_here(ExThemes *t) { return t && t->writer == SDL_GetCurrentThreadID(); }
+
+char *ex_themes_set_token(ExThemes *t, const char *theme, const char *scheme, int system_dark, const char *key, const char *value) {
+    char section[16], name[48], *path = NULL, *result = NULL;
+    TokWrite *w;
     if (!t || !key || !value || !valid_token(key, value, section, sizeof section, name, sizeof name)) return NULL;
+    w = calloc(1, sizeof *w);
+    if (!w) return NULL;
     SDL_LockMutex(t->mu);
     if (theme && theme[0] && !ieq(theme, "exhaust")) { const char *p = path_of(t->themes, t->nthemes, theme); if (p) path = dup_str(p); }
     SDL_UnlockMutex(t->mu);
-    if (path) { text = ex_platform_read_file(path, &len); result = dup_str(theme); }
+    if (path) result = dup_str(theme);
     else {                                                            /* the built-in theme is never changed: a theme file of the user's own is made */
         const char *dir = t->vdir ? t->vdir : t->gdir;
-        char *folder, base_text[96];
-        if (!dir) return NULL;
-        folder = join(dir, "themes");
-        if (!folder) return NULL;
-        ex_platform_make_dirs(folder);
-        path = join(folder, "custom.theme");
-        free(folder);
-        if (!path) return NULL;
-        text = ex_platform_read_file(path, &len);                    /* an earlier Custom is added to, not replaced */
-        if (!text) {
-            int dark = strcmp(scheme ? scheme : "dark", "light") != 0;
-            if (scheme && !strcmp(scheme, "system")) dark = system_dark;
-            snprintf(base_text, sizeof base_text, "[theme]\nname = Custom\nbase = %s\n", dark ? "dark" : "light");
-            text = dup_str(base_text); len = strlen(base_text);
-        }
+        int dark = strcmp(scheme ? scheme : "dark", "light") != 0;
+        if (!dir) { free(w); return NULL; }
+        if (scheme && !strcmp(scheme, "system")) dark = system_dark;
+        path = malloc(strlen(dir) + 32);
+        if (path) sprintf(path, "%s/themes/custom.theme", dir);
+        snprintf(w->base, sizeof w->base, "[theme]\nname = Custom\nbase = %s\n", dark ? "dark" : "light");
         result = dup_str("Custom");
     }
-    if (!text || !path || !result) { free(text); free(path); free(result); return NULL; }
-    patched = ex_ini_patch(text, len, section, name, value, &plen);
-    free(text);
-    if (!patched || ex_platform_write_file_atomic(path, patched, plen) != 0) { free(patched); free(path); free(result); return NULL; }
-    free(patched); free(path);
-    SDL_SetAtomicInt(&t->rescan_now, 1);                            /* the new file (or the changed name) shows up at once */
+    w->path = path; w->section = dup_str(section); w->name = dup_str(name); w->value = dup_str(value);
+    if (!w->path || !w->section || !w->name || !w->value || !result) { free_write(w); free(result); return NULL; }
+    SDL_AddAtomicInt(&t->pending, 1);
+    SDL_LockMutex(t->mu);                                             /* the worker writes it within a quarter second, in the order they were asked for (ISSUES 49) */
+    if (t->writes_last) t->writes_last->next = w; else t->writes = w;
+    t->writes_last = w;
+    SDL_UnlockMutex(t->mu);
+    if (!t->thr) run_writes(t);                                       /* no worker (it could not start): now, as before */
     return result;
 }
 

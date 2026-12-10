@@ -288,6 +288,46 @@ static void test_structure(void) {
         ex_math_free(one); ex_math_free(two); ex_math_free(st);
     }
 
+    /* ISSUES 66: \tag puts (x) after the equation, \tag* without parentheses; \notag and \nonumber are nothing */
+    {
+        ExMath *e = lay("E = mc^2", 1), *t = lay("E = mc^2 \\tag{1}", 1), *ts = lay("E = mc^2 \\tag*{A}", 1), *nt = lay("E = mc^2 \\notag", 1), *nn = lay("a \\nonumber", 1), *a1 = lay("a", 1);
+        CHECK(e && t && ts && nt && nn && a1 && !ex_math_error(t) && !ex_math_error(ts) && !ex_math_error(nt) && !ex_math_error(nn));
+        if (e && t && ts && nt && nn && a1) {
+            size_t n0, n1, n2;
+            ex_math_items(e, &n0); ex_math_items(t, &n1); ex_math_items(ts, &n2);
+            CHECK(n1 == n0 + 3 && n2 == n0 + 1);                                         /* "(", "1", ")" and "A" */
+            CHECK(ex_math_width(t) > ex_math_width(e) + 2.0f && ex_math_width(ts) > ex_math_width(e) + 2.0f);
+            CHECK(near(ex_math_width(nt), ex_math_width(e), 0.001f) && near(ex_math_width(nn), ex_math_width(a1), 0.001f));
+        }
+        ex_math_free(e); ex_math_free(t); ex_math_free(ts); ex_math_free(nt); ex_math_free(nn); ex_math_free(a1);
+    }
+
+    /* ISSUES 66: align, gather, equation and array */
+    {
+        ExMath *al = lay("\\begin{align} a &= b + c \\\\ dd &= e \\end{align}", 1), *ga = lay("\\begin{gather} a = b \\\\ ccccc \\end{gather}", 1), *eq = lay("\\begin{equation*} \\frac{a}{b} \\end{equation*}", 1);
+        ExMath *arl = lay("\\begin{array}{l|r} a & b \\\\ cccc & dddd \\end{array}", 0), *frac = lay("\\frac{a}{b}", 1);
+        CHECK(al && ga && eq && arl && frac && !ex_math_error(al) && !ex_math_error(ga) && !ex_math_error(eq) && !ex_math_error(arl));
+        if (al && ga && eq && arl && frac) {
+            size_t n, k;
+            const ExMathItem *it = ex_math_items(al, &n);
+            float xeq1 = -1, xeq2 = -1;
+            ExMath *eqs = lay("=", 0);
+            size_t ne = 0;
+            uint32_t g = eqs && ex_math_items(eqs, &ne) && ne ? ex_math_items(eqs, &ne)[0].glyph : 0;
+            ex_math_free(eqs);
+            for (k = 0; k < n; k++) if (it[k].glyph == g) { if (xeq1 < 0) xeq1 = it[k].x; else xeq2 = it[k].x; }
+            CHECK(xeq1 >= 0 && xeq2 >= 0 && near(xeq1, xeq2, 0.01f));                       /* the = signs line up */
+            CHECK(near(ex_math_width(eq), ex_math_width(frac), 0.01f));                       /* display style kept inside: the fraction's letters are full size */
+            it = ex_math_items(eq, &n);
+            for (k = 0; k < n; k++) if (it[k].kind == EX_MATH_GLYPH) CHECK(near(it[k].a, 1.0f, 1e-4f));
+            it = ex_math_items(ga, &n);
+            CHECK(n >= 4);
+            it = ex_math_items(arl, &n);                                                      /* l: a starts where cccc starts; r: b ends where dddd ends */
+            CHECK(n == 10 && near(it[0].x, it[2].x, 0.01f) && it[1].x > it[6].x);
+        }
+        ex_math_free(al); ex_math_free(ga); ex_math_free(eq); ex_math_free(arl); ex_math_free(frac);
+    }
+
     /* atom spacing: a binary operator gets a medium space on both sides, a relation a thick one, in text style; in a script none */
     {
         ExMath *a = lay("a", 0), *p = lay("+", 0), *b = lay("b", 0), *ab = lay("a+b", 0), *eq = lay("=", 0), *aeb = lay("a=b", 0);
@@ -383,7 +423,7 @@ static void test_structure(void) {
 /* Input that cannot be laid out gives the source as text, flagged. */
 static void test_errors(void) {
     static const char *const bad[] = { "\\frac{1", "\\unknowncommand", "x^", "{", "}", "\\left(", "\\left( x \\right", "\\begin{foo} x \\end{foo}", "\\begin{matrix} a \\end{pmatrix}",
-        "\\sqrt", "\\frac{1}", "a & b", "\\\\", "\\end{matrix}", "\\right)", "x_", "\\limits", "\\not", "\\overbrace", "\\xrightarrow[a", "\\substack", "\\substack{a \\\\ b", "\\boxed", NULL };
+        "\\sqrt", "\\frac{1}", "a & b", "\\\\", "\\end{matrix}", "\\right)", "x_", "\\limits", "\\not", "\\overbrace", "\\xrightarrow[a", "\\substack", "\\substack{a \\\\ b", "\\boxed", "\\begin{array}{lqr} a \\end{array}", "\\begin{array} a \\end{array}", "\\begin{align} a \\end{gather}", "\\tag", "\\tag{1", NULL };
     size_t i;
     char *big, *deep;
     ExMath *m;

@@ -46,6 +46,7 @@ typedef struct Item {
     unsigned flags;                /* EX_RS_UNDERLINE, EX_RS_STRIKE */
     const char *text; size_t len;
     const char *uri;
+    const char *anchor;          /* a link to a heading of this note ([[#Heading]], [[This note#Heading]]): the heading's text (ISSUES 73) */
     int img, checked;
     const ExMath *math; const ExDiagram *dg;
     float base_y;
@@ -73,6 +74,9 @@ typedef struct Ctx {
     float x, y, x_left, x_right, line_h;
     int suppress_break;
     struct { int level; char *title; float y; } *heads; size_t nheads, capheads;   /* the headings, for the outline (ISSUES 73) */
+    const float *cuts; size_t ncut;      /* the top and bottom of each page in the virtual page, once the pages are cut */
+    const int *reps;                     /* for each page: the table whose header row is drawn again at its top, or -1 */
+    struct { float hy0, hy1, end; } *tabs; size_t ntabs, captabs;   /* the tables with a header row: its top and bottom, and the table's end (ISSUES 73) */
     int cancelled, oom;
     char err[200];
 } Ctx;
@@ -202,6 +206,28 @@ static void add_break(Ctx *c, float y) {
     c->brk[c->nbrk++] = y;
 }
 
+static int same_ci(const char *a, const char *b) {
+    for (; *a && *b; a++, b++) { int x = (unsigned char)*a, y = (unsigned char)*b; if (x >= 'A' && x <= 'Z') x += 32; if (y >= 'A' && y <= 'Z') y += 32; if (x != y) return 0; }
+    return *a == *b;
+}
+static const char *own(Ctx *c, const char *s);
+/* The heading a link points at when it is a heading of this very note (`#Heading`, `This note#Heading`, `This note#Parent#Heading`); NULL otherwise. */
+static const char *own_anchor(Ctx *c, const char *target) {
+    const char *hash = strchr(target, '#'), *last;
+    char name[400];
+    if (!hash) return NULL;
+    if (hash > target) {
+        size_t n = (size_t)(hash - target);
+        if (!c->in->title || n >= sizeof name) return NULL;
+        memcpy(name, target, n); name[n] = 0;
+        if (n > 3 && same_ci(name + n - 3, ".md")) name[n - 3] = 0;
+        if (!same_ci(name, c->in->title)) return NULL;
+    }
+    last = strrchr(hash, '#') + 1;
+    if (!*last || *last == '^') return NULL;
+    return own(c, last);
+}
+
 static const char *own(Ctx *c, const char *s) {
     char *d;
     if (c->nown == c->capown) {
@@ -242,12 +268,16 @@ static void flow(Ctx *c, const ExRSpan *sp, size_t n, unsigned base_style, float
         const char *t = s->text ? s->text : "";
         char buf[400];
         size_t pos = 0, tl = strlen(t);
-        const char *uri = NULL;
+        const char *uri = NULL, *anchor = NULL;
         if (s->kind == EX_RSK_BREAK) {
             c->y += lh; c->x = c->x_left; add_break(c, c->y);   /* a hard break, and a single line break with strict_line_breaks off (the model makes it a blank when on) */
             continue;
         }
-        if (s->kind == EX_RSK_LINK_EXTERNAL || s->kind == EX_RSK_LINK_INTERNAL) { fg = EX_COLOR_LINK; st |= EX_RS_UNDERLINE; if (s->kind == EX_RSK_LINK_EXTERNAL && is_url(s->target)) uri = s->target; }
+        if (s->kind == EX_RSK_LINK_EXTERNAL || s->kind == EX_RSK_LINK_INTERNAL) {
+            fg = EX_COLOR_LINK; st |= EX_RS_UNDERLINE;
+            if (s->kind == EX_RSK_LINK_EXTERNAL && is_url(s->target)) uri = s->target;
+            else if (s->kind == EX_RSK_LINK_INTERNAL && s->target) anchor = own_anchor(c, s->target);
+        }
         else if (s->kind == EX_RSK_TAG) fg = EX_COLOR_TAG;
         else if (s->kind == EX_RSK_FOOTNOTE_REF) { fg = EX_COLOR_LINK; sz = size * 0.75f; yoff = -size * 0.3f; }
         else if (s->kind == EX_RSK_IMAGE) { snprintf(buf, sizeof buf, "[image: %s]", t); t = own(c, buf); tl = strlen(t); fg = EX_COLOR_TEXT_MUTED; bg = EX_COLOR_CODE_BACKGROUND; }
@@ -300,7 +330,7 @@ static void flow(Ctx *c, const ExRSpan *sp, size_t n, unsigned base_style, float
                 it = new_item(c, IT_TEXT);
                 if (it) {
                     it->x = c->x; it->y = c->y + yoff; it->w = w; it->h = lh; it->text = t + pos; it->len = tok_end - pos;
-                    it->font = font; it->size = sz; it->fg = fg; it->bg = bg; it->flags = st; it->uri = uri; it->base_y = baseline_off(c, lh, sz);
+                    it->font = font; it->size = sz; it->fg = fg; it->bg = bg; it->flags = st; it->uri = uri; it->anchor = anchor; it->base_y = baseline_off(c, lh, sz);
                 }
                 c->x += w;
                 pos = tok_end;
@@ -629,6 +659,7 @@ static void layout_blocks(Ctx *c, const ExReading *model, int include_title, con
                     if (w > cw[cc]) cw[cc] = w;
                 }
             }
+            float hdr_bottom = y, hdr_top = y;
             for (cc = 0; cc < cols; cc++) total += cw[cc];
             if (total > c->cw - c->x_left) { float k2 = (c->cw - c->x_left) / total; for (cc = 0; cc < cols; cc++) cw[cc] *= k2; total = c->cw - c->x_left; }
             for (k = i; k < j; k++) {
@@ -660,9 +691,14 @@ static void layout_blocks(Ctx *c, const ExReading *model, int include_title, con
                     if (ln) { ln->x = c->x_left; ln->y = y; ln->w = total; ln->h = 0.8f * c->k; ln->bg = EX_COLOR_BORDER; } }
                 (void)first;
                 c->nbrk = brk_mark;                                          /* the lines inside the row are not places to cut */
+                if (k == i) hdr_bottom = rowbottom;
                 y = rowbottom;
             }
             { Item *ln = new_item(c, IT_RECT); if (ln) { ln->x = c->x_left; ln->y = y; ln->w = total; ln->h = 0.8f * c->k; ln->bg = EX_COLOR_BORDER; } }
+            if (ex_reading_block(model, i)->header_row && j > i + 1) {   /* a page that starts inside its body draws the header row again (ISSUES 73) */
+                if (c->ntabs == c->captabs) { size_t nc = c->captabs ? c->captabs * 2 : 4; void *t = realloc(c->tabs, nc * sizeof *c->tabs); if (t) { c->tabs = t; c->captabs = nc; } }
+                if (c->ntabs < c->captabs) { c->tabs[c->ntabs].hy0 = hdr_top; c->tabs[c->ntabs].hy1 = hdr_bottom; c->tabs[c->ntabs].end = y; c->ntabs++; }
+            }
             c->y = y;
             free(cw);
             i = j - 1;
@@ -994,6 +1030,7 @@ static void draw_math(Ctx *c, const Pg *g, const Item *it) {
 
 /* ---- one page ---- */
 
+static void anchor_link(Ctx *c, const char *heading, float x, float y, float w, float h);
 static void draw_item(Ctx *c, const Pg *g, const Item *it) {
     switch (it->kind) {
     case IT_TEXT: {
@@ -1009,6 +1046,7 @@ static void draw_item(Ctx *c, const Pg *g, const Item *it) {
         if (it->flags & EX_RS_STRIKE) ex_pdfw_rect(c->doc, x, base - it->size * 0.3f, vw, it->size * 0.06f, 0, &col, NULL, 0);
         if (it->flags & 0x2000u) put_text(c, it->font, it->size, x + it->w, base, " ", 1, col);
         if (it->uri) ex_pdfw_link(c->doc, x, y, vw, it->h, it->uri);
+        else if (it->anchor) anchor_link(c, it->anchor, x, y, vw, it->h);
         break;
     }
     case IT_RECT: {
@@ -1029,11 +1067,35 @@ static void draw_item(Ctx *c, const Pg *g, const Item *it) {
     }
 }
 
-static void write_page(Ctx *c, float y0, float y1, int page, int pages) {
+/* A link to a heading of this note: to the heading's page and place, once the pages are cut (ISSUES 73). A heading that is not there gives no link. */
+static void anchor_link(Ctx *c, const char *heading, float x, float y, float w, float h) {
+    size_t i, k;
+    for (i = 0; i < c->nheads; i++) if (same_ci(c->heads[i].title, heading)) break;
+    if (i == c->nheads || !c->cuts) return;
+    for (k = 0; k < c->ncut; k++)
+        if (c->heads[i].y >= c->cuts[2 * k] - 0.01f && (c->heads[i].y < c->cuts[2 * k + 1] - 0.01f || k + 1 == c->ncut)) {
+            ex_pdfw_link_to(c->doc, x, y, w, h, k, c->margin + c->heads[i].y - c->cuts[2 * k] + (c->reps && c->reps[k] >= 0 ? c->tabs[c->reps[k]].hy1 - c->tabs[c->reps[k]].hy0 : 0.0f));
+            return;
+        }
+}
+
+static void write_page(Ctx *c, float y0, float y1, int page, int pages, int rep) {
     Pg g;
     size_t i;
-    g.c = c; g.ox = c->margin; g.oy = c->margin - y0;
+    float hh = rep >= 0 ? c->tabs[rep].hy1 - c->tabs[rep].hy0 : 0.0f;
+    g.c = c; g.ox = c->margin; g.oy = c->margin - y0 + hh;
     ex_pdfw_page_begin(c->doc, c->page_w, c->page_h);
+    if (rep >= 0) {   /* the table's header row again, at the top of a page its body goes on onto (ISSUES 73) */
+        Pg h;
+        float a0 = c->tabs[rep].hy0, a1 = c->tabs[rep].hy1;
+        h.c = c; h.ox = c->margin; h.oy = c->margin - a0;
+        for (i = 0; i < c->nd; i++) {
+            const Deco *d = &c->decos[i];
+            float a = d->y0 > a0 ? d->y0 : a0, b = d->y1 < a1 ? d->y1 : a1;
+            if (b - a > 0.01f && d->alpha == 0 && d->color == EX_COLOR_CODE_BACKGROUND) { ExPdfColor col = tint(c, d->color, d->alpha); ex_pdfw_rect(c->doc, px(&h, d->x), py(&h, a), d->w, b - a, 0, &col, NULL, 0); }
+        }
+        for (i = 0; i < c->n; i++) { const Item *it = &c->items[i]; if (it->y >= a0 - 0.01f && it->y < a1 - 0.01f) draw_item(c, &h, it); }
+    }
     for (i = 0; i < c->nd; i++) {
         const Deco *d = &c->decos[i];
         float a = d->y0 > y0 ? d->y0 : y0, b = d->y1 < y1 ? d->y1 : y1;
@@ -1074,7 +1136,7 @@ static void free_ctx(Ctx *c) {
     for (i = 0; i < c->nown; i++) free(c->owned[i]);
     free(c->owned); free(c->items); free(c->decos); free(c->brk);
     for (i = 0; i < c->nheads; i++) free(c->heads[i].title);
-    free(c->heads);
+    free(c->heads); free(c->tabs);
     for (i = 0; i < c->nimgs; i++) free(c->imgs[i].path);
     free(c->imgs);
     for (i = 0; i < c->ndg; i++) ex_diagram_free(c->dgs[i]);
@@ -1093,6 +1155,7 @@ int ex_pdf_export(const ExPdfExportIn *in, ExPdfExportOut *out) {
     int rc = -1, k;
     size_t bi = 0, ncut = 0, capcut = 0, ci;
     float *cuts = NULL;   /* the top and bottom of each page in the virtual page */
+    int *reps = NULL;     /* for each page, the table whose header row it repeats, or -1 */
     memset(out, 0, sizeof *out);
     if (!in || !in->text) { snprintf(out->err, sizeof out->err, "There is nothing to export."); return -1; }
     memset(&c, 0, sizeof c);
@@ -1123,7 +1186,12 @@ int ex_pdf_export(const ExPdfExportIn *in, ExPdfExportOut *out) {
     if (total < 1.0f) total = 1.0f;
     /* cut the virtual page where a unit starts: all the cuts first, so a page can say how many there are */
     for (;;) {
-        float limit = y0 + c.ch, end;
+        int rp = -1;
+        float limit, end;
+        {   size_t t;   /* a page that starts inside a table's body has its header row at the top: less room for the rest */
+            for (t = 0; t < c.ntabs; t++) if (y0 >= c.tabs[t].hy1 - 0.01f && y0 < c.tabs[t].end - 0.01f && c.tabs[t].hy1 - c.tabs[t].hy0 < c.ch / 3.0f) { rp = (int)t; break; }
+        }
+        limit = y0 + c.ch - (rp >= 0 ? c.tabs[rp].hy1 - c.tabs[rp].hy0 : 0.0f);
         int last = total <= limit + 0.5f;
         if (in->cancel && *in->cancel) { out->cancelled = 1; snprintf(out->err, sizeof out->err, "Cancelled"); goto done; }
         if (last) end = total + 1.0f;
@@ -1136,21 +1204,30 @@ int ex_pdf_export(const ExPdfExportIn *in, ExPdfExportOut *out) {
                 if (best > y0 + 1.0f) end = best;
             }
         }
-        if (ncut == capcut) { size_t nc = capcut ? capcut * 2 : 16; float *t = realloc(cuts, nc * 2 * sizeof *t); if (!t) { snprintf(out->err, sizeof out->err, "Out of memory."); goto done; } cuts = t; capcut = nc; }
-        cuts[2 * ncut] = y0; cuts[2 * ncut + 1] = end; ncut++;
+        if (ncut == capcut) {
+            size_t nc = capcut ? capcut * 2 : 16;
+            float *t = realloc(cuts, nc * 2 * sizeof *t);
+            int *r2;
+            if (!t) { snprintf(out->err, sizeof out->err, "Out of memory."); goto done; }
+            cuts = t;
+            if (!(r2 = realloc(reps, nc * sizeof *r2))) { snprintf(out->err, sizeof out->err, "Out of memory."); goto done; }
+            reps = r2; capcut = nc;
+        }
+        cuts[2 * ncut] = y0; cuts[2 * ncut + 1] = end; reps[ncut] = rp; ncut++;
         if (last) break;
         y0 = end;
     }
+    c.cuts = cuts; c.ncut = ncut; c.reps = reps;
     for (ci = 0; ci < ncut; ci++) {
         if (in->cancel && *in->cancel) { out->cancelled = 1; snprintf(out->err, sizeof out->err, "Cancelled"); goto done; }
-        write_page(&c, cuts[2 * ci], cuts[2 * ci + 1], (int)ci + 1, in->opt.page_numbers ? (int)ncut : 0);
+        write_page(&c, cuts[2 * ci], cuts[2 * ci + 1], (int)ci + 1, in->opt.page_numbers ? (int)ncut : 0, reps[ci]);
         if (in->progress) in->progress(in->user, 500 + (int)(500.0f * (cuts[2 * ci + 1] > total ? total : cuts[2 * ci + 1]) / total), (int)ex_pdfw_page_count(c.doc));
     }
     if (ex_pdfw_finish(c.doc, &out->pdf, &out->len) != 0) { snprintf(out->err, sizeof out->err, "The PDF could not be written (out of memory or a font that cannot be cut)."); goto done; }
     out->pages = (int)ex_pdfw_page_count(c.doc);
     rc = 0;
 done:
-    free(cuts);
+    free(cuts); free(reps);
     ex_reading_free(model);
     free_ctx(&c);
     return rc;

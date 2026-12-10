@@ -48,6 +48,8 @@ int ex_pdfw_image_add(ExPdfDoc *d, const uint8_t *rgba, int w, int h);
 void ex_pdfw_image_draw(ExPdfDoc *d, int image, float x, float y, float w, float h);
 /* A link to a web address over a rectangle of the page. */
 void ex_pdfw_link(ExPdfDoc *d, float x, float y, float w, float h, const char *uri);
+/* A link to a place in this document (ISSUES 73): page from 0 (it may come later) and y in points from that page's top. */
+void ex_pdfw_link_to(ExPdfDoc *d, float x, float y, float w, float h, size_t page, float dest_y);
 
 /* Writes the file: *out is malloc'ed (*len bytes). Fonts are cut down here. 0, or -1 (out of memory, no pages, a font that cannot be cut). */
 /* A bookmark of the document's outline (ISSUES 73): a heading's level (1 to 6), its text (UTF-8) and where it is: the current page, `y` points from its top.

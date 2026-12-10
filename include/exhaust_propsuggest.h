@@ -26,6 +26,9 @@ typedef struct ExPropHit { char label[160]; int type; long count; } ExPropHit;
 size_t ex_propsuggest_names(const ExPropSuggest *s, const char *query, const char *const *skip, size_t nskip, ExPropHit *out, size_t max);
 /* The values of the property `name` that contain `query`, as above by use; not those in `skip` (the items a list has already). */
 size_t ex_propsuggest_values(const ExPropSuggest *s, const char *name, const char *query, const char *const *skip, size_t nskip, ExPropHit *out, size_t max);
+/* A value just written in a note (ISSUES 114 a): offered at once, before the index has read the note and the next snapshot replaces this one. A list's items come
+ * one a line; each is added to the name's values (the name too, with `type`, when the vault did not use it yet) unless it is there already. 0, or -1 when out of memory. */
+int ex_propsuggest_learn(ExPropSuggest *s, const char *name, int type, const char *value);
 /* The type of a name the vault uses, or -1. */
 int ex_propsuggest_type(const ExPropSuggest *s, const char *name);
 

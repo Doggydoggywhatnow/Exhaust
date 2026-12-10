@@ -2219,6 +2219,7 @@ static int pe_write(ExEditor *e, size_t bi, int what, const char *name, int type
     if (!out) { free(t); return 0; }
     pe_apply(e, s, t, n, out, on);
     free(out); free(t);
+    if (what == 0 && e->psug_fn && value && value[0]) e->psug_fn(e->psug_user, 3, name, value, NULL, (size_t)type + 1, NULL, 0);   /* offered from now on (ISSUES 114 a) */
     return 1;
 }
 

@@ -79,6 +79,7 @@ struct ExReadingView {
     int strict, unlimited;             /* strict_line_breaks; readable_line_length off (the page is as wide as the pane) */
     int props;                         /* properties_in_document: 0 visible, 1 hidden (until the application says), 2 source */
     float page_scale;                  /* 1, or the factor of the slides' larger text: the page gets wider with it */
+    int vcenter; float laid_vh;        /* a page shorter than the window stands in its middle (the slides, ISSUES 71); laid_vh: the window's height it was laid out for */
     ExReadingMedia media;
     unsigned long img_version;
     ExMathCache *math;                 /* layouts of equations, kept between layouts (6d-i) */
@@ -311,9 +312,10 @@ float ex_readingview_measure(ExReadingView *v, ExRenderer *r, float width, float
     v->vw = width;
     v->base_size = base_size > 0 ? base_size : 16.0f;
     if (v->media.images && ex_imagecache_version(v->media.images) != v->img_version) { v->img_version = ex_imagecache_version(v->media.images); v->dirty = 1; }
-    if (v->dirty || fabsf(v->laid_w - v->vw) > 0.5f || v->laid_scale != ex_renderer_scale(r) || v->laid_base != v->base_size || v->laid_fgen != ex_fontlib_generation(ex_renderer_fonts(r))) layout(v, r, v->vw);
+    if (v->dirty || fabsf(v->laid_w - v->vw) > 0.5f || v->laid_scale != ex_renderer_scale(r) || v->laid_base != v->base_size || v->laid_fgen != ex_fontlib_generation(ex_renderer_fonts(r)) || (v->vcenter && fabsf(v->laid_vh - v->vh) > 0.5f)) layout(v, r, v->vw);
     return v->content_h;
 }
+void ex_readingview_set_vcenter(ExReadingView *v, int on) { if (v && v->vcenter != (on != 0)) { v->vcenter = on != 0; v->dirty = 1; } }
 void ex_readingview_set_page_scale(ExReadingView *v, float f) { if (v && f > 0 && f != v->page_scale) { v->page_scale = f; v->dirty = 1; } }
 void ex_readingview_scroll(ExReadingView *v, float dy) { v->scroll += dy; clamp_scroll(v); }
 void ex_readingview_scroll_smooth(ExReadingView *v, float dy) { v->scroll_pend += dy; ex_ui_request_frame(); }
@@ -951,6 +953,16 @@ static void layout(ExReadingView *v, ExRenderer *r, float avail_w) {
     }
     }
     v->content_h = v->inline_mode ? L.y - lastgap : L.y + pad;      /* a block of an editor has no air after its last block: the editor leaves its own */
+    v->laid_vh = v->vh;
+    if (v->vcenter && !v->inline_mode && v->vh > 0 && v->content_h < v->vh) {   /* the page in the middle of the window, top to bottom (ISSUES 71) */
+        float dy = (v->vh - v->content_h) / 2.0f;
+        size_t k;
+        for (k = 0; k < v->nops; k++) v->ops[k].y += dy;
+        for (k = 0; k < v->nback; k++) v->back[k].y += dy;
+        for (k = 0; k < v->ntcells; k++) v->tcells[k].y += dy;
+        for (k = 0; k < v->nhtop; k++) if (v->htop[k] >= 0) v->htop[k] += dy;
+        v->content_h = v->vh;
+    }
     v->laid_w = avail_w;
     v->laid_scale = scale;
     v->laid_base = v->base_size;
@@ -1231,7 +1243,7 @@ static void draw_page(ExReadingView *v, ExRenderer *r, const ExTheme *t, float b
     if (!v->model || v->vw <= 0) return;
     v->base_size = base_size > 0 ? base_size : 16.0f;
     if (v->media.images && ex_imagecache_version(v->media.images) != v->img_version) { v->img_version = ex_imagecache_version(v->media.images); v->dirty = 1; }
-    if (v->dirty || fabsf(v->laid_w - v->vw) > 0.5f || v->laid_scale != ex_renderer_scale(r) || v->laid_base != v->base_size || v->laid_fgen != ex_fontlib_generation(ex_renderer_fonts(r))) layout(v, r, v->vw);
+    if (v->dirty || fabsf(v->laid_w - v->vw) > 0.5f || v->laid_scale != ex_renderer_scale(r) || v->laid_base != v->base_size || v->laid_fgen != ex_fontlib_generation(ex_renderer_fonts(r)) || (v->vcenter && fabsf(v->laid_vh - v->vh) > 0.5f)) layout(v, r, v->vw);
     if (v->scroll_pend != 0.0f) {                                          /* the glide of the wheel */
         float step = fabsf(v->scroll_pend) < 2.0f ? v->scroll_pend : v->scroll_pend * 0.3f, before = v->scroll;
         v->scroll += step; clamp_scroll(v);

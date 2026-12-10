@@ -943,6 +943,15 @@ char *ex_props_table_markdown(const char *y, size_t n, size_t *out_len, size_t *
         while (ve > vs && (y[ve - 1] == ' ' || y[ve - 1] == '\r' || y[ve - 1] == '\t')) ve--;
         for (; vs < ve && vw + 2 < sizeof val; vs++) {                         /* the value on the key's own line: quotes and the brackets of a flow list are dropped */
             char c = y[vs];
+            if (c == '[' && vs + 1 < ve && y[vs + 1] == '[') {                 /* a wikilink keeps its brackets, so the cell draws a link that a click follows (ISSUES 107 c) */
+                size_t e2 = vs + 2;
+                while (e2 + 1 < ve && !(y[e2] == ']' && y[e2 + 1] == ']')) e2++;
+                if (e2 + 1 < ve && vw + (e2 + 2 - vs) * 2 + 2 < sizeof val) {
+                    for (; vs < e2 + 2; vs++) { if (y[vs] == '|') val[vw++] = '\\'; val[vw++] = y[vs]; }
+                    vs--;
+                    continue;
+                }
+            }
             if (c == '"' || c == '[' || c == ']') continue;
             if (c == '|') val[vw++] = '\\';
             val[vw++] = c;

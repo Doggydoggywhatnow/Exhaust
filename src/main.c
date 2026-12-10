@@ -131,6 +131,8 @@ typedef struct App {
     char audio_embed_path[700];    /* an audio embed that was pressed: plays when its file is loaded */
     int body_focus_next;           /* a new note was just named in its title: the note that opens under the name takes the keyboard in its text */
     char pending_url[600];         /* a web address a PDF link asked to open, while the user is asked (6c-iv) */
+    char jump_path[700], jump_sub[300];   /* a note just opened by a link to a heading or block of it: where to go once its view exists (2026-12-10) */
+    int jump_frames;
     ExMpv *mpv;                    /* the libmpv player, one at a time (6c-iii) */
     char mpv_path[600];
     ExPlayer *player;              /* the one audio output of the window (6c-ii) */
@@ -939,6 +941,16 @@ static char *host_active_text(void *u, size_t *len);
 
 /* A link to a heading or block of the note being shown (`[[#Heading]]`, `[[#^id]]`, `[Heading](#Heading)`): the editor puts the caret at it, reading mode scrolls to the heading
  * (ISSUES 119 i). `sub` is what follows the '#', encoded or not. Nothing happens when the note has no such heading or block. */
+static void jump_in_note(App *a, const char *sub);
+/* `[[Note#Heading]]`, `[[Note#^block]]` and a canvas card's subpath: the note opens, then goes to the place once its editor or page exists (a tab's
+ * view is made in the next frame); given up after 2 seconds of frames. */
+static void want_jump(App *a, const char *path, const char *sub) {
+    if (!sub || !sub[0] || !path || !path[0]) return;
+    snprintf(a->jump_path, sizeof a->jump_path, "%s", path);
+    snprintf(a->jump_sub, sizeof a->jump_sub, "%s", sub);
+    a->jump_frames = 120;
+}
+
 static void jump_in_note(App *a, const char *sub) {
     char want[300];
     size_t k = 0, len = 0, at = (size_t)-1, i;
@@ -971,6 +983,11 @@ static void jump_in_note(App *a, const char *sub) {
     free(text);
     if (at == (size_t)-1) { set_status(a, "No such heading or block in this note."); return; }
     ex_editor_select(a->editor->editor, a->r, at, at);
+    {   /* the heading near the top of the view, not at its bottom edge (2026-12-10) */
+        float cx, cy, cw, ch, want = a->editor->y + a->editor->h * 0.15f;
+        ex_editor_caret_rect(a->editor->editor, a->r, &cx, &cy, &cw, &ch);
+        if (cy > want + 1.0f) ex_editor_scroll(a->editor->editor, cy - want);
+    }
     ex_ui_set_focus(ui_of(a, a->editor), a->editor);
 }
 
@@ -1011,10 +1028,10 @@ static void follow_note_link(App *a, const char *target, int create) {
             link_files_free(&lf);
         }
         if (!hit && a->panels) hit = ex_panels_alias_path(a->panels, dec, found, sizeof found);   /* `[[an alias]]`: the aliases the index knows, from the switcher's snapshot (ISSUES 119 a) */
-        if (hit) { host_open_linked(a, found); return; }
+        if (hit) { host_open_linked(a, found); want_jump(a, found, target[len] == '#' ? target + len + 1 : ""); return; }
     }
     n = find_note_node(ex_vault_root(a->vault), target, len);
-    if (n) { host_open_linked(a, n->rel); return; }
+    if (n) { host_open_linked(a, n->rel); want_jump(a, n->rel, target[len] == '#' ? target + len + 1 : ""); return; }
     for (i = 0; i < len && o + 1 < sizeof name; i++) {                       /* a Markdown link's address: %20 and the extension */
         if (target[i] == '%' && i + 2 < len + 0 && isxdigit((unsigned char)target[i + 1]) && isxdigit((unsigned char)target[i + 2])) { char h[3] = {target[i + 1], target[i + 2], 0}; name[o++] = (char)strtol(h, NULL, 16); i += 2; }
         else name[o++] = target[i];
@@ -1043,7 +1060,13 @@ static void on_editor_link_click(void *user, const char *target, const char *hea
         jump_in_note(user, sub);
         return;
     }
-    if (target && target[0]) follow_note_link(user, target, (ex_mods_from_sdl() & EX_MOD_PRIMARY) != 0);       /* a plain click (live preview) opens a note that exists; Ctrl or Command and click makes a missing one */
+    if (target && target[0]) {   /* a plain click (live preview) opens a note that exists; Ctrl or Command and click makes a missing one */
+        char full[700];
+        if (heading && heading[0] && !strchr(target, '#')) snprintf(full, sizeof full, "%s#%s", target, heading);              /* and goes to the heading or block (2026-12-10) */
+        else if (block && block[0] && !strchr(target, '#')) snprintf(full, sizeof full, "%s#%s%s", target, block[0] == '^' ? "" : "^", block);
+        else snprintf(full, sizeof full, "%s", target);
+        follow_note_link(user, full, (ex_mods_from_sdl() & EX_MOD_PRIMARY) != 0);
+    }
 }
 
 static void pdf_apply_goto(App *a, const char *path);
@@ -1139,7 +1162,8 @@ static void on_open_file(ExWidget *w, const char *rel, void *user);
 
 static void canvas_want_text(void *u, const char *key) { App *a = u; if (a->panels) ex_panels_file_text(a->panels, key); }
 static void host_file_text(void *u, const char *key, const char *text) { App *a = u; ex_canvascache_set(a->ccache, key, text); }
-static void canvas_open_file(void *u, const char *path, const char *sub, int new_tab) { (void)sub; (void)new_tab; host_open_linked(u, path); }
+static void want_jump(App *a, const char *path, const char *sub);
+static void canvas_open_file(void *u, const char *path, const char *sub, int new_tab) { (void)new_tab; host_open_linked(u, path); want_jump(u, path, sub && sub[0] == '#' ? sub + 1 : sub); }   /* a card's subpath, `#Heading` or `#^block` (ISSUES 56) */
 static void canvas_open_url(void *u, const char *url) { on_reading_link(EX_RSK_LINK_EXTERNAL, url, u); }
 static void canvas_message(void *u, const char *text) { set_status(u, text); }
 static int host_file_op(void *u, int what, const char *path, const char *arg);
@@ -2145,6 +2169,7 @@ static ExWidget *make_slides(App *a, ExNote *n, const ExTab *t) {
     if (!rv) { slideshow_free(s); return NULL; }
     s->w = rv;
     ex_reading_set_page_scale(rv, 1.8f);
+    ex_reading_set_vcenter(rv, 1);                                              /* a short slide stands in the middle of the pane (ISSUES 71) */
     ex_reading_set_link_handler(rv, on_reading_link, a);
     { ExReadingMedia rm; memset(&rm, 0, sizeof rm); rm.user = a; rm.images = a->icache; rm.resolve = embed_resolve; rm.audio_state = embed_audio_state; ex_reading_set_media(rv, &rm); }
     rv->on_key = slide_key; rv->on_key_user = s;
@@ -2615,8 +2640,13 @@ static void on_toggle_theme(ExWidget *w, void *user) {
 /* Is high contrast on: the setting, or the system's when the setting says system. The system is asked once (and again after the setting was changed). */
 static int high_contrast_now(App *a) {
     const char *hc = ex_settings_get(a->settings, "appearance", "high_contrast");
-    if (hc && !strcmp(hc, "system")) { if (a->sys_hc < 0) a->sys_hc = ex_platform_high_contrast(); /* ui-ok: one short question to the system, when the user chose it */ }
-    else a->sys_hc = -1;
+    if (hc && !strcmp(hc, "system")) {
+        int latest;
+        ex_platform_high_contrast_watch(1, 3000);                         /* a change of the system's setting is seen within 3 s, asked on a thread of its own (ISSUES 51) */
+        latest = ex_platform_high_contrast_latest();
+        if (latest >= 0) a->sys_hc = latest;
+        else if (a->sys_hc < 0) a->sys_hc = ex_platform_high_contrast(); /* ui-ok: one short question to the system, when the user chose it, before the watcher's first answer */
+    } else { a->sys_hc = -1; ex_platform_high_contrast_watch(0, 0); }
     return ex_high_contrast_resolve(hc, a->sys_hc > 0);
 }
 
@@ -3183,7 +3213,13 @@ static void follow_under_caret(App *a, int where) {
     if (!link_under_caret(a, &c)) { set_status(a, "There is no link at the cursor."); return; }
     if (!c.target[0]) { on_editor_link_click(a, c.target, c.heading, c.block); return; }       /* `[[#Heading]]`: a place in this note */
     a->link_where = where;
-    follow_note_link(a, c.target, 1);
+    {   /* with its heading or block, so the note opens there (2026-12-10) */
+        char full[700];
+        if (c.heading[0] && !strchr(c.target, '#')) snprintf(full, sizeof full, "%s#%s", c.target, c.heading);
+        else if (c.block[0] && !strchr(c.target, '#')) snprintf(full, sizeof full, "%s#%s%s", c.target, c.block[0] == '^' ? "" : "^", c.block);
+        else snprintf(full, sizeof full, "%s", c.target);
+        follow_note_link(a, full, 1);
+    }
     a->link_where = LINK_HERE;
 }
 static void cmd_follow_link(void *u) { follow_under_caret(u, LINK_HERE); }
@@ -4190,6 +4226,10 @@ static void sync_ui(App *a) {
     a->editor = c && c->type == EX_WIDGET_EDITOR ? c : NULL;
     {   const ExTab *at = t ? ex_ws_tab(a->ws, t) : NULL;                              /* a note in reading mode (not the slides or a plugin's page) */
         a->reading = c && c->type == EX_WIDGET_READING && c->reading && at && at->view && !strcmp(at->view, "note") ? c : NULL;
+        if (a->jump_frames > 0) {   /* a link to a heading or block of another note: its view exists now (want_jump) */
+            if (at && at->path && !strcmp(at->path, a->jump_path) && ((a->editor && a->editor->w > 0 && a->editor->h > 0) || (a->reading && a->reading->w > 0 && a->reading->h > 0))) { a->jump_frames = 0; jump_in_note(a, a->jump_sub); }   /* laid out once, so the place can be scrolled to */
+            else a->jump_frames--;
+        }
     }
     {                                                                                /* the fold and indent settings apply to every editor */
         int tabs = ex_settings_get_bool(a->settings, "editor", "indent_with_tabs"), width = ex_settings_get_int(a->settings, "editor", "indent_width");
@@ -5608,6 +5648,7 @@ int main(int argc, char **argv) {
     ex_notes_destroy(app.notes);
     ex_widget_free(app.root);
     ex_ribbon_free(app.ribbon);                    /* found by LeakSanitizer in CI: the ribbon's and the status bar's own records were never freed */
+    ex_platform_high_contrast_watch(0, 0);                                   /* the watcher of the system's high contrast stops (ISSUES 51) */
     ex_statusbar_free(app.sbar);
     free(app.tabnotes);
     ex_doc_free(app.demo_doc);

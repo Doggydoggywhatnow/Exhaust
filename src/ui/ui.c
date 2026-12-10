@@ -236,6 +236,7 @@ char *ex_reading_callout_state(const ExWidget *w) { return w && w->reading ? ex_
 void ex_reading_set_callout_state(ExWidget *w, const char *state) { if (w && w->reading) ex_readingview_set_callout_state(w->reading, state); }
 void ex_reading_set_properties(ExWidget *w, int mode) { if (w && w->reading) ex_readingview_set_properties(w->reading, mode); }
 void ex_reading_set_options(ExWidget *w, int strict_line_breaks, int readable_line_length) { if (w && w->reading) ex_readingview_set_options(w->reading, strict_line_breaks, readable_line_length); }
+void ex_reading_set_vcenter(ExWidget *w, int on) { if (w && w->reading) ex_readingview_set_vcenter(w->reading, on); }
 void ex_reading_set_page_scale(ExWidget *w, float f) { if (w && w->reading && f > 0) { w->text_scale = f; ex_readingview_set_page_scale(w->reading, f); } }
 void ex_reading_set_scroll(ExWidget *w, float y) { if (w->reading) ex_readingview_set_scroll(w->reading, y); }
 void ex_reading_restore_scroll(ExWidget *w, float y) { if (w && w->reading) ex_readingview_restore_scroll(w->reading, y); }

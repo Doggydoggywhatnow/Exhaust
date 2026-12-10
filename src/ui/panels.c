@@ -775,6 +775,7 @@ size_t ex_panels_suggest_props(void *panels, int kind, const char *name, const c
     if (kind == 0) return ex_propsuggest_names(p->psug, query, skip, nskip, out, max);
     if (kind == 1) return ex_propsuggest_values(p->psug, name, query, skip, nskip, out, max);
     if (kind == 2 && max) { int t = ex_propsuggest_type(p->psug, name); if (t < 0) return 0; memset(&out[0], 0, sizeof out[0]); out[0].type = t; return 1; }
+    if (kind == 3) { ex_propsuggest_learn(p->psug, name, nskip > 0 ? (int)nskip - 1 : 0, query); return 0; }   /* a value just written: offered at once (ISSUES 114 a) */
     return 0;
 }
 

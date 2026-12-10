@@ -138,6 +138,11 @@ char *ex_clipboard_get_html(size_t max_len, size_t *len);
  * org.gnome.desktop.a11y.interface high-contrast, read with gsettings (blocks for a few milliseconds; call it at start and when the user chooses it).
  * macOS: not detected in 0.1.0 (returns 0). */
 int ex_platform_high_contrast(void);
+/* A change of the system's setting while Exhaust runs (ISSUES 51): with on, a thread of its own asks ex_platform_high_contrast every interval_ms (the interface never
+ * waits for the system); off stops it and waits for it. ex_platform_high_contrast_latest gives its last answer, -1 before the first. EXHAUST_HIGH_CONTRAST_FILE=FILE
+ * makes ex_platform_high_contrast read FILE instead of the system (1 or 0 as its first character; tests). */
+void ex_platform_high_contrast_watch(int on, int interval_ms);
+int ex_platform_high_contrast_latest(void);
 
 /* Linux only (a no-op elsewhere): when XCURSOR_SIZE is not set, sets it to the desktop's cursor size (the GNOME-family setting
  * org.gnome.desktop.interface cursor-size, read once with gsettings), so the pointer SDL loads is as large as the one other programs

@@ -241,6 +241,45 @@ size_t ex_propsuggest_values(const ExPropSuggest *s, const char *name, const cha
     return 0;
 }
 
+int ex_propsuggest_learn(ExPropSuggest *s, const char *name, int type, const char *value) {
+    size_t i, k;
+    ExPropName *p = NULL;
+    const char *v = value ? value : "";
+    if (!s || !name || !name[0]) return 0;
+    for (i = 0; i < s->n; i++) if (ci_equal(s->names[i].name, name)) { p = &s->names[i]; break; }
+    if (!p) {
+        ExPropName *nn = realloc(s->names, (s->n + 1) * sizeof *nn);
+        if (!nn) return -1;
+        s->names = nn;
+        p = &s->names[s->n];
+        memset(p, 0, sizeof *p);
+        if (!(p->name = dupn(name, strlen(name)))) return -1;
+        p->type = type; p->notes = 1;
+        s->n++;
+    }
+    while (*v) {   /* one value, or a list's items one a line */
+        size_t len = strcspn(v, "\n"), a = 0, b = len;
+        char *item;
+        int known = 0;
+        while (a < b && (v[a] == ' ' || v[a] == '\t')) a++;
+        while (b > a && (v[b - 1] == ' ' || v[b - 1] == '\t' || v[b - 1] == '\r')) b--;
+        if (b > a && b - a <= 120 && (item = dupn(v + a, b - a)) != NULL) {
+            for (k = 0; k < p->nvalues; k++) if (ci_equal(p->values[k].text, item)) { known = 1; break; }
+            if (known) free(item);
+            else {
+                ExPropValue *nv = realloc(p->values, (p->nvalues + 1) * sizeof *nv);
+                if (!nv) { free(item); return -1; }
+                p->values = nv;
+                p->values[p->nvalues].text = item; p->values[p->nvalues].count = 1;
+                p->nvalues++;
+            }
+        }
+        v += len;
+        if (*v == '\n') v++;
+    }
+    return 0;
+}
+
 int ex_propsuggest_type(const ExPropSuggest *s, const char *name) {
     size_t i;
     if (!s || !name) return -1;

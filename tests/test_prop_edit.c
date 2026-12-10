@@ -125,10 +125,12 @@ static int has_ci(const char *hay, const char *needle) {
     return n == 0;
 }
 static int in_skip(const char *t, const char *const *skip, size_t nskip) { size_t i; for (i = 0; i < nskip; i++) if (skip[i] && !strcasecmp_(skip[i], t)) return 1; return 0; }
+static char g_learned[200];   /* kind 3: what the box wrote (ISSUES 114 a) */
 static size_t fake_suggest(void *user, int kind, const char *name, const char *query, const char *const *skip, size_t nskip, ExPropHit *out, size_t max) {
     size_t i, n = 0, v;
     (void)user;
     g_fake_calls++;
+    if (kind == 3) { snprintf(g_learned, sizeof g_learned, "%s=%s type%d", name, query, (int)nskip - 1); return 0; }
     for (i = 0; i < sizeof FAKE / sizeof FAKE[0]; i++) {
         if (kind == 0) {
             if (n < max && has_ci(FAKE[i].name, query) && !in_skip(FAKE[i].name, skip, nskip)) { snprintf(out[n].label, sizeof out[n].label, "%s", FAKE[i].name); out[n].type = FAKE[i].type; out[n].count = FAKE[i].notes; n++; }
@@ -590,6 +592,8 @@ int main(void) {
         key(e, EX_KEY_ENTER, 0);
         CHECK(!ex_editor_prop_box_open(e));
         t = text_of(e); CHECK(strstr(t, "archived: false\n---\nbody") != NULL); free(t);
+        if (strcmp(g_learned, "archived=false type4")) fprintf(stderr, "learned [%s]\n", g_learned);
+        CHECK(!strncmp(g_learned, "archived=false type", 19));          /* what the box wrote is told to the suggestions at once (ISSUES 114 a) */
         CHECK(ex_doc_undo(d) && is_text(e, sn));
         frames(e, 3);
         /* a list: written as an empty list, and its box opens as chips with the vault's values offered */

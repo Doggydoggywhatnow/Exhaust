@@ -181,6 +181,7 @@ char *ex_reading_callout_state(const ExWidget *w);               /* the callouts
 void ex_reading_set_callout_state(ExWidget *w, const char *state);
 void ex_reading_set_properties(ExWidget *w, int mode);   /* the setting properties_in_document for a note's page: 0 visible (a table), 1 hidden, 2 source (a code block); a page never told shows none */
 void ex_reading_set_options(ExWidget *w, int strict_line_breaks, int readable_line_length);   /* the settings editor.strict_line_breaks and editor.readable_line_length */
+void ex_reading_set_vcenter(ExWidget *w, int on);   /* a page shorter than the window stands in its middle (the slides, ISSUES 71) */
 void ex_reading_set_page_scale(ExWidget *w, float f);
 /* The file explorer's tree: shows ex_vault_row() rows with chevrons, keeps a selection,
  * and calls on_open for a file. Up and Down move the selection, Right and Left open

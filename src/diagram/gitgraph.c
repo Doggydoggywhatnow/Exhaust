@@ -57,7 +57,7 @@ int dg_gitgraph(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
         if (ln >= 8 && (!strncmp(line, "accTitle", 8) || !strncmp(line, "accDescr", 8))) continue;
         if (word(line, ln, "commit") || word(line, ln, "merge") || word(line, ln, "cherry-pick")) {
             int is_merge = word(line, ln, "merge"), is_cp = word(line, ln, "cherry-pick"), other = -1, src = -1;
-            char *id, *tag, *msg, *type;
+            char *id, *tag, *msg, *type, *cp_parent = NULL;
             if (is_merge) {
                 char *nm = name_after(line, ln, 5);
                 for (k = 0; k < nb && nm; k++) if (!strcmp(b[k].name, nm)) other = k;
@@ -73,12 +73,23 @@ int dg_gitgraph(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
                 for (k = 0; k < nc && id; k++) if (c[k].id && !c[k].auto_id && !strcmp(c[k].id, id)) src = k;
                 if (src < 0) { dg_fail(d, "cherry-pick: no commit with the id %s", id ? id : ""); free(id); free(tag); free(msg); free(type); break; }
                 if (c[src].branch == cur) { dg_fail(d, "cherry-pick: the commit is on this branch already"); free(id); free(tag); free(msg); free(type); break; }
+                {   /* a merge commit is picked from one of its parents, named by `parent:` (as Mermaid asks); the label says which (ISSUES 140) */
+                    char *par = attr(line, ln, "parent");
+                    if (c[src].type == 3 || par) {
+                        int ok = 0, pp[2] = { c[src].p1, c[src].p2 }, q;
+                        if (!par) dg_fail(d, "cherry-pick: %s is a merge commit, so it needs parent: and the id of one of its parents", id);
+                        else for (q = 0; q < 2; q++) if (pp[q] >= 0 && c[pp[q]].id && !strcmp(c[pp[q]].id, par)) ok = 1;
+                        if (par && !ok) dg_fail(d, "cherry-pick: %s is not a parent of %s", par, id);
+                        if (d->has_err) { free(par); free(id); free(tag); free(msg); free(type); break; }
+                        cp_parent = par;
+                    }
+                }
             }
-            if (nc >= GG_MAX_COMMITS) { dg_fail(d, "more than %d commits", GG_MAX_COMMITS); free(id); free(tag); free(msg); free(type); break; }
-            if (nc == capc) { int n2 = capc ? capc * 2 : 32; GCommit *t = realloc(c, (size_t)n2 * sizeof *t); if (!t) { dg_fail(d, "out of memory"); free(id); free(tag); free(msg); free(type); break; } c = t; capc = n2; }
+            if (nc >= GG_MAX_COMMITS) { dg_fail(d, "more than %d commits", GG_MAX_COMMITS); free(id); free(tag); free(msg); free(type); free(cp_parent); break; }
+            if (nc == capc) { int n2 = capc ? capc * 2 : 32; GCommit *t = realloc(c, (size_t)n2 * sizeof *t); if (!t) { dg_fail(d, "out of memory"); free(id); free(tag); free(msg); free(type); free(cp_parent); break; } c = t; capc = n2; }
             memset(&c[nc], 0, sizeof c[nc]);
             c[nc].auto_id = !id || is_cp;
-            if (is_cp) { char lab[160]; snprintf(lab, sizeof lab, "cherry-pick: %s", id); c[nc].label = dg_strndup(lab, strlen(lab)); free(id); id = NULL; free(msg); }
+            if (is_cp) { char lab[240]; if (cp_parent) snprintf(lab, sizeof lab, "cherry-pick: %s | parent: %s", id, cp_parent); else snprintf(lab, sizeof lab, "cherry-pick: %s", id); c[nc].label = dg_strndup(lab, strlen(lab)); free(id); id = NULL; free(msg); free(cp_parent); cp_parent = NULL; }
             else if (msg) c[nc].label = msg;
             else if (id) c[nc].label = dg_strndup(id, strlen(id));
             c[nc].id = id;

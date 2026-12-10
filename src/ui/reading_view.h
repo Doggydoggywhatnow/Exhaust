@@ -32,7 +32,8 @@ void ex_readingview_set_options(ExReadingView *v, int strict_line_breaks, int re
 void ex_readingview_set_properties(ExReadingView *v, int mode);   /* the setting properties_in_document: 0 visible, 1 hidden (the default), 2 source */
 void ex_readingview_set_inline(ExReadingView *v);      /* a block of an editor's live preview: no margin, no column */
 float ex_readingview_measure(ExReadingView *v, ExRenderer *r, float width, float base_size);   /* lays out for the width, returns the height */
-void ex_readingview_set_page_scale(ExReadingView *v, float f);   /* the readable width of the page grows with the text (slides); the text size itself comes with draw's base_size */
+void ex_readingview_set_page_scale(ExReadingView *v, float f);
+void ex_readingview_set_vcenter(ExReadingView *v, int on);   /* a page shorter than the window stands in its middle, top to bottom (the slides, ISSUES 71) */   /* the readable width of the page grows with the text (slides); the text size itself comes with draw's base_size */
 float ex_readingview_scroll_y(const ExReadingView *v);
 void ex_readingview_set_scroll(ExReadingView *v, float y);
 void ex_readingview_set_table_foot(ExReadingView *v, float em);   /* room under every table, in em (the editor's Add row strip) */

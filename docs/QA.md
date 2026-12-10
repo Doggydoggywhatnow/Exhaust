@@ -100,6 +100,8 @@ The script ends with `QA PASS: N checks` and exit code 0 when every line ran; th
 | `25_slides_follow` | the slides follow text typed in the note while they are shown (ISSUES 71) |
 | `26_plugin_reading` | a plugin reads a note shown in reading mode (`text()`, no selection or caret) and `set_text` changes it (ISSUES 79) |
 | `27_preview_clicks` | one click in live preview and in reading mode follows a wikilink and a Markdown link, opens a web link and a bare address in the browser, and flips a task box (2026-12-10) |
+| `28_heading_links` | a link to a heading of another note opens that note at the heading (2026-12-10) |
+| `29_canvas_subpath` | a canvas file card with a subpath opens its note at that heading (ISSUES 56) |
 
 ## For agents
 

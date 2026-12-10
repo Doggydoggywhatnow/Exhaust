@@ -326,6 +326,30 @@ int main(void) {
         }
     }
 
+    /* the slides: a page shorter than the window stands in its middle, top to bottom (ISSUES 71); an ordinary page starts at the top */
+    {
+        int on;
+        float ys[2] = {0, 0};
+        for (on = 0; on <= 1; on++) {
+            const char *st = "# One slide\n\nShort text.";
+            ExWidget *rw = ex_widget_reading(ui, st, strlen(st), "slide");
+            float x;
+            ex_reading_set_vcenter(rw, on);
+            ex_ui_layout(ui, rw, 900, 600);
+            ex_renderer_clear(r, ex_theme_color(&th, EX_COLOR_BACKGROUND));
+            ex_ui_draw(ui, rw, 1);
+            CHECK(ex_reading_text_point(rw, r, "Short", 1, &x, &ys[on]));
+            if (on) {   /* a taller window: laid out again, still in the middle */
+                float y2;
+                ex_ui_layout(ui, rw, 900, 900);
+                ex_ui_draw(ui, rw, 1);
+                CHECK(ex_reading_text_point(rw, r, "Short", 1, &x, &y2) && y2 > ys[1] + 100.0f);
+            }
+            ex_widget_free(rw);
+        }
+        CHECK(ys[0] < 200.0f && ys[1] > 250.0f && ys[1] < 400.0f);
+    }
+
     /* strict line breaks, in the reading model */
     m = ex_reading_build_ex("one\ntwo\n\nthree  \nfour", 21, 0);
     t = ex_reading_plain_text(m);
