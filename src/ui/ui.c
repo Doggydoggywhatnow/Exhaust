@@ -223,6 +223,7 @@ ExWidget *ex_widget_reading(ExUi *ui, const char *text, size_t len, const char *
 void ex_reading_set_text(ExWidget *w, const char *text, size_t len) { if (w->reading) ex_readingview_set_text(w->reading, text, len); }
 void ex_reading_set_media(ExWidget *w, const ExReadingMedia *m) { if (w->reading) ex_readingview_set_media(w->reading, m); }
 void ex_reading_set_link_handler(ExWidget *w, void (*fn)(ExRSpanKind kind, const char *target, void *user), void *user) { if (w->reading) ex_readingview_set_link_handler(w->reading, fn, user); }
+int ex_reading_text_point(ExWidget *w, ExRenderer *r, const char *text, int nth, float *x, float *y) { return w->reading ? ex_readingview_text_point(w->reading, r, text, nth, x, y) : 0; }
 int ex_reading_internal_link_at(ExWidget *w, float x, float y, char *target, size_t cap) { return w->reading ? ex_readingview_internal_link_at(w->reading, x, y, target, cap) : 0; }
 
 void ex_reading_scroll(ExWidget *w, float dy) { if (w->reading) ex_readingview_scroll(w->reading, dy); }

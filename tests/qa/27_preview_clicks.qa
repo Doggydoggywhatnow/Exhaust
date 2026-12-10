@@ -1,0 +1,44 @@
+title: live preview and reading mode: one click follows a wikilink, a Markdown link and a web link (to the browser), and flips a task box; no click writes anything else
+open: Home.md
+file: Home.md
+| First line.
+|
+| Go to [[Alpha]] now.
+| See [the page](https://example.org/page) here.
+| Bare https://example.com/bare address.
+| Or [Beta link](Beta.md) there.
+| - [ ] a task
+file: Alpha.md
+| Alpha body
+file: Beta.md
+| Beta body
+script:
+wait-for edit:Home.md 5000
+# live preview: the caret stays on the first line, so every link below is drawn as a link
+click-text edit:Home.md "the page"
+within 3000 expect-url-opened https://example.org/page
+expect-path Home.md
+click-text edit:Home.md example.com/bare
+within 3000 expect-url-opened https://example.com/bare
+expect-path Home.md
+click-text edit:Home.md Alpha
+within 2000 expect-path Alpha.md
+click "Navigate back"
+within 2000 expect-path Home.md
+wait-for edit:Home.md 3000
+click-text edit:Home.md "Beta link"
+within 2000 expect-path Beta.md
+click "Navigate back"
+within 2000 expect-path Home.md
+expect-file-is Home.md "First line.\n\nGo to [[Alpha]] now.\nSee [the page](https://example.org/page) here.\nBare https://example.com/bare address.\nOr [Beta link](Beta.md) there.\n- [ ] a task\n"
+click-text edit:Home.md "[ ]"
+within 3000 expect-file-is Home.md "First line.\n\nGo to [[Alpha]] now.\nSee [the page](https://example.org/page) here.\nBare https://example.com/bare address.\nOr [Beta link](Beta.md) there.\n- [x] a task\n"
+# reading mode: the same clicks
+key mod+e
+within 2000 expect-mode reading
+click-text label:Home.md "the page"
+within 3000 expect-url-opened https://example.org/page 2
+click-text label:Home.md example.com/bare
+within 3000 expect-url-opened https://example.com/bare 2
+click-text label:Home.md Alpha
+within 2000 expect-path Alpha.md

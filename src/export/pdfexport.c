@@ -244,8 +244,7 @@ static void flow(Ctx *c, const ExRSpan *sp, size_t n, unsigned base_style, float
         size_t pos = 0, tl = strlen(t);
         const char *uri = NULL;
         if (s->kind == EX_RSK_BREAK) {
-            if (!t[0]) { c->y += lh; c->x = c->x_left; add_break(c, c->y); }
-            else c->x += size * 0.3f;
+            c->y += lh; c->x = c->x_left; add_break(c, c->y);   /* a hard break, and a single line break with strict_line_breaks off (the model makes it a blank when on) */
             continue;
         }
         if (s->kind == EX_RSK_LINK_EXTERNAL || s->kind == EX_RSK_LINK_INTERNAL) { fg = EX_COLOR_LINK; st |= EX_RS_UNDERLINE; if (s->kind == EX_RSK_LINK_EXTERNAL && is_url(s->target)) uri = s->target; }

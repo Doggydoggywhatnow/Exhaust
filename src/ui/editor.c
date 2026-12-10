@@ -4076,7 +4076,10 @@ const struct ExMd *ex_editor_tokens(ExEditor *e) {
 typedef struct LinkProbe { size_t off, start, end; int have; size_t ts, te, hs, he, bs, be; int ht, hh, hb; int kind; } LinkProbe;
 static int link_probe(const ExMdSpan *sp, void *user) {
     LinkProbe *lp = user;
-    if (!lp->have && (sp->kind == EX_MD_WIKILINK || sp->kind == EX_MD_EMBED || sp->kind == EX_MD_LINK || sp->kind == EX_MD_IMAGE) && lp->off >= sp->start && lp->off < sp->end) { lp->have = 1; lp->kind = (int)sp->kind; lp->start = sp->start; lp->end = sp->end; }
+    if (!lp->have && (sp->kind == EX_MD_WIKILINK || sp->kind == EX_MD_EMBED || sp->kind == EX_MD_LINK || sp->kind == EX_MD_IMAGE || sp->kind == EX_MD_AUTOLINK) && lp->off >= sp->start && lp->off < sp->end) {
+        lp->have = 1; lp->kind = (int)sp->kind; lp->start = sp->start; lp->end = sp->end;
+        if (sp->kind == EX_MD_AUTOLINK) { lp->ht = 1; lp->ts = sp->start; lp->te = sp->end; }   /* a bare address, or one in <>: its text is its target (the <> are cut below) */
+    }
     else if (lp->have && sp->parent_start == lp->start) {
         if ((sp->kind == EX_MD_LINK_TARGET || sp->kind == EX_MD_LINK_DEST) && !lp->ht) { lp->ht = 1; lp->ts = sp->start; lp->te = sp->end; }
         else if (sp->kind == EX_MD_LINK_HEADING) { lp->hh = 1; lp->hs = sp->start; lp->he = sp->end; }
@@ -4101,11 +4104,15 @@ static int link_at_off(ExEditor *e, size_t off, char *target, size_t tcap, char 
         size_t n = lp.ht ? lp.te - lp.ts : 0, k;
         if (n >= tcap) n = tcap - 1;
         k = lp.ht ? ex_buffer_read(buf(e), lp.ts, target, n) : 0; target[k] = 0;
+        if (lp.kind == EX_MD_AUTOLINK && k >= 2 && target[0] == '<' && target[k - 1] == '>') { memmove(target, target + 1, k - 2); target[k - 2] = 0; }
+        if (lp.kind == EX_MD_AUTOLINK && target[0] && !strstr(target, "://") && strchr(target, '@') && strncmp(target, "mailto:", 7) && strlen(target) + 8 < tcap) {   /* <a@b.c> is an e-mail address */
+            memmove(target + 7, target, strlen(target) + 1); memcpy(target, "mailto:", 7);
+        }
         heading[0] = 0; block[0] = 0;
         if (lp.hh) { n = lp.he - lp.hs; if (n >= hcap) n = hcap - 1; k = ex_buffer_read(buf(e), lp.hs, heading, n); heading[k] = 0; }
         if (lp.hb) { n = lp.be - lp.bs; if (n >= bcap) n = bcap - 1; k = ex_buffer_read(buf(e), lp.bs, block, n); block[k] = 0; }
     }
-    return (target[0] != 0 && !strstr(target, "://")) || (!lp.ht && (heading[0] || block[0]));
+    return target[0] != 0 || (!lp.ht && (heading[0] || block[0]));   /* a web address too (2026-12-10): the application opens it in the browser */
 }
 
 int ex_editor_link_at(ExEditor *e, ExRenderer *r, float x, float y, char *target, size_t tcap, char *heading, size_t hcap, char *block, size_t bcap) {
@@ -4234,6 +4241,9 @@ static void draw_layout_line(ExEditor *e, ExRenderer *r, const ExTheme *t, size_
             ex_text_draw(r, run->font, run->size, x, ty, rtext, rlen, col);
             if (run->flags & LF_UNDERLINE) ex_fill_rect(r, x, y + (float)(lh + fm->line_height) / 2.0f - (float)ex_px(r, 1), rw, (float)ex_px(r, 1), col);
             if (run->flags & LF_STRIKE) ex_fill_rect(r, x, y + (float)lh / 2.0f, rw, (float)ex_px(r, 1), col);
+        } else if (run->kind == LRUN_MATH && run->math) {                   /* an inline equation, on the baseline of the text */
+            float base = y + (float)(lh - fm->line_height) / 2.0f + (float)base_ascent;
+            ex_math_draw(r, run->math, run->size, x + run->size * 0.05f * ex_renderer_scale(r), base, ex_theme_color(t, (ExColorToken)run->fg));
         } else if (run->kind == LRUN_BAR) {
             ex_fill_rect(r, x + run->w * 0.3f, y, (float)ex_px(r, 3), (float)lh, ex_theme_color(t, (ExColorToken)run->fg));
         } else if (run->kind == LRUN_CHECKBOX) {

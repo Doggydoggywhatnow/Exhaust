@@ -69,6 +69,7 @@ int ex_platform_remove_tree(const char *path);
 int ex_platform_trash_system(const char *path);
 /* Opens a file with its default application, or shows its folder in the file manager. */
 int ex_platform_open_default(const char *path);
+int ex_platform_open_url(const char *url);   /* http, https or mailto in the system's own program; EXHAUST_URL_LOG=FILE writes it there instead (tests) */
 int ex_platform_show_in_file_manager(const char *path);
 
 /* The OS local-data folder for Exhaust (journal, session state, recovery): $XDG_DATA_HOME

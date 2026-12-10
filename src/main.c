@@ -383,6 +383,11 @@ static int qa_text_point(void *u, uint64_t id, size_t off, float *x, float *y) {
     *y += h / 2;
     return 1;
 }
+static int qa_text_named(void *u, uint64_t id, const char *text, int nth, float *x, float *y) {
+    App *a = u;
+    ExWidget *w = qa_widget(a->root, id);
+    return w && w->type == EX_WIDGET_READING && w->reading && ex_reading_text_point(w, a->r, text, nth, x, y);
+}
 static int qa_item_point(void *u, uint64_t id, const char *name, float *x, float *y) {
     App *a = u;
     ExWidget *w = qa_widget(a->root, id);
@@ -408,7 +413,7 @@ static ExQa *qa_create(App *a) {
     ExQaHost h;
     memset(&h, 0, sizeof h);
     h.user = a; h.ui = qa_ui; h.root = qa_root; h.overlay = qa_overlay; h.mouse = qa_mouse; h.text = qa_text; h.command = qa_command; h.tab = qa_tab; h.vault = qa_vault;
-    h.pixels = qa_pixels; h.color = qa_color; h.max_frame_ms = qa_max_frame; h.text_point = qa_text_point; h.item_point = qa_item_point;
+    h.pixels = qa_pixels; h.color = qa_color; h.max_frame_ms = qa_max_frame; h.text_point = qa_text_point; h.text_named = qa_text_named; h.item_point = qa_item_point;
     return ex_qa_create(&h);
 }
 
@@ -974,6 +979,10 @@ static void follow_note_link(App *a, const char *target, int create) {
     size_t len = strcspn(target, "#");
     const ExNode *n;
     size_t i, o = 0;
+    if (!strncmp(target, "http://", 7) || !strncmp(target, "https://", 8) || !strncmp(target, "mailto:", 7)) {   /* a web or e-mail link: the system's browser or mail program (2026-12-10) */
+        if (ex_platform_open_url(target) != 0) { snprintf(msg, sizeof msg, "Could not open %.400s", target); set_status(a, msg); }
+        return;
+    }
     if (a->vault && !len && target[0] == '#') { jump_in_note(a, target + 1); return; }
     if (!a->vault || !len) return;
     {   /* a link to a picture, audio, video, PDF or canvas (`[[f.pdf#page=3&selection=120,148]]`) opens that file (6c-v) */
@@ -1050,7 +1059,7 @@ static void on_reading_link(ExRSpanKind kind, const char *target, void *user) {
     if (kind == EX_RSK_TASK) { reading_task_click(a, target); return; }
     if (kind == EX_RSK_EMBED) { embed_click(a, target); return; }
     if (kind == EX_RSK_LINK_EXTERNAL && target && (strncmp(target, "http://", 7) == 0 || strncmp(target, "https://", 8) == 0 || strncmp(target, "mailto:", 7) == 0)) {
-        if (!SDL_OpenURL(target)) { snprintf(msg, sizeof msg, "Could not open %s", target); set_status(a, msg); }
+        if (ex_platform_open_url(target) != 0) { snprintf(msg, sizeof msg, "Could not open %s", target); set_status(a, msg); }
     } else if (kind == EX_RSK_LINK_INTERNAL && target && a->vault) {
         follow_note_link(a, target, (ex_mods_from_sdl() & EX_MOD_PRIMARY) != 0);
     } else if (kind == EX_RSK_TAG && target) {

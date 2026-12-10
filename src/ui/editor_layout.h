@@ -11,13 +11,14 @@
 #include <stddef.h>
 
 #include "exhaust_buffer.h"
+#include "exhaust_math.h"
 #include "exhaust_markdown.h"
 #include "exhaust_render.h"
 #include "exhaust_shape.h"
 #include "exhaust_text.h"
 #include "exhaust_theme.h"
 
-typedef enum LRunKind { LRUN_TEXT, LRUN_HIDDEN, LRUN_SUBST, LRUN_BAR, LRUN_CHECKBOX } LRunKind;
+typedef enum LRunKind { LRUN_TEXT, LRUN_HIDDEN, LRUN_SUBST, LRUN_BAR, LRUN_CHECKBOX, LRUN_MATH } LRunKind;   /* MATH: an inline equation drawn in place of its `$...$` (2026-12-10) */
 
 enum { LF_BOLD = 1, LF_ITALIC = 2, LF_MONO = 4, LF_STRIKE = 8, LF_UNDERLINE = 16 };
 
@@ -34,6 +35,7 @@ typedef struct LRun {
     float x, w;                  /* position and width in pixels */
     ExShaped sh;
     int shaped;
+    struct ExMath *math;         /* MATH: the equation's layout, owned by the line */
 } LRun;
 
 typedef struct LTouch { size_t a, b; int t; } LTouch;   /* a question asked of the selections while laying out: is a cursor in [a, b]? and its answer */

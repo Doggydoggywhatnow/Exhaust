@@ -165,6 +165,7 @@ void ex_reading_set_text(ExWidget *w, const char *text, size_t len);
 void ex_reading_set_media(ExWidget *w, const ExReadingMedia *m);                 /* embedded pictures, audio, video, PDFs and canvases (6c-v) */
 void ex_reading_set_link_handler(ExWidget *w, void (*fn)(ExRSpanKind kind, const char *target, void *user), void *user);
 int ex_reading_internal_link_at(ExWidget *w, float x, float y, char *target, size_t cap);
+int ex_reading_text_point(ExWidget *w, ExRenderer *r, const char *text, int nth, float *x, float *y);   /* QA: the middle of the nth place drawn text shows `text` */
 void ex_reading_scroll(ExWidget *w, float dy);
 float ex_reading_scroll_y(const ExWidget *w);
 void ex_reading_set_scroll(ExWidget *w, float y);

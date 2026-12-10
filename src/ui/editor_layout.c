@@ -10,7 +10,7 @@ typedef struct B {
     int8_t fg, bg;
     uint8_t scale;               /* index into k_scale */
     uint8_t hide;
-    uint8_t subst;               /* 0 none; 1 bullet; 2 arrow; 3 checkbox; 4 checked box; 5 quote bar; 6 callout bar */
+    uint8_t subst;               /* 0 none; 1 bullet; 2 arrow; 3 checkbox; 4 checked box; 5 quote bar; 6 callout bar; 7 an inline equation (bar: 0 or 1, so two that touch stay apart; scale: 1 when it is $$...$$) */
     int8_t bar;                  /* the color token of a bar */
 } B;
 
@@ -123,6 +123,63 @@ static int is_active(const Ctx *c, const ExMdSpan *sp) {
     return touched(c, sp->parent_start, sp->parent_end);
 }
 
+/* An inline HTML tag in live preview (2026-12-10): a tag goes, and what an element of a known kind holds takes its style (`<b>` bold, `<i>` italic,
+ * `<u>` underlined, `<s>` struck, `<mark>` highlighted, `<code>` and `<kbd>` code, `<sub>` and `<sup>` small); a caret anywhere in the element shows
+ * its source. The closing tag must be on the same line; an inline comment `<!-- -->` goes as a comment does. */
+static int tag_name(const char *s, size_t n, char *out, size_t cap, int *closing) {
+    size_t i = 1, k = 0;
+    *closing = 0;
+    if (n < 3 || s[0] != '<') return 0;
+    if (s[1] == '/') { *closing = 1; i = 2; }
+    while (i < n && k + 1 < cap && ((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9'))) { char ch = s[i++]; out[k++] = (char)(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch); }
+    out[k] = 0;
+    return k > 0;
+}
+static void html_style(Ctx *c, const char *name, size_t from, size_t to) {
+    if (!strcmp(name, "b") || !strcmp(name, "strong")) put(c, from, to, -1, -1, LF_BOLD);
+    else if (!strcmp(name, "i") || !strcmp(name, "em") || !strcmp(name, "cite")) put(c, from, to, -1, -1, LF_ITALIC);
+    else if (!strcmp(name, "u") || !strcmp(name, "ins")) put(c, from, to, -1, -1, LF_UNDERLINE);
+    else if (!strcmp(name, "s") || !strcmp(name, "del") || !strcmp(name, "strike")) put(c, from, to, -1, -1, LF_STRIKE);
+    else if (!strcmp(name, "mark")) put(c, from, to, -1, EX_COLOR_HIGHLIGHT, 0);
+    else if (!strcmp(name, "code") || !strcmp(name, "kbd") || !strcmp(name, "samp")) put(c, from, to, EX_COLOR_CODE_TEXT, EX_COLOR_CODE_BACKGROUND, LF_MONO);
+    else if (!strcmp(name, "sub") || !strcmp(name, "sup") || !strcmp(name, "small")) scale(c, from, to, SCALE_SMALL);
+}
+static void html_tag(Ctx *c, size_t a, size_t e) {
+    const char *line = c->env->line;
+    char name[16], other[16];
+    int closing, oc;
+    size_t k;
+    if (a < c->ls || e > c->le) return;
+    if (e - a >= 4 && !memcmp(line + (a - c->ls), "<!--", 4)) { if (!touched(c, a, e)) hide(c, a, e, 1); return; }
+    if (!tag_name(line + (a - c->ls), e - a, name, sizeof name, &closing)) return;
+    if (!closing) {   /* the element's end on this line: </name> at the same depth */
+        int depth = 0;
+        for (k = e; k + 2 < c->le; k++) {
+            size_t q;
+            if (line[k - c->ls] != '<') continue;
+            for (q = k; q < c->le && line[q - c->ls] != '>'; q++) {}
+            if (q >= c->le) break;
+            if (!tag_name(line + (k - c->ls), q + 1 - k, other, sizeof other, &oc) || strcmp(other, name)) continue;
+            if (!oc && line[q - 1 - c->ls] != '/') depth++;
+            else if (oc && depth-- == 0) {
+                if (!touched(c, a, q + 1)) { hide(c, a, e, 1); hide(c, k, q + 1, 1); html_style(c, name, e, k); }
+                return;
+            }
+        }
+    } else {          /* a closing tag: its element starts earlier on the line */
+        int depth = 0;
+        for (k = a; k-- > c->ls; ) {
+            size_t q;
+            if (line[k - c->ls] != '<') continue;
+            for (q = k; q < a && line[q - c->ls] != '>'; q++) {}
+            if (q >= a || !tag_name(line + (k - c->ls), q + 1 - k, other, sizeof other, &oc) || strcmp(other, name)) continue;
+            if (oc) depth++;
+            else if (depth-- == 0) { if (!touched(c, k, e)) hide(c, a, e, 1); return; }
+        }
+    }
+    if (!touched(c, a, e)) hide(c, a, e, 1);                                       /* a tag on its own (<br>, an unknown one, one not closed on the line) */
+}
+
 static int callout_token(unsigned level) { return (int)(EX_COLOR_CALLOUT_NOTE + (level < EX_CALLOUT_COUNT ? level : 0)); }
 
 static int apply(const ExMdSpan *sp, void *user) {
@@ -141,11 +198,28 @@ static int apply(const ExMdSpan *sp, void *user) {
     case EX_MD_STRIKE: put(c, a, e, -1, -1, LF_STRIKE); break;
     case EX_MD_HIGHLIGHT: put(c, a, e, -1, EX_COLOR_HIGHLIGHT, 0); break;
     case EX_MD_CODE_SPAN: put(c, a, e, EX_COLOR_CODE_TEXT, EX_COLOR_CODE_BACKGROUND, LF_MONO); break;
-    case EX_MD_MATH_INLINE: put(c, a, e, EX_COLOR_CODE_TEXT, EX_COLOR_CODE_BACKGROUND, LF_MONO); break;
+    case EX_MD_MATH_INLINE:
+        put(c, a, e, EX_COLOR_CODE_TEXT, EX_COLOR_CODE_BACKGROUND, LF_MONO);
+        if (live && a >= c->ls && e <= c->le && !touched(c, a, e)) {             /* drawn as an equation while no caret is in it (2026-12-10) */
+            static int parity;
+            parity ^= 1;
+            for (i = a; i < e; i++) { B *x = &c->b[i - c->ls]; x->subst = 7; x->bar = (int8_t)parity; x->hide = 0; x->scale = (uint8_t)(sp->level == 1); }
+        }
+        break;
     case EX_MD_MATH_BLOCK: put(c, a, e, EX_COLOR_CODE_TEXT, -1, LF_MONO); c->line->code = 1; break;
     case EX_MD_FRONTMATTER: put(c, a, e, EX_COLOR_TEXT_MUTED, -1, LF_MONO); break;
-    case EX_MD_COMMENT_BLOCK: case EX_MD_COMMENT_INLINE: put(c, a, e, EX_COLOR_TEXT_FAINT, -1, 0); break;
-    case EX_MD_HTML_BLOCK: case EX_MD_HTML_INLINE: put(c, a, e, EX_COLOR_TEXT_MUTED, -1, LF_MONO); break;
+    case EX_MD_COMMENT_BLOCK: case EX_MD_COMMENT_INLINE:
+        put(c, a, e, EX_COLOR_TEXT_FAINT, -1, 0);
+        if (live && !touched(c, a, e)) hide(c, a, e, 1);                          /* a comment is not part of what the note shows (2026-12-10) */
+        break;
+    case EX_MD_HTML_BLOCK:
+        put(c, a, e, EX_COLOR_TEXT_MUTED, -1, LF_MONO);
+        if (live && e - a >= 4 && a >= c->ls && !memcmp(c->env->line + (a - c->ls), "<!--", 4) && !touched(c, a, e)) hide(c, a, e, 1);   /* an HTML comment on lines of its own */
+        break;
+    case EX_MD_HTML_INLINE:
+        put(c, a, e, EX_COLOR_TEXT_MUTED, -1, LF_MONO);
+        if (live) html_tag(c, a, e);
+        break;
     case EX_MD_CODE_BLOCK: c->line->code = 1; break;
     case EX_MD_CODE_BODY: put(c, a, e, EX_COLOR_CODE_TEXT, -1, LF_MONO); break;
     case EX_MD_CODE_INFO: put(c, a, e, EX_COLOR_TEXT_MUTED, -1, 0); break;
@@ -331,7 +405,8 @@ LLine *ll_build(const LEnv *env) {
         size_t j = x_cur_i + 1;
         LRun r;
         const B *b = &c.b[x_cur_i];
-        while (j < len && same(&c.b[j], b)) j++;
+        if (b->subst == 7) while (j < len && c.b[j].subst == 7 && c.b[j].bar == b->bar) j++;   /* an equation is one run, whatever styles its bytes have */
+        else while (j < len && same(&c.b[j], b)) j++;
         memset(&r, 0, sizeof r);
         r.s = env->ls + x_cur_i; r.e = env->ls + j;
         r.size = env->size * k_scale[b->scale];
@@ -343,6 +418,18 @@ LLine *ll_build(const LEnv *env) {
         else if (b->subst == 1) { r.kind = LRUN_SUBST; r.text = "\xE2\x80\xA2"; r.tlen = 3; r.fg = EX_COLOR_TEXT_MUTED; }
         else if (b->subst == 2) { r.kind = LRUN_SUBST; r.text = " > "; r.tlen = 3; r.fg = EX_COLOR_TEXT_MUTED; }
         else if (b->subst == 3 || b->subst == 4) { r.kind = LRUN_CHECKBOX; r.checked = b->subst == 4; r.fg = EX_COLOR_ACCENT; r.w = env->size * 1.4f * ex_renderer_scale(env->r); }
+        else if (b->subst == 7) {
+            size_t d = b->scale ? 2 : 1, n0 = j - x_cur_i;
+            ExFont *mf = ex_font_builtin(ex_renderer_fonts(env->r), EX_FONT_MATH);
+            r.math = mf && n0 > 2 * d ? ex_math_layout(mf, l->text + x_cur_i + d, n0 - 2 * d, 0) : NULL;
+            if (r.math && !ex_math_error(r.math)) {
+                r.kind = LRUN_MATH; r.size = env->size; r.fg = EX_COLOR_TEXT; r.bg = -1;
+                r.w = ex_math_width(r.math) * env->size * ex_renderer_scale(env->r) + env->size * 0.1f * ex_renderer_scale(env->r);
+            } else {   /* an equation that cannot be laid out shows its source, as reading mode does */
+                if (r.math) { ex_math_free(r.math); r.math = NULL; }
+                r.kind = LRUN_TEXT; r.text = l->text + x_cur_i; r.tlen = n0; r.fg = EX_COLOR_ERROR; r.flags = LF_MONO; r.font = pick_font(env->r, LF_MONO); r.size = env->size;
+            }
+        }
         else if (b->subst == 5 || b->subst == 6) { r.kind = LRUN_BAR; r.fg = b->bar >= 0 ? b->bar : EX_COLOR_BORDER; r.w = env->size * 0.9f * ex_renderer_scale(env->r); l->quote_depth++; }
         else { r.kind = LRUN_TEXT; r.text = l->text + x_cur_i; r.tlen = j - x_cur_i; }
         if (r.kind == LRUN_TEXT || r.kind == LRUN_SUBST) {
@@ -372,7 +459,7 @@ LLine *ll_build(const LEnv *env) {
 void ll_free(LLine *l) {
     size_t i;
     if (!l) return;
-    for (i = 0; i < l->n; i++) if (l->runs[i].shaped) ex_shaped_free(&l->runs[i].sh);
+    for (i = 0; i < l->n; i++) { if (l->runs[i].shaped) ex_shaped_free(&l->runs[i].sh); if (l->runs[i].math) ex_math_free(l->runs[i].math); }
     free(l->runs);
     free(l->text);
     free(l->touch);
@@ -429,6 +516,7 @@ size_t ll_display(const LLine *l, char *out, size_t cap) {
         if (r->kind == LRUN_TEXT || r->kind == LRUN_SUBST) { t = r->text; tl = r->tlen; }
         else if (r->kind == LRUN_CHECKBOX) { t = r->checked ? "\xE2\x98\x91" : "\xE2\x98\x90"; tl = 3; }
         else if (r->kind == LRUN_BAR) { t = "\xE2\x94\x82"; tl = 3; }
+        else if (r->kind == LRUN_MATH) { t = "\xE2\x9F\xA8math\xE2\x9F\xA9"; tl = 10; }   /* ⟨math⟩ */
         if (t && n + tl < cap) { memcpy(out + n, t, tl); n += tl; }
     }
     if (cap) out[n < cap ? n : cap - 1] = 0;

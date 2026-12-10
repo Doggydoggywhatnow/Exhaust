@@ -162,11 +162,24 @@ int main(int argc, char **argv) {
     CHECK(display_is(ed, find_line(text, "---\n\n[^note]"), ""));                    /* a rule is drawn instead of the dashes */
     CHECK(display_is(ed, find_line(text, "| Left | Center | Right |"), "| Left | Center | Right |"));   /* tables stay as source until they have a renderer */
     CHECK(display_is(ed, find_line(text, "Tags #tag"), "Tags #tag and #nested/tag-two but not #123 or a#b. A block id follows. ^block-id"));
-    CHECK(display_is(ed, find_line(text, "Comment %%hidden"), "Comment %%hidden *text*%% inline and <b>html</b> <br> inline <!-- note -->."));   /* comments, math, embeds and html keep their syntax */
+    /* 2026-12-10 (the owner: live preview shows the rendered note, not its formatting): comments go, an HTML tag goes and its element takes its style,
+     * an inline equation is drawn (⟨math⟩ in this text form); a caret in any of them shows its source */
+    CHECK(display_is(ed, find_line(text, "Comment %%hidden"), "Comment  inline and html  inline ."));
+    CHECK(display_is(ed, find_line(text, "Inline math $a^2"), "and a third line. Inline math \xE2\x9F\xA8math\xE2\x9F\xA9 and display math \xE2\x9F\xA8math\xE2\x9F\xA9 in text."));
     CHECK(display_is(ed, find_line(text, "$$\n\\int"), "$$"));                       /* math blocks are source for now */
     CHECK(display_is(ed, find_line(text, "title: Every element"), "title: Every element"));   /* front matter is source until the properties editor */
 
     /* the cursor reveals exactly the construct it is in */
+    caret_at(ed, doc, text, "%%hidden", 3);
+    CHECK(display_is(ed, find_line(text, "Comment %%hidden"), "Comment %%hidden *text*%% inline and html  inline ."));
+    caret_at(ed, doc, text, "html</b>", 2);
+    CHECK(display_is(ed, find_line(text, "Comment %%hidden"), "Comment  inline and <b>html</b>  inline ."));
+    caret_at(ed, doc, text, "<!-- note", 5);
+    CHECK(display_is(ed, find_line(text, "Comment %%hidden"), "Comment  inline and html  inline <!-- note -->."));
+    caret_at(ed, doc, text, "a^2 + b^2", 2);
+    CHECK(display_is(ed, find_line(text, "Inline math $a^2"), "and a third line. Inline math $a^2 + b^2 = c^2$ and display math \xE2\x9F\xA8math\xE2\x9F\xA9 in text."));
+    ex_doc_set_caret(doc, len);
+
     caret_at(ed, doc, text, "*emphasis*", 3);
     CHECK(display_is(ed, find_line(text, "A paragraph with"), "A paragraph with *emphasis*, underscores, strong, both, strike, highlight, code span, and an escaped * star."));
     caret_at(ed, doc, text, "**strong**", 4);

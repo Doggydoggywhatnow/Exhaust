@@ -68,6 +68,7 @@ unsigned long ex_readingview_find_generation(const ExReadingView *v);   /* grows
 int ex_readingview_find_step(ExReadingView *v, int dir);          /* next (dir >= 0) or previous match, wrapping; scrolls only if it is not on screen; 1 if there is one */
 const char *ex_readingview_find_text(const ExReadingView *v, size_t *len);   /* the text searched (for tests) */
 int ex_readingview_find_match(const ExReadingView *v, size_t i, size_t *start, size_t *end);
+int ex_readingview_text_point(const ExReadingView *v, ExRenderer *r, const char *text, int nth, float *x, float *y);   /* QA: where drawn text shows */
 int ex_readingview_find_rect(const ExReadingView *v, ExRenderer *r, size_t i, float *x, float *y, float *w, float *h);   /* where match i is drawn (its first band), for tests */
 
 /* What the reader toggled in the callouts, as the session writes it (`c` or `o` and 16 hexadecimal digits for each, separated by spaces; malloc'ed, "" for none). The

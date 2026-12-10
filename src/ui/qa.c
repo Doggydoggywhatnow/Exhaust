@@ -418,6 +418,23 @@ static int check(ExQa *q, const char *line) {
         if (!strcmp(a[0], "expect-value-has")) return in.value && strstr(in.value, text) ? EX_QA_DONE : fail(q, "%s does not contain the text; it holds \"%s\"", a[1], got);
         return !in.value || !strstr(in.value, text) ? EX_QA_DONE : fail(q, "%s contains the text and should not; it holds \"%s\"", a[1], got);
     }
+    if (!strcmp(a[0], "expect-url-opened") && n >= 2) {   /* expect-url-opened URL [N]: the address was handed to the browser at least N times (EXHAUST_URL_LOG) */
+        const char *log = getenv("EXHAUST_URL_LOG");
+        size_t len = 0;
+        char *t = log ? ex_platform_read_file(log, &len) : NULL, *p;
+        int want = n >= 3 ? atoi(a[2]) : 1, got = 0;
+        size_t ul = strlen(a[1]);
+        for (p = t; p && *p; ) {
+            char *e = strchr(p, '\n');
+            size_t l = e ? (size_t)(e - p) : strlen(p);
+            if (l == ul && !memcmp(p, a[1], ul)) got++;
+            p = e ? e + 1 : p + l;
+        }
+        free(t);
+        if (!log) return fail(q, "EXHAUST_URL_LOG is not set: run the scenario with qa_run");
+        if (got < (want > 0 ? want : 1)) return fail(q, "%s was opened %d time(s), not %d", a[1], got, want > 0 ? want : 1);
+        return EX_QA_DONE;
+    }
     if ((!strcmp(a[0], "expect-view") || !strcmp(a[0], "expect-mode") || !strcmp(a[0], "expect-path")) && n >= 2) {
         const char *view = NULL, *mode = NULL, *path = NULL, *got;
         if (!q->h.tab) return fail(q, "this program cannot tell the active tab");
@@ -555,9 +572,11 @@ int ex_qa_step(ExQa *q, const char *line, int line_no, uint64_t now, uint64_t *n
             ExWidget *root = q->h.root ? q->h.root(q->h.user) : NULL;
             if (!id) { end_state(q); return not_found(q, a[1]); }
             ex_a11y_get(q->tree, id, &in);
+            if (q->h.text_named && q->h.text_named(q->h.user, id, a[2], nth, &x, &y)) goto at_point;   /* a reading view: by the text it draws */
             for (i = 0, hit = in.value; hit && i < (nth > 0 ? nth : 1); i++) { hit = strstr(i ? hit + 1 : hit, a[2]); }
             if (!hit) { end_state(q); return fail(q, "%s does not show the text \"%s\"%s", a[1], a[2], nth > 1 ? " that many times" : ""); }
             if (!q->h.text_point || !q->h.text_point(q->h.user, id, (size_t)(hit - in.value) + strlen(a[2]) / 2, &x, &y)) { end_state(q); return fail(q, "%s is not a note's text that can be clicked by its text", a[1]); }
+        at_point:
             if ((root && (x < 0 || y < 0 || x >= root->w || y >= root->h)) || x < in.x || y < in.y || x >= in.x + in.w || y >= in.y + in.h) { end_state(q); return fail(q, "the text \"%s\" is not on screen (at %.0f, %.0f)", a[2], x, y); }
             q->px = x; q->py = y; q->node = id;
             q->h.mouse(q->h.user, EX_QA_MOUSE_MOVE, x, y, 0);

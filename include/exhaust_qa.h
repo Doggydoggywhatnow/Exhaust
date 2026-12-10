@@ -36,7 +36,8 @@ typedef struct ExQaHost {
     uint8_t *(*pixels)(void *user, int *w, int *h);                            /* a fresh frame of the window, RGB, malloc'ed */
     int (*color)(void *user, const char *token, uint8_t rgb[3]);               /* a colour token of the current theme: 1 if known */
     double (*max_frame_ms)(void *user, int reset);                             /* the slowest frame since the last reset */
-    int (*text_point)(void *user, uint64_t widget, size_t offset, float *x, float *y);   /* where the text at a byte offset of an editor is drawn (its middle height): 1, or 0 */
+    int (*text_point)(void *user, uint64_t widget, size_t offset, float *x, float *y);
+    int (*text_named)(void *user, uint64_t widget, const char *text, int nth, float *x, float *y);   /* a reading view: the middle of the nth place its drawn text shows `text` (2026-12-10) */   /* where the text at a byte offset of an editor is drawn (its middle height): 1, or 0 */
     int (*item_point)(void *user, uint64_t widget, const char *name, float *x, float *y); /* the middle of a thing a view draws by name (a graph's node, a canvas's card): 1, or 0 */
 } ExQaHost;
 

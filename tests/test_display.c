@@ -307,6 +307,25 @@ int main(void) {
         free(big);
     }
 
+    /* and as the page draws it (2026-12-10: the view drew a single line break as a blank, so "one" and "two" stood on one line) */
+    {
+        int strict;
+        for (strict = 0; strict <= 1; strict++) {
+            ExWidget *rw = ex_widget_reading(ui, "one\ntwo\n\nthree  \nfour", 21, "breaks");
+            float x1, y1, x2, y2, x3, y3, x4, y4;
+            ex_reading_set_options(rw, strict, 1);
+            ex_ui_layout(ui, rw, 1000, 500);
+            ex_renderer_clear(r, ex_theme_color(&th, EX_COLOR_BACKGROUND));
+            ex_ui_draw(ui, rw, 1);
+            CHECK(ex_reading_text_point(rw, r, "one", 1, &x1, &y1) && ex_reading_text_point(rw, r, "two", 1, &x2, &y2));
+            CHECK(ex_reading_text_point(rw, r, "three", 1, &x3, &y3) && ex_reading_text_point(rw, r, "four", 1, &x4, &y4));
+            if (!strict) CHECK(y2 > y1 + 5.0f && x2 < x1 + 5.0f);                 /* off (the default): two lines */
+            else CHECK(fabsf(y2 - y1) < 1.0f && x2 > x1 + 10.0f);                 /* on: one line, a blank between */
+            CHECK(y4 > y3 + 5.0f);                                                   /* two blanks at the end: always a break */
+            ex_widget_free(rw);
+        }
+    }
+
     /* strict line breaks, in the reading model */
     m = ex_reading_build_ex("one\ntwo\n\nthree  \nfour", 21, 0);
     t = ex_reading_plain_text(m);

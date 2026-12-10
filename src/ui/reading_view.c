@@ -428,10 +428,7 @@ static void flow(Lay *L, const ExRSpan *sp, size_t n, unsigned base_style, float
         size_t pos = 0, tl = strlen(t);
         float yoff = 0;
         if (s->kind == EX_RSK_BREAK) {
-            if (t[0] == '\n' || !t[0]) {
-                if (!t[0]) { L->y += lh; L->x = L->x_left; }          /* a hard break */
-                else L->x += size * 0.3f * ex_renderer_scale(L->r);       /* a soft break is a space */
-            }
+            if (t[0] == '\n' || !t[0]) { L->y += lh; L->x = L->x_left; }   /* a hard break, and a single line break with strict_line_breaks off (the model makes it a blank when on) */
             continue;
         }
         if (s->kind == EX_RSK_LINK_EXTERNAL || s->kind == EX_RSK_LINK_INTERNAL) { fg = EX_COLOR_LINK; st |= EX_RS_UNDERLINE; link = add_link(L->v, s->kind, s->target); }
@@ -1138,6 +1135,40 @@ int ex_readingview_find_match(const ExReadingView *v, size_t i, size_t *start, s
 }
 
 /* The first band of match i in window coordinates (for tests: where it is drawn). 1 if there is such a match on a laid-out page. */
+/* The middle of the nth place (from 1) where a drawn line of text holds `text`, in window pixels, for the QA scripts' click-text; 0 when none. */
+int ex_readingview_text_point(const ExReadingView *v, ExRenderer *r, const char *text, int nth, float *x, float *y) {
+    size_t i, n = text ? strlen(text) : 0;
+    int seen = 0;
+    if (!v || !r || !n) return 0;
+    for (i = 0; i < v->nops; i++) {
+        const Op *o = &v->ops[i];
+        size_t k;
+        if (o->kind != OP_TEXT || !o->text || !o->len) continue;
+        for (k = 0; k < o->len; k++) {
+            size_t m = o->len - k < n ? o->len - k : n, got = m, j = i + 1;
+            if (memcmp(o->text + k, text, m)) continue;
+            while (got < n && j < v->nops) {   /* the rest in the ops that follow (a word is an op of its own): a space between them is not drawn */
+                const Op *p = &v->ops[j];
+                size_t t;
+                if (p->kind != OP_TEXT || !p->text) break;
+                if (text[got] == ' ' && (p->len == 0 || p->text[0] != ' ')) got++;
+                t = p->len < n - got ? p->len : n - got;
+                if (memcmp(p->text, text + got, t)) break;
+                got += t; j++;
+            }
+            if (got < n) continue;
+            if (++seen < (nth > 0 ? nth : 1)) continue;
+            {
+                float x0 = k ? ex_text_measure(r, o->font, o->size, o->text, k) : 0.0f, x1 = ex_text_measure(r, o->font, o->size, o->text, k + m);
+                *x = v->vx + o->x + (x0 + x1) / 2.0f;
+                *y = v->vy + o->y - v->scroll + o->h / 2.0f;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 int ex_readingview_find_rect(const ExReadingView *v, ExRenderer *r, size_t i, float *x, float *y, float *w, float *h) {
     const Op *o;
     size_t a, b, ms, me;

@@ -181,6 +181,11 @@ static int run_one(const Opts *o, const char *file, const char *work_root, int i
     SDL_SetEnvironmentVariable(env, "EXHAUST_SCRIPT", path, true);
     SDL_SetEnvironmentVariable(env, "EXHAUST_QA", "1", true);
     SDL_SetEnvironmentVariable(env, "EXHAUST_QA_OUT", dir, true);
+    {   /* a web link that is clicked is written here, not opened in a browser (expect-url-opened) */
+        char ul[2200];
+        SDL_snprintf(ul, sizeof ul, "%s/urls.txt", dir);
+        SDL_SetEnvironmentVariable(env, "EXHAUST_URL_LOG", ul, true);
+    }
     if (sc.open[0]) SDL_SetEnvironmentVariable(env, "EXHAUST_OPEN", sc.open, true);
     else SDL_UnsetEnvironmentVariable(env, "EXHAUST_OPEN");
     {

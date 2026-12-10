@@ -393,6 +393,22 @@ static char *file_url(const char *path) {
     return url;
 }
 
+/* A web or e-mail address in the system's browser or mail program. EXHAUST_URL_LOG=FILE (a developer's aid, like EXHAUST_OPEN) adds the address
+ * as a line to FILE instead, so the scripted tests can see which link a click opened without starting a browser. */
+int ex_platform_open_url(const char *url) {
+    const char *log = SDL_getenv("EXHAUST_URL_LOG");
+    if (!url || !url[0]) return -1;
+    if (log && log[0]) {
+        SDL_IOStream *f = SDL_IOFromFile(log, "ab");
+        if (!f) return -1;
+        SDL_WriteIO(f, url, SDL_strlen(url));
+        SDL_WriteIO(f, "\n", 1);
+        SDL_CloseIO(f);
+        return 0;
+    }
+    return SDL_OpenURL(url) ? 0 : -1;
+}
+
 int ex_platform_open_default(const char *path) {
     char *url = file_url(path);
     int ok;
