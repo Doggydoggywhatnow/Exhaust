@@ -914,6 +914,8 @@ void ex_ui_set_tooltip_delay(ExUi *ui, int ms) { if (ui) ui->tip_delay = ms < 0 
 void ex_ui_set_tooltips_enabled(ExUi *ui, int on) { if (ui) { ui->tip_enabled = on != 0; if (!on) { ui->tip = NULL; ui->tip_shown = 0; } } }
 const char *ex_ui_tooltip_text(const ExUi *ui) { return ui && ui->tip && ui->tip_shown && !ui->tip_off ? tip_label(ui->tip) : NULL; }
 
+static int has_widget(const ExWidget *root, const ExWidget *w);
+int ex_widget_contains(const ExWidget *root, const ExWidget *w) { return root && w && has_widget(root, w); }
 static int has_widget(const ExWidget *root, const ExWidget *w) {
     const ExWidget *c;
     if (root == w) return 1;

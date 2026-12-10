@@ -249,6 +249,7 @@ static void relayout_and_draw(App *a) {
         ex_ui_layout(a->ui, ov, (float)w, (float)h);
         ex_ui_draw(a->ui, ov, a->blink_on);
     }
+    if (a->title && !ex_widget_contains(a->root, a->title)) a->title = NULL;      /* a rename made while handling the events frees the title before sync_ui sees it (CI's ASan, title_blur) */
     if (a->title && !a->title->hidden && SDL_GetTicks() < a->title_warn_until) {        /* the bubble under the title */
         static const char msg[] = "File name cannot contain any of these characters: \\ / : # ^ [ ] |";
         ExFont *f = ex_ui_font(a->ui, EX_FONT_TOKEN_INTERFACE, 0);
