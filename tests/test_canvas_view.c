@@ -339,6 +339,27 @@ int main(int argc, char **argv) {
     CHECK(c && c->nodes[0].text && !strcmp(c->nodes[0].text, "one!"));
     ex_canvas_free(c);
     free(before);
+    /* ISSUES 56: at zoom 2 the editor's text is twice the interface's, as the card draws it, and the editor covers the card */
+    zoom_one();
+    CW->on_text(CW, "+", 1, CW->on_text_user); frame();
+    CW->on_text(CW, "+", 1, CW->on_text_user); frame();
+    CW->on_text(CW, "+", 1, CW->on_text_user); frame();
+    ex_canvasview_stats(CW, &st);
+    CHECK(st.zoom > 1.9f && st.zoom < 2.0f);
+    center(0, &x, &y);
+    press(x, y); release(x, y);
+    press(x, y); release(x, y);
+    frame();
+    {
+        ExWidget *ed = NULL, *k;
+        float cx, cy, cw, ch;
+        for (k = CW->first_child; k; k = k->next) if (k->type == EX_WIDGET_EDITOR) ed = k;
+        CHECK(ed != NULL && ed->text_scale > 1.9f && ed->text_scale < 2.0f);
+        CHECK(ex_canvasview_card_rect(CW, 0, &cx, &cy, &cw, &ch));
+        if (ed) CHECK(ed->w > cw - 2.0f && ed->w < cw + 2.0f && ed->h > ch - 2.0f && ed->h < ch + 2.0f);
+    }
+    key(EX_KEY_ESCAPE, 0);
+    zoom_one();
 
     /* ---- a change of the document by other means is read again, and the selection stays ---- */
     center(0, &x, &y);

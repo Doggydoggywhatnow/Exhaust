@@ -614,7 +614,7 @@ static int edit_key(ExWidget *ed, ExKey key, int mods, void *user) {
 static void begin_edit(View *v, ExWidget *w, int idx) {
     ExCanvasNode *n;
     const char *text;
-    float sx, sy, ew, eh, sc = ex_renderer_scale(ex_ui_renderer(v->ui)), unit;
+    float sx, sy, ew, eh, sc = ex_renderer_scale(ex_ui_renderer(v->ui)), unit, zs;
     double s = scale_of(v);
     if (!v->c || v->broken || idx < 0 || (size_t)idx >= v->c->n) return;
     n = &v->c->nodes[idx];
@@ -629,9 +629,13 @@ static void begin_edit(View *v, ExWidget *w, int idx) {
     v->edit->on_key = edit_key; v->edit->on_key_user = v;
     v->edit_node = idx; v->edit_close = v->edit_cancel = 0;
     to_screen(v, w, n->x, n->y, &sx, &sy);
+    /* the editor covers the card and its text is the size the card draws it at, the canvas zoom (ISSUES 56); below a zoom of 0.6 it stays at 0.6
+     * of the text size and at least 156 by 72 pixels (0.6 of the 260 by 120 a new card has), so a far-out canvas can still be typed in */
+    zs = v->zoom < 0.6f ? 0.6f : v->zoom > 4.0f ? 4.0f : v->zoom;
+    v->edit->text_scale = zs;
     ew = (float)(n->w * s); eh = (float)(n->h * s);
-    if (ew < 260.0f * sc) ew = 260.0f * sc;
-    if (eh < 120.0f * sc) eh = 120.0f * sc;
+    if (ew < 156.0f * sc) ew = 156.0f * sc;
+    if (eh < 72.0f * sc) eh = 72.0f * sc;
     unit = (float)ex_theme_size(ex_ui_theme(v->ui), EX_SIZE_SPACING) * sc;
     if (unit < 1.0f) unit = 1.0f;
     w->vertical = 1; w->align_x = 0; w->align_y = 0;

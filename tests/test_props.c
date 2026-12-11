@@ -164,6 +164,17 @@ static void test_edits(void) {
     out = ex_prop_text_set(s, len, "status", EX_PROP_TEXT, "done: yes", &n);          /* a value that needs quotes */
     CHECK(out && strstr(out, "status: \"done: yes\"\n"));
     free(out);
+    /* a new empty text property is written bare, `name:`, as Obsidian writes it (ISSUES 114(b)) */
+    out = ex_prop_text_set(s, len, "summary", EX_PROP_TEXT, "", &n);
+    CHECK(out && strstr(out, "\nsummary:\n") && !strstr(out, "summary: \"\""));
+    if (out) {
+        ExExtract *x = ex_extract(out, n);
+        size_t k; int found = 0;
+        for (k = 0; x && k < x->nprops; k++) if (!strcmp(x->props[k].name, "summary")) found = 1 + (x->props[k].value && x->props[k].value[0]);
+        CHECK(found == 1);                                                  /* read back: there, and empty */
+        ex_extract_free(x);
+    }
+    free(out);
     out = ex_prop_text_set(s, len, "rating", EX_PROP_NUMBER, "5", &n);
     CHECK(out && only_changed(s, len, out, n, rating_at, strlen("rating: 4\n"), strlen("rating: 5\n")));
     free(out);

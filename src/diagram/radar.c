@@ -174,7 +174,13 @@ int dg_radar(ExDiagram *d, DgLines *L) {
     if (vmax <= vmin) vmax = vmin + 1;
     {
         const float R = 10.0f;
-        float lx = R + 4.5f;
+        float lx = R + 4.5f, axis_f = 1.0f, label_f = -1.0f, tension = 0.17f;
+        char *cfg;
+        /* the config of Mermaid's radar (ISSUES 140): the length of the axis lines, where their names stand and how round the curves are */
+        if ((cfg = dg_config(d, "axisScaleFactor")) != NULL) { double v = atof(cfg); if (v > 0.0 && v <= 3.0) axis_f = (float)v; free(cfg); }
+        if ((cfg = dg_config(d, "axisLabelFactor")) != NULL) { double v = atof(cfg); if (v > 0.0 && v <= 3.0) label_f = (float)v; free(cfg); }
+        if ((cfg = dg_config(d, "curveTension")) != NULL) { double v = atof(cfg); if (v >= 0.0 && v <= 1.0) tension = (float)v; free(cfg); }
+        if (axis_f * R + 4.5f > lx) lx = axis_f * R + 4.5f;
         if (!title && d->title) title = dg_strndup(d->title, strlen(d->title));
         if (title) { free(d->title); d->title = title; title = NULL; }   /* drawn above by the shared title */
         for (k = 1; k <= ticks; k++) {   /* the rings */
@@ -191,9 +197,10 @@ int dg_radar(ExDiagram *d, DgLines *L) {
             double a = 6.283185307179586 * (double)k / na;
             float ex = (float)sin(a), ey = -(float)cos(a), pts[4] = { 0, 0, 0, 0 };
             const char *lab = ax[k].label ? ax[k].label : ax[k].id;
-            pts[2] = ex * R; pts[3] = ey * R;
+            float lr = label_f > 0.0f ? R * label_f : R * axis_f + 0.8f;
+            pts[2] = ex * R * axis_f; pts[3] = ey * R * axis_f;
             dg_line(d, pts, 2, EXD_C_MUTED, 0, 0, 0);
-            dg_label(d, ex * (R + 0.8f), ey * (R + 0.8f), lab, strlen(lab), fabsf(ex) < 0.1f ? 0 : (ex > 0 ? 1 : 2), 0.9f, EXD_C_TEXT, 0);
+            dg_label(d, ex * lr, ey * lr, lab, strlen(lab), fabsf(ex) < 0.1f ? 0 : (ex > 0 ? 1 : 2), 0.9f, EXD_C_TEXT, 0);
         }
         for (i = 0; i < nc; i++) {   /* the curves: the area, then its line */
             float pts[2 * RD_MAX_AXES], *sm = NULL;
@@ -203,7 +210,7 @@ int dg_radar(ExDiagram *d, DgLines *L) {
                 if (r < 0) r = 0;
                 pts[2 * k] = (float)(sin(a) * r * R); pts[2 * k + 1] = -(float)(cos(a) * r * R);
             }
-            m = cardinal_closed(pts, na, 0.17f, &sm);
+            m = cardinal_closed(pts, na, tension, &sm);
             if (m < 3) { free(sm); dg_fail(d, "out of memory"); goto done; }
             {
                 ExDItem *ar = dg_add(d, EXD_AREA);

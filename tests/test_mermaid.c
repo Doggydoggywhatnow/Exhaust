@@ -742,6 +742,17 @@ static void test_er(void) {
 }
 
 static void test_pie(void) {
+    {   /* ISSUES 68: a long legend entry is broken onto lines, so the chart stays narrow (it was as wide as the name, and then shrunk) */
+        ExDiagram *g = parse("pie\n\"A slice whose name is a whole sentence that goes on and on for a very long way indeed\" : 3\n\"Short\" : 1");
+        View gv = view(g);
+        size_t k;
+        int broken = 0;
+        CHECK(!ex_diagram_error(g) && ex_diagram_width(g) < 45.0f);
+        for (k = 0; k < gv.n; k++) if (gv.it[k].kind == EXD_TEXT && strchr(ex_diagram_text(g, &gv.it[k]), '\n') && strstr(ex_diagram_text(g, &gv.it[k]), "A slice")) broken = 1;
+        CHECK(broken && find_text(&gv, "Short") != NULL);
+        ex_diagram_free(g);
+    }
+
     ExDiagram *d = parse_file("pie1");
     View v = view(d);
     size_t i;
@@ -1510,6 +1521,27 @@ static void test_block_radar(void) {
         }
     }
     ex_diagram_free(d);
+    {   /* the config (ISSUES 140): axisLabelFactor puts the names of the axes at that many radii, curveTension makes the curves rounder or straighter */
+        float p_def = 0, p_flat = 0;
+        d = parse("---\nconfig:\n  radar:\n    axisScaleFactor: 1.5\n    axisLabelFactor: 1.8\n---\nradar-beta\naxis a[\"Alpha\"], b, c\ncurve one{10, 10, 10}\nmax 10\n");
+        v = view(d);
+        CHECK(!ex_diagram_error(d));
+        {
+            const ExDItem *one = nth_kind(&v, EXD_AREA, 0), *alpha = find_text(&v, "Alpha");
+            CHECK(one && alpha && alpha->y < one->y - 17.5f && alpha->y > one->y - 18.5f);              /* 1.8 times the radius of 10 em */
+        }
+        ex_diagram_free(d);
+        d = parse("radar-beta\naxis a, b, c, e\ncurve one{10, 3, 10, 3}\nmax 10\n");
+        v = view(d);
+        { const ExDItem *one = nth_kind(&v, EXD_AREA, 0); if (one && one->npt > 2) p_def = v.pts[one->pt0 + 2]; }
+        ex_diagram_free(d);
+        d = parse("%%{init: {'radar': {'curveTension': 0}}}%%\nradar-beta\naxis a, b, c, e\ncurve one{10, 3, 10, 3}\nmax 10\n");
+        v = view(d);
+        CHECK(!ex_diagram_error(d));
+        { const ExDItem *one = nth_kind(&v, EXD_AREA, 0); if (one && one->npt > 2) p_flat = v.pts[one->pt0 + 2]; }
+        CHECK(fabsf(p_def - p_flat) > 0.01f);
+        ex_diagram_free(d);
+    }
     d = parse("radar-beta\naxis a, b, c\ncurve x{1, 2, 3}\ngraticule polygon\nshowLegend false\n");
     v = view(d);
     CHECK(!ex_diagram_error(d) && count_kind(&v, EXD_ELLIPSE) == 0 && !find_text(&v, "x"));
@@ -1689,6 +1721,19 @@ static void test_c4_architecture(void) {
 }
 
 static void test_more(void) {
+    {   /* ISSUES 67: a label wholly in <b>, <strong>, <i>, <em> (or a Markdown string in ** or *) is drawn in that style, without the tags */
+        ExDiagram *g = parse("flowchart LR\nA[\"<b>Bold</b>\"] --> B[\"<i>Leaning</i>\"]\nB --> C[\"<strong><em>Both</em></strong>\"]\nC -->|<b>edge</b>| D[\"`**md bold**`\"]\nD --> E[\"<b>part</b> plain\"]\nE --> F[\"<b>x</b> and <b>y</b>\"]");
+        View gv = view(g);
+        const ExDItem *a = find_text(&gv, "Bold"), *b = find_text(&gv, "Leaning"), *c = find_text(&gv, "Both"), *e = find_text(&gv, "edge"), *d = find_text(&gv, "md bold"), *p = find_text(&gv, "part plain"), *x = find_text(&gv, "x and y");
+        CHECK(!ex_diagram_error(g) && a && b && c && e && d && p && x);
+        CHECK(a && (a->bold & EXD_TEXT_BOLD) && !(a->bold & EXD_TEXT_ITALIC));
+        CHECK(b && (b->bold & EXD_TEXT_ITALIC) && !(b->bold & EXD_TEXT_BOLD));
+        CHECK(c && (c->bold & EXD_TEXT_BOLD) && (c->bold & EXD_TEXT_ITALIC));
+        CHECK(e && (e->bold & EXD_TEXT_BOLD) && d && (d->bold & EXD_TEXT_BOLD));
+        CHECK(p && p->bold == 0 && x && x->bold == 0);                                  /* only a label wholly inside the tags */
+        ex_diagram_free(g);
+    }
+
     test_syntax();
     test_styles();
     test_titles_curves_links();

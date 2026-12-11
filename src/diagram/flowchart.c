@@ -891,7 +891,7 @@ int dg_flowchart(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
             int internal = has_class(nd->cls, "internal-link");   /* Obsidian: the node's text names a note */
             if ((internal || nd->href) && d->items[ti].stroke == EXD_C_TEXT && !(st.has & DGS_COLOR)) d->items[ti].stroke = EXD_C_LINK;
             dg_style_box(d, &d->items[bi], &d->items[ti], &st);
-            if (internal) dg_add_link(d, bi, lab, strlen(lab), 0);
+            if (internal) { const char *nm = lab + ((unsigned char)lab[0] >= 1 && (unsigned char)lab[0] <= 3); dg_add_link(d, bi, nm, strlen(nm), 0); }   /* not the style byte of a <b> label */
             else if (nd->href) dg_add_link(d, bi, nd->href, strlen(nd->href), strstr(nd->href, "://") || !strncmp(nd->href, "mailto:", 7));   /* no scheme: a note */
         }
     }

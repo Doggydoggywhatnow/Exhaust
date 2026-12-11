@@ -91,6 +91,9 @@ static char *format_prop(const char *name, int type, const char *value, size_t *
                 s = e + 1;
             }
         }
+    } else if (type == EX_PROP_TEXT && !value[0]) {
+        /* ISSUES 114(b): a new empty text property is `name:`, not `name: ""` */
+        bstr(&b, name); bstr(&b, ":\n");
     } else {
         bstr(&b, name); bstr(&b, ": "); put_scalar(&b, type, value, 0); bstr(&b, "\n");
     }

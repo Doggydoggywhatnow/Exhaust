@@ -21,6 +21,7 @@ typedef struct ExMathItem {
     uint8_t kind;
     uint32_t glyph;
     float x, y, a, b;
+    uint32_t color;   /* 0: the color the equation is drawn in; else 0xFF000000 | 0xRRGGBB from \color or \textcolor (2026-12-10) */
 } ExMathItem;
 
 typedef struct ExMath ExMath;

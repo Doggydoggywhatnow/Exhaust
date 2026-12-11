@@ -149,6 +149,8 @@ typedef struct App {
     ExPopWin *cur_pop;                       /* the pop-out window the code is working for, or NULL */
     ExRenderer *main_r; ExUi *main_ui; ExWidget *main_root; ExPanes *main_panes; ExPanels *saved_panels;
     ExFontDb *fontdb;                        /* the main window's font database, shared with the pop-outs */
+    char **font_list; size_t font_list_n;    /* the families the last font list offered (ISSUES 118 a) */
+    char font_list_key[40];                  /* and the [appearance] key it was for */
     ExA11yAdapter *a11y;                     /* the main window's screen reader interface (7h) */
     char sb_mode[16]; int sb_save, sb_poll;  /* what the bar shows now, so it is only touched when something changes */
     void (*sel_chosen)(void *, size_t);      /* the choice a settings select is waiting for (7a) */
@@ -1894,7 +1896,7 @@ static void cmd_tpl_insert(void *u) {
             labels[i] = malloc(n + 1);
             if (labels[i]) { memcpy(labels[i], p, n + 1); if (n > 3) labels[i][n - 3] = 0; }
         }
-        ex_panels_ask_choice(a->panels, "Insert template", (const char *const *)labels, l.n, tpl_choose, a);
+        ex_panels_ask_choice_search(a->panels, "Insert template", (const char *const *)labels, l.n, tpl_choose, a);
         for (i = 0; i < l.n; i++) free(labels[i]);
         free(labels);
     }
@@ -2753,7 +2755,7 @@ static int place_exists(const ExPlace *pl, void *u) {
 
 /* Shows a place in a pane: the tab the pane already has for it comes to the front; otherwise a tab is made, with the cursor and scroll the
  * pane had when it left the place. */
-static void show_place(App *a, ExId group, const char *path, const char *view, int line, int column, float scroll) {
+static void show_place(App *a, ExId group, const char *path, const char *view, int line, int column, float scroll, const char *folds, const char *fold_keys) {
     size_t i;
     ExId t = 0;
     for (i = 0; i < ex_ws_group_tab_count(a->ws, group); i++) {
@@ -2766,6 +2768,7 @@ static void show_place(App *a, ExId group, const char *path, const char *view, i
             if (strcmp(ex_settings_get(a->settings, "editor", "default_view"), "reading") == 0) ex_ws_set_tab_mode(a->ws, t, "reading");
             else if (strcmp(ex_settings_get(a->settings, "editor", "default_mode"), "source") == 0) ex_ws_set_tab_mode(a->ws, t, "source");
             ex_ws_set_tab_state(a->ws, t, line, column, scroll);
+            if (folds && folds[0]) { ex_ws_set_tab_view_state(a->ws, t, folds, NULL); ex_ws_set_tab_fold_keys(a->ws, t, fold_keys ? fold_keys : ""); }   /* (ISSUES 120 f) */
         }
     }
     if (t) { ex_ws_set_active_group(a->ws, group); ex_ws_activate(a->ws, t); a->focus_tab = t; }
@@ -2777,12 +2780,15 @@ static void pane_navigate(ExPanes *p, ExId group, int dir, void *u) {
     char path[700], view[40];
     int line, column;
     float scroll;
+    char *folds, *keys;
     (void)p;
     pl = ex_ws_history_go_valid(a->ws, group, dir, place_exists, a);
     if (!pl) return;
     snprintf(path, sizeof path, "%s", pl->path); snprintf(view, sizeof view, "%s", pl->view);   /* copies: opening a tab changes the workspace */
     line = pl->line; column = pl->column; scroll = pl->scroll;
-    show_place(a, group, path, view, line, column, scroll);
+    folds = pl->folds ? SDL_strdup(pl->folds) : NULL; keys = pl->fold_keys ? SDL_strdup(pl->fold_keys) : NULL;
+    show_place(a, group, path, view, line, column, scroll, folds, keys);
+    SDL_free(folds); SDL_free(keys);
 }
 static void cmd_nav_back(void *u) { App *a = u; pane_navigate(a->panes, ex_ws_active_group(a->ws), -1, a); }
 static void cmd_nav_forward(void *u) { App *a = u; pane_navigate(a->panes, ex_ws_active_group(a->ws), 1, a); }
@@ -2794,7 +2800,10 @@ static void record_places(App *a) {
     for (i = 0; i < ex_ws_tab_count(a->ws); i++) {
         const ExTab *t = ex_ws_tab(a->ws, ex_ws_tab_at(a->ws, i));
         if (!t || !t->view || (!t->path[0] && !strcmp(t->view, "empty"))) continue;
-        if (ex_ws_group_active(a->ws, t->group) == t->id) ex_ws_history_visit(a->ws, t->group, t->path, t->view);
+        if (ex_ws_group_active(a->ws, t->group) != t->id) continue;
+        /* the place the pane shows keeps its cursor, scroll and folds, so back and forward return to them (ISSUES 120 f) */
+        ex_ws_history_keep(a->ws, t->group, t->path, t->view, t->cursor_line, t->cursor_column, t->scroll_y, t->folds, t->fold_keys);
+        ex_ws_history_visit(a->ws, t->group, t->path, t->view);
     }
 }
 
@@ -2823,7 +2832,7 @@ static void pane_menu_chosen(ExPanels *pn, int id, void *arg) {
     switch (id) {
     case PM_RIGHT: {
         ExId ng = ex_ws_split(a->ws, a->menu_group, EX_SPLIT_HORIZONTAL, 1, 0);
-        if (ng) show_place(a, ng, path, view, t->cursor_line, t->cursor_column, t->scroll_y);
+        if (ng) show_place(a, ng, path, view, t->cursor_line, t->cursor_column, t->scroll_y, NULL, NULL);
         break;
     }
     case PM_WINDOW: new_popout(a, t->id); break;                                       /* a window of its own (7g) */
@@ -3724,8 +3733,65 @@ static void clear_history_answer(int button, void *arg) {
     if (button == 1 && a->panels && a->notes) ex_panels_history_clear(a->panels, ex_notes_history_dir(a->notes));
 }
 /* The File recovery page's buttons (7e) and the other actions of the settings screen. */
+/* The list of installed fonts for a font setting (ISSUES 118 a): every family of the font database once, sorted, with a search box; for the
+ * monospace font the families with a face whose letters are one width come first. */
+static int family_cmp(const void *x, const void *y) {
+    const char *p = *(const char *const *)x, *q = *(const char *const *)y;
+    int pm = p[0] == 1, qm = q[0] == 1;
+    if (pm != qm) return qm - pm;                                             /* a leading byte 1 marks a monospace family (sorted first) */
+    return SDL_strcasecmp(p + pm, q + qm);
+}
+static void font_family_chosen(size_t index, void *arg) {
+    App *a = arg;
+    char key[40];
+    if (index < a->font_list_n && a->font_list[index]) {
+        const char *name = a->font_list[index];
+        snprintf(key, sizeof key, "%s", a->font_list_key);
+        if (ex_settings_set(a->settings, "appearance", key, name) == 0) settings_changed(a, "appearance", key);
+    }
+}
+static void font_list_free(App *a) {
+    size_t i;
+    for (i = 0; i < a->font_list_n; i++) free(a->font_list[i]);
+    free(a->font_list); a->font_list = NULL; a->font_list_n = 0;
+}
+static void font_list_open(App *a, const char *key, int mono) {
+    int i, n = a->fontdb ? ex_fontdb_count(a->fontdb) : 0;
+    char **names, **labels;
+    size_t k = 0, j;
+    if (!a->panels) return;
+    if (!a->fontdb) { set_status(a, "The installed fonts are still being read. Try again in a moment."); return; }
+    names = calloc((size_t)(n > 0 ? n : 1), sizeof *names);
+    if (!names) return;
+    for (i = 0; i < n; i++) {                                                  /* each family once (case ignored); for monospace, marked when any face is */
+        const ExFontEntry *e = ex_fontdb_entry(a->fontdb, i);
+        int is_mono;
+        size_t len;
+        if (!e || !e->family || !e->family[0]) continue;
+        is_mono = mono && (e->flags & EX_FONT_FLAG_MONO);
+        for (j = 0; j < k; j++) if (!SDL_strcasecmp(names[j] + (names[j][0] == 1), e->family)) break;
+        if (j < k) { if (is_mono && names[j][0] != 1) { char *t = malloc(strlen(names[j]) + 2); if (t) { t[0] = 1; strcpy(t + 1, names[j]); free(names[j]); names[j] = t; } } continue; }
+        len = strlen(e->family);
+        names[k] = malloc(len + 2);
+        if (!names[k]) continue;
+        if (is_mono) { names[k][0] = 1; memcpy(names[k] + 1, e->family, len + 1); } else memcpy(names[k], e->family, len + 1);
+        k++;
+    }
+    if (!k) { free(names); set_status(a, "No installed fonts were found."); return; }
+    qsort(names, k, sizeof *names, family_cmp);
+    for (j = 0; j < k; j++) if (names[j][0] == 1) memmove(names[j], names[j] + 1, strlen(names[j]));   /* the mark goes once the order is made */
+    font_list_free(a);
+    a->font_list = names; a->font_list_n = k;
+    snprintf(a->font_list_key, sizeof a->font_list_key, "%s", key);
+    labels = names;
+    ex_panels_ask_choice_search(a->panels, mono ? "Monospace font" : !strcmp(key, "font_text") ? "Text font" : "Interface font", (const char *const *)labels, k, font_family_chosen, a);
+}
+
 static void settings_action(void *u, const char *id) {
     App *a = u;
+    if (!strcmp(id, "font_list_interface")) { font_list_open(a, "font_interface", 0); return; }
+    if (!strcmp(id, "font_list_text")) { font_list_open(a, "font_text", 0); return; }
+    if (!strcmp(id, "font_list_mono")) { font_list_open(a, "font_mono", 1); return; }
     if (!strcmp(id, "ribbon_items")) { ribbon_choose(a, 0); return; }
     if (!strcmp(id, "window_size")) {
         int w = 0, h = 0;
@@ -4699,7 +4765,7 @@ static void host_open_linked(App *a, const char *path) {
         snprintf(abs, sizeof abs, "%s/%s", ex_vault_path(a->vault), path);
         if (ex_platform_path_info(abs, &info) == 0) {
             ExId ng = ex_ws_split(a->ws, group, EX_SPLIT_HORIZONTAL, 1, 0);
-            if (ng) { show_place(a, ng, path, "note", 0, 0, 0.0f); return; }
+            if (ng) { show_place(a, ng, path, "note", 0, 0, 0.0f, NULL, NULL); return; }
         }
     }
     if (where != LINK_HERE) {                                                  /* a new tab, or a window: always shown */
@@ -5644,6 +5710,7 @@ int main(int argc, char **argv) {
     ex_player_free(app.player);
     if (app.mpv) ex_mpv_close(app.mpv);
     free(app.graph_note);
+    font_list_free(&app);
     ex_slash_free(app.slash);
     ex_spell_free(app.spell);
     ex_plugins_free(app.plugins);                                      /* the plugin thread stops first: nothing calls back into the application after this */

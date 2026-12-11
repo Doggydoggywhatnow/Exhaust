@@ -151,8 +151,11 @@ void ex_ws_extra_set(ExWorkspace *ws, const char *section, const char *key, cons
  * end. Back and forward move the position and return the place to show (NULL when there is none); the caller opens it and drops a place
  * that no longer exists with ex_ws_history_remove. The history is saved in the session. */
 #define EX_HISTORY_MAX 50
-typedef struct ExPlace { char *path; char *view; int line, column; float scroll; } ExPlace;
+typedef struct ExPlace { char *path; char *view; int line, column; float scroll; char *folds, *fold_keys; } ExPlace;
 void ex_ws_history_visit(ExWorkspace *ws, ExId group, const char *path, const char *view);
+/* Keeps what the pane shows of its current place up to date (ISSUES 120 f): the cursor, the scroll and the folds (`folds` and `fold_keys` as a tab's,
+ * cleaned the same way; NULL is ""), so that back and forward come back to them. Changes nothing unless path and view are the current place's. */
+void ex_ws_history_keep(ExWorkspace *ws, ExId group, const char *path, const char *view, int line, int column, float scroll, const char *folds, const char *fold_keys);
 size_t ex_ws_history_count(const ExWorkspace *ws, ExId group);
 int ex_ws_history_pos(const ExWorkspace *ws, ExId group);                    /* -1 when the history is empty */
 const ExPlace *ex_ws_history_place(const ExWorkspace *ws, ExId group, size_t i);

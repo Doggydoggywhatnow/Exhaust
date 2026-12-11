@@ -107,6 +107,8 @@ The script ends with `QA PASS: N checks` and exit code 0 when every line ran; th
 | `32_rename_before_index` | a rename before the index of a big vault is ready still updates the links (ISSUES 154) |
 | `33_rename_same_name` | with a same-named note in another folder, only the links to the renamed one follow (ISSUES 154) |
 | `34_rename_folder_move` | a folder renamed in the explorer and *Move to folder* update the links with paths |
+| `35_back_keeps_folds` | back returns to a note whose tab was closed with its folded heading still folded (ISSUES 120 f) |
+| `36_font_list` | the Appearance page lists the installed fonts with a search box; the one chosen is written and shown (ISSUES 118 a) |
 
 ## For agents
 

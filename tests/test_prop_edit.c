@@ -728,6 +728,23 @@ int main(void) {
     }
     free_editor(e);
 
+    /* ISSUES 107 e: a cell cut by the top of the view opens its box scrolled into view (the caret stays in "end", inside the view) */
+    e = new_editor(NOTE);
+    CHECK(ex_editor_prop_cell(e, R, 2, 1, &x, &y, &w, &h));                  /* count */
+    {
+        float s0 = y + h * 0.4f, s1;
+        ex_editor_set_viewport(e, 0, 0, 700, 300);
+        ex_editor_scroll(e, s0);
+        frames(e, 2);
+        s1 = ex_editor_scroll_y(e);
+        CHECK(s1 > y && s1 < y + h / 2.0f);                                  /* the top of the cell is above the view */
+        CHECK(click(e, 2, 1, 0));
+        CHECK(box_is(e, "3"));
+        CHECK(ex_editor_prop_cell(e, R, 2, 1, &x, &y, &w, &h) && y >= -0.5f && y + h <= 300.5f);   /* the whole cell, and the box over it, are in view */
+    }
+    key(e, EX_KEY_ESCAPE, 0);
+    free_editor(e);
+
     ex_renderer_destroy(R);
     if (failures) { fprintf(stderr, "prop_edit: %d failure(s)\n", failures); return 1; }
     printf("prop_edit: ok\n");

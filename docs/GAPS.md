@@ -174,7 +174,7 @@ Gaps G4 and G19 are written out in full below (the owner asked for them to be ex
 ### G8. Daily notes, templates, composer, slides
 
 - **Daily notes:** Obsidian's core plugin opens or creates today's note with a date format and folder. Exhaust has it. The README also promises "an optional calendar", which the core plugin does not have (a community plugin does); it is **not built** (ISSUES 69, D7). `{{date}}` has **no offsets** (`+1d`); the properties merge treats a nested map as a scalar.
-- **Templates:** *Insert template* is a plain list, **no search, no folders**, and offers every `.md` below the template folder (ISSUES 69).
+- **Templates:** *Insert template* offers every `.md` below the template folder, with its path, in a list with a search box (since 2026-12-11; it had no search before; ISSUES 69).
 - **Note composer:** the note to merge into is **typed**, not picked from a list; setext headings are not headings; a link to a `^block` of an extracted section still points at the source; an interrupted merge leaves both notes (never none) (ISSUES 70).
 - **Slides:** a tab at the pane's width, **not a full-screen window**; slides do not follow edits made after it starts; a slide that does not fit scrolls instead of shrinking; no transitions, speaker notes, vertical slides or overview (ISSUES 71). Obsidian's own Slides is also modest, so this is a gap of polish, not of kind.
 - **Unique note creator, outline, outgoing links, tags view, random note, word count, quick switcher, command palette:** built; word count supports CJK in Obsidian (check Exhaust's counter with CJK text: not verified).

@@ -1158,6 +1158,44 @@ int main(void) {
         key(EX_KEY_ENTER, 0);
         pump(50);
         CHECK(g_ask_choice == 2);
+        {   /* Insert template's list has a search field (ISSUES 69): words typed filter the rows, Enter picks the first match, the index is the label's */
+            const char *tpls[5] = { "Daily", "Meetings/Weekly review", "Meetings/One to one", "Projects/Kickoff", "Weekly plan" };
+            g_ask_choice = -1;
+            ex_panels_ask_choice_search(F.p, "Insert template", tpls, 5, ask_choice_cb, NULL);
+            pump(50);
+            ov = ex_panels_overlay(F.p);
+            list = ov ? find(ov, EX_WIDGET_LIST, "Insert template") : NULL;
+            CHECK(list != NULL && ex_list_count(list) == 5);
+            type("WEEK");
+            pump(50);
+            CHECK(list && ex_list_count(list) == 2 && has_row(list, "Weekly review") && has_row(list, "Weekly plan"));
+            type(" pl");
+            pump(50);
+            CHECK(list && ex_list_count(list) == 1);
+            key(EX_KEY_ENTER, 0);
+            pump(50);
+            CHECK(g_ask_choice == 4);                                              /* "Weekly plan" is the fifth label */
+            g_ask_choice = -1;
+            ex_panels_ask_choice_search(F.p, "Insert template", tpls, 5, ask_choice_cb, NULL);
+            pump(50);
+            type("meet");
+            pump(50);
+            key(EX_KEY_DOWN, 0); key(EX_KEY_ENTER, 0);
+            pump(50);
+            CHECK(g_ask_choice == 2);                                              /* the second of the two meetings */
+            ex_panels_ask_choice_search(F.p, "Insert template", tpls, 5, ask_choice_cb, NULL);
+            pump(50);
+            type("nothing like it");
+            pump(50);
+            ov = ex_panels_overlay(F.p);
+            list = ov ? find(ov, EX_WIDGET_LIST, "Insert template") : NULL;
+            CHECK(list && ex_list_count(list) == 0);
+            g_ask_choice = -1;
+            key(EX_KEY_ENTER, 0);
+            key(EX_KEY_ESCAPE, 0);
+            pump(50);
+            CHECK(g_ask_choice == -1 && ex_panels_overlay(F.p) == NULL);
+        }
 
         /* the versions of Alpha.md: two snapshots and the other side of a conflict, listed newest first; choosing one gives its text and the changes */
         CHECK(ex_history_take(hd, "Alpha.md", "# Alpha\n\nOld text.\n", 19, 1700000000, EX_SNAP_AUTO) == 0);

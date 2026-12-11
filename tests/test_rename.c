@@ -150,6 +150,19 @@ int main(int argc, char **argv) {
         run_case("not_indexed_yet_moved", f, 2, m, 1, e, 2, 0);
         g_resync = 0; g_late = NULL; g_nlate = 0;
     }
+    {   /* a wikilink written from its note's folder with ../ or ./ (it resolves since ISSUES 119 c) follows the note, written the same way */
+        File f[] = {{"Top/Note.md", "N\n"}, {"Top/Sub/A.md", "Up [[../Note]] and [[../Note#H|h]].\n"}, {"Top/B.md", "Here [[./Note]].\n"}};
+        Move m[] = {{"Top/Note.md", "Top/Renamed.md"}};
+        File e[] = {{"Top/Sub/A.md", "Up [[../Renamed]] and [[../Renamed#H|h]].\n"}, {"Top/B.md", "Here [[./Renamed]].\n"}};
+        run_case("wikilink_relative", f, 3, m, 1, e, 2, 0);
+    }
+    {   /* .base files: link(), file.hasLink() and [[...]] follow a renamed note, file.inFolder() a renamed folder; nothing else in the base changes */
+        File f[] = {{"Box/Note.md", "N\n"}, {"Box/Other.md", "O\n"},
+                    {"Tasks.base", "# my base\nfilters:\n  and:\n    - file.hasLink(\"Note\")\n    - file.inFolder(\"Box\")\n    - 'related == link(\"Box/Note.md\")'\nviews:\n  - type: table\n    name: \"[[Note]] and [[Other]]\"\n    order: [file.name]   # keep\n"}};
+        Move m[] = {{"Box/Note.md", "Crate/Renamed.md"}, {"Box/Other.md", "Crate/Other.md"}};
+        File e[] = {{"Tasks.base", "# my base\nfilters:\n  and:\n    - file.hasLink(\"Renamed\")\n    - file.inFolder(\"Crate\")\n    - 'related == link(\"Crate/Renamed.md\")'\nviews:\n  - type: table\n    name: \"[[Renamed]] and [[Other]]\"\n    order: [file.name]   # keep\n"}};
+        run_case("base_links", f, 3, m, 2, e, 1, 0);
+    }
     {   /* `./` stays in a note the index knows */
         File f[] = {{"Note.md", "N\n"}, {"A.md", "[n](./Note.md) and [s](./sub/../Note.md)\n"}};
         Move m[] = {{"Note.md", "New Name.md"}};

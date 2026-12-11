@@ -77,6 +77,27 @@ static void history(void) {
         if (!strcmp(q->path, "C1.md")) CHECK(q->line == 12 && q->column == 5 && q->scroll == 340.5f);
     }
 
+    /* ISSUES 120 f: the folds go with the place, both when a tab is left and when the tab itself goes to another note (the place's state is
+     * kept up to date while it is shown, so it is not lost when the tab's path changes) */
+    t = ex_ws_new_tab(ws, ga, "F1.md", "note");
+    ex_ws_history_visit(ws, ga, "F1.md", "note");
+    ex_ws_set_tab_state(ws, t, 30, 2, 99.0f);
+    ex_ws_set_tab_view_state(ws, t, "3 17", NULL);
+    ex_ws_set_tab_fold_keys(ws, t, "0123abcd 89abcdef");
+    {
+        const ExTab *tt = ex_ws_tab(ws, t);
+        ex_ws_history_keep(ws, ga, tt->path, tt->view, tt->cursor_line, tt->cursor_column, tt->scroll_y, tt->folds, tt->fold_keys);
+    }
+    ex_ws_set_tab_path(ws, t, "F2.md", "note");                                    /* the same tab shows another note: its folds are cleared */
+    ex_ws_history_visit(ws, ga, "F2.md", "note");
+    pl = ex_ws_history_go(ws, ga, -1);
+    CHECK(pl && !strcmp(pl->path, "F1.md") && pl->line == 30 && pl->scroll == 99.0f && pl->folds && !strcmp(pl->folds, "3 17") && pl->fold_keys && !strcmp(pl->fold_keys, "0123abcd 89abcdef"));
+    ex_ws_history_keep(ws, ga, "F2.md", "note", 1, 1, 1.0f, "5", "");             /* not the current place: nothing changes */
+    CHECK(pl && !strcmp(pl->folds, "3 17"));
+    pl = ex_ws_history_go(ws, ga, 1);
+    CHECK(pl && !strcmp(pl->path, "F2.md") && pl->folds && !pl->folds[0]);
+    ex_ws_history_go(ws, ga, -1);                                                  /* back on F1 for the round trip */
+
     /* the session keeps it */
     text = ex_ws_serialize(ws, &len);
     CHECK(text != NULL && strstr(text, "history_pos") && strstr(text, "history_0"));
@@ -87,6 +108,24 @@ static void history(void) {
         for (i = 0; i < cnt; i++) {
             const ExPlace *x = ex_ws_history_place(ws, ga, i), *y = ex_ws_history_place(re, ga, i);
             CHECK(y && !strcmp(x->path, y->path) && !strcmp(x->view, y->view) && x->line == y->line && x->column == y->column && x->scroll == y->scroll);
+            CHECK(y && !strcmp(x->folds, y->folds) && !strcmp(x->fold_keys, y->fold_keys));
+            if (!strcmp(x->path, "F1.md")) CHECK(y && !strcmp(y->folds, "3 17"));
+        }
+        {   /* an entry of five fields (as written before the folds, and still when a place has none) reads, with no folds */
+            ExWorkspace *w4 = ex_ws_create(), *w5 = ex_ws_create();
+            ExId g4 = ex_ws_active_group(w4);
+            char *t4;
+            size_t l4;
+            ex_ws_history_visit(w4, g4, "Old.md", "note");
+            ex_ws_history_keep(w4, g4, "Old.md", "note", 4, 0, 10.0f, "", "");
+            t4 = ex_ws_serialize(w4, &l4);
+            CHECK(t4 && strstr(t4, "history_0 = Old.md|note|4|0|10.0\n"));
+            CHECK(t4 && ex_ws_deserialize(w5, t4, l4) == 0);
+            pl = ex_ws_history_place(w5, g4, 0);
+            CHECK(pl && !strcmp(pl->path, "Old.md") && pl->line == 4 && pl->folds && !pl->folds[0]);
+            free(t4);
+            ex_ws_free(w5);
+            ex_ws_free(w4);
         }
     }
     free(text);

@@ -1,4 +1,5 @@
 /* The diagram core (6d-ii): the item list, text sizes, the golden listing, the dispatch on the first line of a ```mermaid block and the cache. */
+#include <ctype.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -112,8 +113,11 @@ ExDItem *dg_line(ExDiagram *d, const float *xy, size_t np, int color, int dash, 
 }
 
 ExDItem *dg_label(ExDiagram *d, float x, float y, const char *s, size_t n, int align, float size, int color, int bold) {
-    uint32_t at = dg_add_string(d, s, n);
-    ExDItem *it = dg_add(d, EXD_TEXT);
+    uint32_t at;
+    ExDItem *it;
+    if (n && (unsigned char)s[0] >= 1 && (unsigned char)s[0] <= 3) { bold |= (unsigned char)s[0]; s++; n--; }   /* the style dg_clean_label put first (<b>, <i>: EXD_TEXT_*) */
+    at = dg_add_string(d, s, n);
+    it = dg_add(d, EXD_TEXT);
     if (!it) return NULL;
     it->x = x; it->y = y; it->text = at; it->tlen = (uint32_t)n; it->align = (uint8_t)align; it->size = size; it->stroke = (uint8_t)color; it->bold = (uint8_t)bold;
     return it;
@@ -162,6 +166,7 @@ void dg_text_size(ExDiagram *d, const char *s, size_t n, float size, float *w, f
     int lines = 1;
     float mw = 0;
     if (size <= 0) size = 1.0f;
+    if (n && (unsigned char)s[0] >= 1 && (unsigned char)s[0] <= 3) { s++; n--; }   /* a label's style byte is not drawn */
     for (i = 0; i <= n; i++) {
         if (i == n || s[i] == '\n') {
             float lw = ex_diagram_text_width(d->font, s + start, i - start);
@@ -199,6 +204,29 @@ char *dg_clean_label(const char *s, size_t n) {
     while (n > i && (s[n - 1] == ' ' || s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == '\t')) n--;
     if (n >= i + 2 && s[i] == '"' && s[n - 1] == '"') { i++; n--; }
     if (n >= i + 2 && s[i] == '`' && s[n - 1] == '`') { i++; n--; md = 1; }       /* a Markdown string: "`**bold** text`"; its markers go (the label is drawn in one style) */
+    {   /* a label wholly inside <b> or <strong>, <i> or <em> (nested too), or a Markdown string wholly inside ** or *: drawn in that style. The style goes first, as one byte
+         * (EXD_TEXT_BOLD 1, EXD_TEXT_ITALIC 2) that dg_label and dg_text_size take off (ISSUES 67, 2026-12-10) */
+        static const struct { const char *open, *close; int bit; } tg[] = { {"<b>", "</b>", 1}, {"<strong>", "</strong>", 1}, {"<i>", "</i>", 2}, {"<em>", "</em>", 2} };
+        size_t a = i, b = n, t;
+        int style = 0, again = 1;
+        while (again) {
+            again = 0;
+            for (t = 0; t < sizeof tg / sizeof tg[0]; t++) {
+                size_t ol = strlen(tg[t].open), cl = strlen(tg[t].close), q;
+                int ok = 1;
+                if (b - a <= ol + cl) continue;
+                for (q = 0; q < ol && ok; q++) ok = tolower((unsigned char)s[a + q]) == tg[t].open[q];
+                for (q = 0; q < cl && ok; q++) ok = tolower((unsigned char)s[b - cl + q]) == tg[t].close[q];
+                if (!ok) continue;
+                { size_t z; for (z = a + ol; z + cl <= b - cl && ok; z++) if (!strncmp(s + z, "</", 2)) { size_t y; for (y = 0; y < cl && tolower((unsigned char)s[z + y]) == tg[t].close[y]; y++) {} if (y == cl) ok = 0; } }   /* <b>a</b> and <b>c</b>: not one element */
+                if (!ok) continue;
+                style |= tg[t].bit; a += ol; b -= cl; again = 1;
+            }
+        }
+        if (md && b - a > 4 && !strncmp(s + a, "**", 2) && !strncmp(s + b - 2, "**", 2) && !memchr(s + a + 2, '*', b - a - 4)) style |= 1;
+        else if (md && b - a > 2 && s[a] == '*' && s[b - 1] == '*' && s[a + 1] != '*' && !memchr(s + a + 1, '*', b - a - 2)) style |= 2;
+        if (style) o[k++] = (char)style;
+    }
     while (i < n) {
         if (s[i] == '\r') { i++; continue; }
         if (s[i] == '\n') {                                                       /* a label written over several lines of the source: a break, without the next line's indent */

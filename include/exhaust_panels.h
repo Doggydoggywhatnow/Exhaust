@@ -188,6 +188,9 @@ void ex_panels_close_dialog(ExPanels *p);
 /* Questions the application asks (7e). The answer comes in the callback, after the dialog has closed; Cancel and Escape call nothing. */
 void ex_panels_ask_text(ExPanels *p, const char *title, const char *label, const char *initial, void (*cb)(const char *text, void *arg), void *arg);
 void ex_panels_ask_choice(ExPanels *p, const char *title, const char *const *labels, size_t n, void (*cb)(size_t index, void *arg), void *arg);
+/* the same with a search field above the list (Insert template, ISSUES 69): typed words filter the rows, Up, Down and Enter work in the field; the
+ * callback gets the index in labels of the row chosen */
+void ex_panels_ask_choice_search(ExPanels *p, const char *title, const char *const *labels, size_t n, void (*cb)(size_t index, void *arg), void *arg);
 /* the same with row `selected` chosen when it opens */
 void ex_panels_ask_choice_at(ExPanels *p, const char *title, const char *const *labels, size_t n, size_t selected, void (*cb)(size_t index, void *arg), void *arg);
 /* up to three buttons; the callback gets 1, 2 or 3 */

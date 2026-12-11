@@ -73,6 +73,8 @@ struct ExPanels {
     DialogKind dkind;
     ExWidget *overlay, *dialog_field, *dialog_list, *dialog_msg;
     ExDoc *dialog_doc;
+    char **choice_labels; size_t nchoice;   /* a choice with a search field: every label, the list shows those that match (ISSUES 69) */
+    unsigned long choice_seen;              /* the field's version the list was filtered for */
     char dialog_title[160];
     void (*on_prompt)(ExPanels *p, const char *text, void *arg);
     void (*on_choice)(ExPanels *p, size_t index, const char *key, void *arg);
@@ -123,6 +125,8 @@ View *view_by_id(ExPanels *p, const char *id);
 void dialogs_free(ExPanels *p);
 void dialog_close(ExPanels *p);
 void dialog_prompt(ExPanels *p, const char *title, const char *label, const char *initial, void (*cb)(ExPanels *, const char *, void *), void *arg);
+/* the same with a search field above the list: typed words filter the rows (each word, ASCII case ignored); the callback gets the row's index in labels */
+void dialog_choice_search(ExPanels *p, const char *title, const char **labels, size_t n, void (*cb)(ExPanels *, size_t, const char *, void *), void *arg);
 void dialog_choice(ExPanels *p, const char *title, const char **labels, size_t n, size_t selected, void (*cb)(ExPanels *, size_t, const char *, void *), void *arg);
 void dialog_confirm(ExPanels *p, const char *title, const char *message, const char *b1, const char *b2, const char *b3, void (*cb)(ExPanels *, int, void *), void *arg);
 /* A popup menu at a window position (pixels): entries with an icon, separators between groups, a chevron for a submenu, a red

@@ -300,6 +300,8 @@ int main(void) {
         ex_panels_close_dialog(g_p);
         ex_panels_ask_choice(g_p, "Load workspace layout", names, 3, ask_nothing_choice, NULL);               pump(100); check_layout(r, root, "load layout dialog, long names");
         ex_panels_close_dialog(g_p);
+        ex_panels_ask_choice_search(g_p, "Insert template", names, 3, ask_nothing_choice, NULL);              pump(100); check_layout(r, root, "insert template, long names"); test_text_boxes(r, root, "insert template search", in);
+        ex_panels_close_dialog(g_p);
         snprintf(msg, sizeof msg, "A layout named \"%s\" is saved already. Replace it with the layout on screen?", name60);
         ex_panels_ask_confirm(g_p, "Replace the layout", msg, "Replace", "Cancel", NULL, ask_nothing_confirm, NULL); pump(100); check_layout(r, root, "replace layout dialog, a long name");
         ex_panels_close_dialog(g_p);

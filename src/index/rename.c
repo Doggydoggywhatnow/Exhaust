@@ -232,7 +232,14 @@ static int collect_edits(ExIndex *r, const Moved *m, const char *s_old, const ch
                     char *shown = dupn(t_new, strlen(t_new)), *res = NULL;
                     if (!shown) { rc = -1; free(tp); break; }
                     if (note && !had_md) shown[strlen(shown) - 3] = 0;
-                    if (!strchr(l->target, '/')) {
+                    if (!strncmp(l->target, "./", 2) || !strncmp(l->target, "../", 3)) {   /* written from its note's folder: it stays so, from the note's new folder (2026-12-10) */
+                        res = relative_path(s_new, dir_len(s_new), shown);
+                        if (res && !strncmp(l->target, "./", 2) && strncmp(res, "../", 3)) {
+                            char *dot = malloc(strlen(res) + 3);
+                            if (dot) { strcpy(dot, "./"); strcat(dot, res); }
+                            free(res); res = dot;
+                        }
+                    } else if (!strchr(l->target, '/')) {
                         const char *b = base_of(shown);
                         char *k = ex_name_key(b, strlen(b));
                         int clash = k ? name_taken(r, m, k) : 1;
@@ -359,6 +366,109 @@ static int canvas_pass(ExIndex *r, const ExNoteIO *io, const Moved *m, ExRenameR
     return rc;
 }
 
+/* The name a .base file gives a moved file, and what it is called now: `Note` (a name, blind to ASCII case), `Folder/Note` or `Folder/Note.md` (a path), each
+ * followed to the new name or path in the same form. NULL when it names none of them. */
+static char *base_new_name(const Moved *m, const char *lit, size_t ln) {
+    size_t k;
+    for (k = 0; k < m->n; k++) {
+        const char *from = m->from[k], *to = m->to[k], *fb = base_of(from), *tb = base_of(to);
+        size_t fbl = strlen(fb), fl = strlen(from), i;
+        int md = ends_md(from);
+        if (md) fbl -= 3;
+        if (ln == fbl) { for (i = 0; i < ln && tolower((unsigned char)lit[i]) == tolower((unsigned char)fb[i]); i++) {} if (i == ln) { size_t tl = strlen(tb) - (md && ends_md(tb) ? 3 : 0); return dupn(tb, tl); } }
+        if (ln == fl && !memcmp(lit, from, fl)) return dupn(to, strlen(to));
+        if (md && ln == fl - 3 && !memcmp(lit, from, fl - 3)) return dupn(to, strlen(to) - (ends_md(to) ? 3 : 0));
+    }
+    return NULL;
+}
+/* The folder an inFolder() names, after the move: the same tail cut from a moved file's new path; NULL when it does not change. */
+static char *base_new_folder(const Moved *m, const char *lit, size_t ln) {
+    size_t k;
+    while (ln && lit[ln - 1] == '/') ln--;
+    if (!ln) return NULL;
+    for (k = 0; k < m->n; k++) {
+        const char *from = m->from[k], *to = m->to[k], *suffix;
+        size_t sl, tl = strlen(to);
+        if (strncmp(from, lit, ln) || from[ln] != '/') continue;
+        suffix = from + ln; sl = strlen(suffix);
+        if (tl < sl || strcmp(to + tl - sl, suffix)) continue;              /* the file moved out of the folder by another way: not a rename of it */
+        if (tl - sl == ln && !memcmp(to, lit, ln)) return NULL;
+        return dupn(to, tl - sl);
+    }
+    return NULL;
+}
+/* .base files (2026-12-10): the names a base uses to point at notes and folders, `link("Note")`, `file.hasLink("Note")`, `[[Note]]` and `file.inFolder("Folder")`,
+ * follow a rename. Only the quoted name changes: a base is otherwise written as it was (its keys, spacing and comments). */
+static int base_pass(ExIndex *r, const ExNoteIO *io, const Moved *m, ExRenameReport *report, int write) {
+    sqlite3_stmt *st = ex_db_prepare(r, "SELECT path FROM files WHERE kind = 2 ORDER BY 1");
+    char **paths = NULL;
+    size_t np = 0, cap = 0, i;
+    if (!st) return -1;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        if (np == cap) { size_t nc = cap ? cap * 2 : 8; char **a2 = realloc(paths, nc * sizeof *a2); if (!a2) break; paths = a2; cap = nc; }
+        paths[np++] = ex_strdup((const char *)sqlite3_column_text(st, 0));
+    }
+    sqlite3_finalize(st);
+    for (i = 0; i < np; i++) {
+        const char *s_old = paths[i], *s_new = s_old;
+        size_t k, len = 0, at, nl = 0;
+        char *text;
+        Edits ed = {0};
+        for (k = 0; k < m->n; k++) if (!strcmp(m->from[k], s_old)) { s_new = m->to[k]; break; }
+        text = io->read(io->user, write ? s_new : s_old, &len);
+        if (!text && !write) text = io->read(io->user, s_new, &len);
+        if (!text) { report->failed++; continue; }
+        for (at = 0; at < len; at++) {
+            static const char *const fns[] = { "hasLink(", "inFolder(", "link(" };
+            size_t f, q, e;
+            if (text[at] == '[' && at + 1 < len && text[at + 1] == '[') {          /* [[Note]], [[Note|x]], [[Note#H]] */
+                size_t ts = at + 2, te = ts;
+                char *nw;
+                while (te < len && text[te] != ']' && text[te] != '|' && text[te] != '#' && text[te] != '\n') te++;
+                if (te < len && text[te] != '\n' && (nw = base_new_name(m, text + ts, te - ts)) != NULL) { if (edit_add(&ed, ts, te, nw) == 0) nl++; }
+                at = te;
+                continue;
+            }
+            for (f = 0; f < 3; f++) {
+                size_t fl = strlen(fns[f]);
+                if (at + fl >= len || memcmp(text + at, fns[f], fl)) continue;
+                if (f == 2 && at > 0 && (isalnum((unsigned char)text[at - 1]) || text[at - 1] == '_')) continue;   /* `link(` of another name (asLink, hasLink) */
+                q = at + fl;
+                while (q < len && (text[q] == ' ' || text[q] == '\t')) q++;
+                if (q >= len || (text[q] != '"' && text[q] != '\'')) break;
+                for (e = q + 1; e < len && text[e] != text[q] && text[e] != '\n'; e++) if (text[e] == '\\') e++;
+                if (e >= len || text[e] != text[q]) break;
+                {
+                    char *nw = f == 1 ? base_new_folder(m, text + q + 1, e - q - 1) : base_new_name(m, text + q + 1, e - q - 1);
+                    if (nw && edit_add(&ed, q + 1, e, nw) == 0) nl++;
+                }
+                at = e;
+                break;
+            }
+        }
+        if (ed.n) {
+            if (write) {
+                size_t olen = 0;
+                char *out = apply_edits(text, len, &ed, &olen);
+                if (!out || io->write(io->user, s_new, out, olen) != 0) report->failed++;
+                free(out);
+            }
+            {
+                char **np2 = realloc(report->paths, (report->n + 1) * sizeof *np2);
+                size_t *nlk = realloc(report->links, (report->n + 1) * sizeof *nlk);
+                if (np2) report->paths = np2;
+                if (nlk) report->links = nlk;
+                if (np2 && nlk) { report->paths[report->n] = ex_strdup(s_new); report->links[report->n] = nl; report->n++; report->total_links += nl; }
+            }
+        }
+        edits_free(&ed);
+        free(text);
+    }
+    for (i = 0; i < np; i++) free(paths[i]);
+    free(paths);
+    return 0;
+}
+
 static int rename_impl(ExIndex *r, const ExNoteIO *io, const ExMove *moves, size_t n, ExRenameReport *report, int write, int retarget) {
     Moved m;
     sqlite3_stmt *st;
@@ -483,6 +593,7 @@ static int rename_impl(ExIndex *r, const ExNoteIO *io, const ExMove *moves, size
         edits_free(&ed);
     }
     if (canvas_pass(r, io, &m, report, write) != 0) rc = -1;
+    if (!retarget && base_pass(r, io, &m, report, write) != 0) rc = -1;
     for (i = 0; i < nsrc; i++) free(source_old[i]);
     free(sources);
     free(m.ids); free(m.from); free(m.to);

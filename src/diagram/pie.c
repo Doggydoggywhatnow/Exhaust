@@ -94,15 +94,46 @@ int dg_pie(ExDiagram *d, DgLines *L, const char *first, size_t flen) {
             }
             a += span;
         }
-        lx = cx + R + 2.0f; ly = cy - ((float)ns * 1.7f) / 2.0f + 0.85f;
-        for (i = 0; i < ns; i++) {
-            char buf[256];
-            float tw;
-            if (show) snprintf(buf, sizeof buf, "%s [%g]", s[i].label, s[i].v); else snprintf(buf, sizeof buf, "%s", s[i].label);
-            dg_box(d, EXD_RECT, lx, ly - 0.55f + (float)i * 1.7f, 1.1f, 1.1f, EXD_C_CAT + i % 13, EXD_C_CAT + i % 13);
-            dg_label(d, lx + 1.7f, ly + (float)i * 1.7f, buf, strlen(buf), 1, 1.0f, EXD_C_TEXT, 0);
-            dg_text_size(d, buf, strlen(buf), 1.0f, &tw, NULL);
-            if (tw + 1.7f > legend_w) legend_w = tw + 1.7f;
+        {   /* the legend: an entry longer than 18 em is broken between words onto more lines (ISSUES 68: one long name made the whole chart wide, and then small) */
+            char (*bufs)[400] = calloc((size_t)ns, sizeof *bufs);
+            int *lines = calloc((size_t)ns, sizeof *lines);
+            float total_h = 0, y;
+            if (!bufs || !lines) { free(bufs); free(lines); dg_fail(d, "out of memory"); goto done; }
+            for (i = 0; i < ns; i++) {
+                char raw[400];
+                size_t r0 = 0, o = 0, line_start = 0, n2;
+                if (show) snprintf(raw, sizeof raw, "%s [%g]", s[i].label, s[i].v); else snprintf(raw, sizeof raw, "%s", s[i].label);
+                n2 = strlen(raw);
+                lines[i] = 1;
+                while (r0 < n2 && o + 2 < sizeof bufs[i]) {   /* word by word: a word that would pass 18 em starts a line */
+                    size_t we = r0;
+                    float tw;
+                    while (we < n2 && raw[we] != ' ') we++;
+                    if (o > line_start) {
+                        char tmp[400];
+                        size_t tl = o - line_start;
+                        memcpy(tmp, bufs[i] + line_start, tl); tmp[tl] = ' '; memcpy(tmp + tl + 1, raw + r0, we - r0);
+                        dg_text_size(d, tmp, tl + 1 + (we - r0), 1.0f, &tw, NULL);
+                        if (tw > 18.0f) { bufs[i][o++] = '\n'; line_start = o; lines[i]++; } else bufs[i][o++] = ' ';
+                    }
+                    if (o + (we - r0) + 1 >= sizeof bufs[i]) break;
+                    memcpy(bufs[i] + o, raw + r0, we - r0); o += we - r0;
+                    r0 = we;
+                    while (r0 < n2 && raw[r0] == ' ') r0++;
+                }
+                bufs[i][o] = 0;
+                total_h += lines[i] > 1 ? (float)lines[i] * 1.25f + 0.45f : 1.7f;
+            }
+            lx = cx + R + 2.0f; ly = cy - total_h / 2.0f + 0.85f;
+            for (i = 0, y = ly; i < ns; i++) {
+                float tw, step = lines[i] > 1 ? (float)lines[i] * 1.25f + 0.45f : 1.7f;
+                dg_box(d, EXD_RECT, lx, y - 0.55f, 1.1f, 1.1f, EXD_C_CAT + i % 13, EXD_C_CAT + i % 13);
+                dg_label(d, lx + 1.7f, y, bufs[i], strlen(bufs[i]), 1, 1.0f, EXD_C_TEXT, 0);
+                dg_text_size(d, bufs[i], strlen(bufs[i]), 1.0f, &tw, NULL);
+                if (tw + 1.7f > legend_w) legend_w = tw + 1.7f;
+                y += step;
+            }
+            free(bufs); free(lines);
         }
         (void)legend_w;
     }

@@ -1,0 +1,109 @@
+title: back returns to a note whose tab was closed with the headings that were folded in it still folded (ISSUES 120 f)
+open: Home.md
+file: Home.md
+| # Section
+| Filler line 0 of the folded section.
+| Filler line 1 of the folded section.
+| Filler line 2 of the folded section.
+| Filler line 3 of the folded section.
+| Filler line 4 of the folded section.
+| Filler line 5 of the folded section.
+| Filler line 6 of the folded section.
+| Filler line 7 of the folded section.
+| Filler line 8 of the folded section.
+| Filler line 9 of the folded section.
+| Filler line 10 of the folded section.
+| Filler line 11 of the folded section.
+| Filler line 12 of the folded section.
+| Filler line 13 of the folded section.
+| Filler line 14 of the folded section.
+| Filler line 15 of the folded section.
+| Filler line 16 of the folded section.
+| Filler line 17 of the folded section.
+| Filler line 18 of the folded section.
+| Filler line 19 of the folded section.
+| Filler line 20 of the folded section.
+| Filler line 21 of the folded section.
+| Filler line 22 of the folded section.
+| Filler line 23 of the folded section.
+| Filler line 24 of the folded section.
+| Filler line 25 of the folded section.
+| Filler line 26 of the folded section.
+| Filler line 27 of the folded section.
+| Filler line 28 of the folded section.
+| Filler line 29 of the folded section.
+| Filler line 30 of the folded section.
+| Filler line 31 of the folded section.
+| Filler line 32 of the folded section.
+| Filler line 33 of the folded section.
+| Filler line 34 of the folded section.
+| Filler line 35 of the folded section.
+| Filler line 36 of the folded section.
+| Filler line 37 of the folded section.
+| Filler line 38 of the folded section.
+| Filler line 39 of the folded section.
+| Filler line 40 of the folded section.
+| Filler line 41 of the folded section.
+| Filler line 42 of the folded section.
+| Filler line 43 of the folded section.
+| Filler line 44 of the folded section.
+| Filler line 45 of the folded section.
+| Filler line 46 of the folded section.
+| Filler line 47 of the folded section.
+| Filler line 48 of the folded section.
+| Filler line 49 of the folded section.
+| Filler line 50 of the folded section.
+| Filler line 51 of the folded section.
+| Filler line 52 of the folded section.
+| Filler line 53 of the folded section.
+| Filler line 54 of the folded section.
+| Filler line 55 of the folded section.
+| Filler line 56 of the folded section.
+| Filler line 57 of the folded section.
+| Filler line 58 of the folded section.
+| Filler line 59 of the folded section.
+| Filler line 60 of the folded section.
+| Filler line 61 of the folded section.
+| Filler line 62 of the folded section.
+| Filler line 63 of the folded section.
+| Filler line 64 of the folded section.
+| Filler line 65 of the folded section.
+| Filler line 66 of the folded section.
+| Filler line 67 of the folded section.
+| Filler line 68 of the folded section.
+| Filler line 69 of the folded section.
+| Filler line 70 of the folded section.
+| Filler line 71 of the folded section.
+| Filler line 72 of the folded section.
+| Filler line 73 of the folded section.
+| Filler line 74 of the folded section.
+| Filler line 75 of the folded section.
+| Filler line 76 of the folded section.
+| Filler line 77 of the folded section.
+| Filler line 78 of the folded section.
+| Filler line 79 of the folded section.
+| # End
+| Go to [[Alpha]] from the end.
+file: Alpha.md
+| Alpha text.
+script:
+wait-for edit:Home.md 5000
+# the caret is on the first line, the heading: fold it, so the link at the end comes on screen
+key mod+p
+within 2000 expect list-item:~Settings
+type "toggle fold on the current line"
+within 2000 expect "list-item:~Toggle fold on the current line"
+key enter
+wait 300
+click-text edit:Home.md Alpha
+within 2000 expect-path Alpha.md
+# the link opened a tab of its own: close Home's tab, so back has to make the tab again from the pane's history
+click "~Close Home"
+within 2000 expect-not "~Close Home"
+click "Navigate back"
+within 2000 expect-path Home.md
+wait-for edit:Home.md 3000
+wait 300
+# still folded: the link at the end is on screen and a click follows it again
+click-text edit:Home.md Alpha
+within 2000 expect-path Alpha.md

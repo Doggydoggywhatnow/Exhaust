@@ -80,7 +80,12 @@ void ex_ws_history_visit(ExWorkspace *ws, ExId group, const char *path, const ch
     if (cur) {                                                      /* leaving it: its cursor and scroll are what the tab holds now, if the tab is still there */
         for (i = 0; i < ws->ntabs; i++) {
             const ExTab *t = &ws->tabs[i];
-            if (t->group == group && !strcmp(t->path, cur->path) && !strcmp(t->view, cur->view)) { cur->line = t->cursor_line; cur->column = t->cursor_column; cur->scroll = t->scroll_y; break; }
+            if (t->group == group && !strcmp(t->path, cur->path) && !strcmp(t->view, cur->view)) {
+                char *f = dup_str(t->folds ? t->folds : ""), *k = dup_str(t->fold_keys ? t->fold_keys : "");   /* and its folds (ISSUES 120 f) */
+                cur->line = t->cursor_line; cur->column = t->cursor_column; cur->scroll = t->scroll_y;
+                if (f && k) { free(cur->folds); free(cur->fold_keys); cur->folds = f; cur->fold_keys = k; } else { free(f); free(k); }
+                break;
+            }
         }
     }
     for (i = nd->nhist; cur && i > (size_t)nd->hpos + 1; i--) free_place(&nd->hist[i - 1]);   /* what was ahead is gone */
@@ -93,7 +98,8 @@ void ex_ws_history_visit(ExWorkspace *ws, ExId group, const char *path, const ch
     }
     nd->hist[nd->nhist].path = dup_str(path); nd->hist[nd->nhist].view = dup_str(view);
     nd->hist[nd->nhist].line = nd->hist[nd->nhist].column = 0; nd->hist[nd->nhist].scroll = 0.0f;
-    if (!nd->hist[nd->nhist].path || !nd->hist[nd->nhist].view) { free_place(&nd->hist[nd->nhist]); return; }
+    nd->hist[nd->nhist].folds = dup_str(""); nd->hist[nd->nhist].fold_keys = dup_str("");
+    if (!nd->hist[nd->nhist].path || !nd->hist[nd->nhist].view || !nd->hist[nd->nhist].folds || !nd->hist[nd->nhist].fold_keys) { free_place(&nd->hist[nd->nhist]); return; }
     nd->nhist++;
     if (nd->nhist > EX_HISTORY_MAX) {                               /* the oldest goes */
         free_place(&nd->hist[0]);
@@ -102,6 +108,28 @@ void ex_ws_history_visit(ExWorkspace *ws, ExId group, const char *path, const ch
     }
     nd->hpos = (int)nd->nhist - 1;
     touch(ws);
+}
+
+static char *clean_list(const char *in, int numbers, size_t max);
+void ex_ws_history_keep(ExWorkspace *ws, ExId group, const char *path, const char *view, int line, int column, float scroll, const char *folds, const char *fold_keys) {
+    Node *nd = group_node(ws, group);
+    ExPlace *cur;
+    if (!nd || !nd->nhist || nd->hpos < 0 || (size_t)nd->hpos >= nd->nhist || !path || !view) return;
+    cur = &nd->hist[nd->hpos];
+    if (strcmp(cur->path, path) != 0 || strcmp(cur->view, view) != 0) return;
+    if (line < 0) line = 0;
+    if (column < 0) column = 0;
+    if (cur->line != line || cur->column != column || cur->scroll != scroll) { cur->line = line; cur->column = column; cur->scroll = scroll; touch(ws); }
+    if (strcmp(cur->folds ? cur->folds : "", folds ? folds : "") != 0) {    /* compared first: this runs once a frame and seldom changes */
+        char *f = clean_list(folds, 1, 1000);
+        if (f && strcmp(f, cur->folds ? cur->folds : "") != 0) { free(cur->folds); cur->folds = f; f = NULL; touch(ws); }
+        free(f);
+    }
+    if (strcmp(cur->fold_keys ? cur->fold_keys : "", fold_keys ? fold_keys : "") != 0) {
+        char *k = clean_list(fold_keys, 2, 1000);
+        if (k && strcmp(k, cur->fold_keys ? cur->fold_keys : "") != 0) { free(cur->fold_keys); cur->fold_keys = k; k = NULL; touch(ws); }
+        free(k);
+    }
 }
 
 size_t ex_ws_history_count(const ExWorkspace *ws, ExId group) { Node *nd = group_node(ws, group); return nd ? nd->nhist : 0; }
@@ -180,7 +208,7 @@ static Node *new_node(ExWorkspace *ws, ExNodeKind kind) {
     return nd;
 }
 
-static void free_place(ExPlace *p) { free(p->path); free(p->view); p->path = p->view = NULL; }
+static void free_place(ExPlace *p) { free(p->path); free(p->view); free(p->folds); free(p->fold_keys); p->path = p->view = p->folds = p->fold_keys = NULL; }
 static void free_node_data(Node *nd) {
     size_t i;
     free(nd->kids); free(nd->ratios); free(nd->tabs); free(nd->linked);
@@ -948,11 +976,18 @@ static void write_node(const ExWorkspace *ws, ExIni *ini, ExId id) {
         if (nd->nhist) {                                                    /* the pane's history (5d) */
             ex_ini_set_int(ini, sec, "history_pos", nd->hpos);
             for (i = 0; i < nd->nhist; i++) {
-                char key[24], val[2200], ep[1000], ev[300];
+                char key[24], ep[1000], ev[300], *val;
+                const char *fo = nd->hist[i].folds ? nd->hist[i].folds : "", *fk = nd->hist[i].fold_keys ? nd->hist[i].fold_keys : "";
+                size_t cap = 1400 + strlen(fo) + strlen(fk);
                 snprintf(key, sizeof key, "history_%u", (unsigned)i);
                 enc_field(nd->hist[i].path, ep, sizeof ep); enc_field(nd->hist[i].view, ev, sizeof ev);
-                snprintf(val, sizeof val, "%s|%s|%d|%d|%.1f", ep, ev, nd->hist[i].line, nd->hist[i].column, (double)nd->hist[i].scroll);
+                val = malloc(cap);
+                if (!val) continue;
+                /* the folds (ISSUES 120 f) are two fields more; a version that reads five fields reads the scroll from the fifth and ignores the rest */
+                if (fo[0]) snprintf(val, cap, "%s|%s|%d|%d|%.1f|%s|%s", ep, ev, nd->hist[i].line, nd->hist[i].column, (double)nd->hist[i].scroll, fo, fk);
+                else snprintf(val, cap, "%s|%s|%d|%d|%.1f", ep, ev, nd->hist[i].line, nd->hist[i].column, (double)nd->hist[i].scroll);
                 ex_ini_set(ini, sec, key, val);
+                free(val);
             }
         }
     }
@@ -1279,29 +1314,33 @@ int ex_ws_deserialize(ExWorkspace *ws, const char *text, size_t len) {
         {                                                                   /* the pane's history (5d): bad entries are skipped */
             size_t k;
             for (k = 0; k < EX_HISTORY_MAX; k++) {
-                char key[24], val[900], *f[5];
+                char key[24], *val, *f[7];
                 const char *v;
                 int nf = 0;
                 char *c;
                 snprintf(key, sizeof key, "history_%u", (unsigned)k);
                 v = ex_ini_get(ini, sec, key);
                 if (!v) break;
-                snprintf(val, sizeof val, "%s", v);
-                for (c = val, f[nf++] = c; *c && nf < 5; c++) if (*c == '|') { *c = 0; f[nf++] = c + 1; }
-                if (nf != 5 || !f[1][0]) continue;
+                if (strlen(v) > 40000 || !(val = dup_str(v))) continue;
+                for (c = val, f[nf++] = c; *c && nf < 7; c++) if (*c == '|') { *c = 0; f[nf++] = c + 1; }
+                if ((nf != 5 && nf != 7) || !f[1][0]) { free(val); continue; }
                 if (g->nhist == g->caphist) {
                     size_t nc = g->caphist ? g->caphist * 2 : 8;
                     ExPlace *np = realloc(g->hist, nc * sizeof *np);
-                    if (!np) break;
+                    if (!np) { free(val); break; }
                     g->hist = np; g->caphist = nc;
                 }
                 dec_field(f[0]); dec_field(f[1]);
                 g->hist[g->nhist].path = dup_str(f[0]); g->hist[g->nhist].view = dup_str(f[1]);
                 g->hist[g->nhist].line = atoi(f[2]); g->hist[g->nhist].column = atoi(f[3]); g->hist[g->nhist].scroll = (float)atof(f[4]);
+                g->hist[g->nhist].folds = clean_list(nf == 7 ? f[5] : "", 1, 1000);          /* (ISSUES 120 f) */
+                g->hist[g->nhist].fold_keys = clean_list(nf == 7 ? f[6] : "", 2, 1000);
+                free(val);
                 if (g->hist[g->nhist].line < 0) g->hist[g->nhist].line = 0;
                 if (g->hist[g->nhist].column < 0) g->hist[g->nhist].column = 0;
-                if (!g->hist[g->nhist].path || !g->hist[g->nhist].view) { free_place(&g->hist[g->nhist]); break; }
+                if (!g->hist[g->nhist].path || !g->hist[g->nhist].view || !g->hist[g->nhist].folds || !g->hist[g->nhist].fold_keys) { free_place(&g->hist[g->nhist]); break; }
                 g->nhist++;
+                continue;
             }
             g->hpos = (int)ex_ini_get_int(ini, sec, "history_pos", (long long)g->nhist - 1);
             if (g->hpos < 0 || (size_t)g->hpos >= g->nhist) g->hpos = (int)g->nhist - 1;

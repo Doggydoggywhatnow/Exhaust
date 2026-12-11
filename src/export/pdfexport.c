@@ -1021,10 +1021,12 @@ static void draw_math(Ctx *c, const Pg *g, const Item *it) {
     float bx = px(g, it->x), by = py(g, it->y) + it->base_y;
     if (pf < 0) return;
     for (i = 0; i < n; i++) {
+        ExPdfColor ic = col;
+        if (mi[i].color) { ic.r = (float)((mi[i].color >> 16) & 255) / 255.0f; ic.g = (float)((mi[i].color >> 8) & 255) / 255.0f; ic.b = (float)(mi[i].color & 255) / 255.0f; }   /* \color */
         if (mi[i].kind == EX_MATH_GLYPH) {
             uint32_t gl = mi[i].glyph, cp = 0;
-            ex_pdfw_text(c->doc, pf, it->size * mi[i].a, bx + mi[i].x * it->size, by + mi[i].y * it->size, &gl, &cp, 1, col);
-        } else ex_pdfw_rect(c->doc, bx + mi[i].x * it->size, by + mi[i].y * it->size, mi[i].a * it->size, mi[i].b * it->size, 0, &col, NULL, 0);
+            ex_pdfw_text(c->doc, pf, it->size * mi[i].a, bx + mi[i].x * it->size, by + mi[i].y * it->size, &gl, &cp, 1, ic);
+        } else ex_pdfw_rect(c->doc, bx + mi[i].x * it->size, by + mi[i].y * it->size, mi[i].a * it->size, mi[i].b * it->size, 0, &ic, NULL, 0);
     }
 }
 

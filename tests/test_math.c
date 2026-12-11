@@ -302,6 +302,25 @@ static void test_structure(void) {
         ex_math_free(e); ex_math_free(t); ex_math_free(ts); ex_math_free(nt); ex_math_free(nn); ex_math_free(a1);
     }
 
+    /* ISSUES 66: \color holds to the end of its group, \textcolor colors its argument; named and #rrggbb colors */
+    {
+        ExMath *all = lay("\\color{red} a + b", 0), *one = lay("a \\textcolor{blue}{b} c", 0), *grp = lay("{\\color{#00ff00} a} b", 0), *fr = lay("\\color{red}\\frac{a}{b}", 0);
+        CHECK(all && one && grp && fr && !ex_math_error(all) && !ex_math_error(one) && !ex_math_error(grp) && !ex_math_error(fr));
+        if (all && one && grp && fr) {
+            size_t n, k;
+            const ExMathItem *it = ex_math_items(all, &n);
+            CHECK(n == 3);
+            for (k = 0; k < n; k++) CHECK(it[k].color == (0xFF000000u | 0xE53935u));
+            it = ex_math_items(one, &n);
+            CHECK(n == 3 && it[0].color == 0 && it[1].color == (0xFF000000u | 0x1E66F5u) && it[2].color == 0);
+            it = ex_math_items(grp, &n);
+            CHECK(n == 2 && it[0].color == 0xFF00FF00u && it[1].color == 0);
+            it = ex_math_items(fr, &n);
+            for (k = 0; k < n; k++) CHECK(it[k].color == (0xFF000000u | 0xE53935u));   /* the fraction's rule too */
+        }
+        ex_math_free(all); ex_math_free(one); ex_math_free(grp); ex_math_free(fr);
+    }
+
     /* ISSUES 66: align, gather, equation and array */
     {
         ExMath *al = lay("\\begin{align} a &= b + c \\\\ dd &= e \\end{align}", 1), *ga = lay("\\begin{gather} a = b \\\\ ccccc \\end{gather}", 1), *eq = lay("\\begin{equation*} \\frac{a}{b} \\end{equation*}", 1);
@@ -423,7 +442,7 @@ static void test_structure(void) {
 /* Input that cannot be laid out gives the source as text, flagged. */
 static void test_errors(void) {
     static const char *const bad[] = { "\\frac{1", "\\unknowncommand", "x^", "{", "}", "\\left(", "\\left( x \\right", "\\begin{foo} x \\end{foo}", "\\begin{matrix} a \\end{pmatrix}",
-        "\\sqrt", "\\frac{1}", "a & b", "\\\\", "\\end{matrix}", "\\right)", "x_", "\\limits", "\\not", "\\overbrace", "\\xrightarrow[a", "\\substack", "\\substack{a \\\\ b", "\\boxed", "\\begin{array}{lqr} a \\end{array}", "\\begin{array} a \\end{array}", "\\begin{align} a \\end{gather}", "\\tag", "\\tag{1", NULL };
+        "\\sqrt", "\\frac{1}", "a & b", "\\\\", "\\end{matrix}", "\\right)", "x_", "\\limits", "\\not", "\\overbrace", "\\xrightarrow[a", "\\substack", "\\substack{a \\\\ b", "\\boxed", "\\begin{array}{lqr} a \\end{array}", "\\begin{array} a \\end{array}", "\\begin{align} a \\end{gather}", "\\tag", "\\tag{1", "\\color{nosuchcolor} x", "\\textcolor{red}", NULL };
     size_t i;
     char *big, *deep;
     ExMath *m;

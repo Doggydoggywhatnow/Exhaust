@@ -2412,8 +2412,19 @@ static void pe_sug_pick(ExEditor *e, size_t i) {
 }
 
 /* Opens the box of the value of row `row` (0 .. n-1; n is the Add row, whose box takes a name). A checkbox is toggled instead. Returns 1 if something was done. */
+static void pe_layout(ExEditor *e, ExRenderer *r, size_t bi, float *x, float *y, float *w, float *h);
+/* The box opened at the edge of the view is scrolled into it (ISSUES 107 e): its bottom, or its top if it is taller than the view. */
+static void pe_reveal(ExEditor *e, ExRenderer *r, size_t bi) {
+    float x, y, w, h, d = 0.0f;
+    if (!r || e->vh <= 0.0f) return;
+    pe_layout(e, r, bi, &x, &y, &w, &h);
+    if (h <= 0.0f) return;
+    if (y + h > e->vy + e->vh) d = y + h - (e->vy + e->vh);
+    if (y - d < e->vy) d = y - e->vy;                                       /* never past its top */
+    if (d != 0.0f) { ex_editor_scroll(e, d); pe_layout(e, r, bi, &x, &y, &w, &h); }
+}
+
 static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select_all) {
-    (void)r;
     int n = pinfo_get(e, bi), chips;
     char *text = NULL, *value = NULL;
     size_t tn;
@@ -2460,6 +2471,7 @@ static int pe_open(ExEditor *e, ExRenderer *r, size_t bi, size_t row, int select
         if (value) pe_item_add(e, value + a, strlen(value + a));
     }
     free(value);
+    pe_reveal(e, r, bi);
     return 1;
 }
 

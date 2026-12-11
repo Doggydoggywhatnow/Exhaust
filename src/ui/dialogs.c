@@ -15,6 +15,11 @@ void dialog_close(ExPanels *p) {
     p->dialog_doc = NULL; p->dialog_field = p->dialog_list = p->dialog_msg = NULL;
     p->dkind = D_NONE;
     free(p->palette); p->palette = NULL; p->npalette = 0;
+    {
+        size_t i;
+        for (i = 0; i < p->nchoice; i++) free(p->choice_labels[i]);
+        free(p->choice_labels); p->choice_labels = NULL; p->nchoice = 0;
+    }
 }
 
 void dialogs_free(ExPanels *p) { dialog_close(p); preview_hide(p); }
@@ -138,8 +143,89 @@ static void choice_activate(ExWidget *w, size_t row, void *u) {
     char key[100];
     if (r && r->muted) return;                                           /* a row whose label ends in "(later)" is shown muted and cannot be chosen */
     snprintf(key, sizeof key, "%s", r && r->key ? r->key : "");
+    if (r && r->id >= 0) row = (size_t)r->id;                             /* the row's index among the labels given (a filtered list shows fewer) */
     dialog_close(p);
     if (cb) cb(p, row, key, arg);
+}
+
+/* Does label have every word of q (ASCII case ignored)? */
+static int choice_matches(const char *label, const char *q) {
+    while (*q) {
+        const char *e, *h;
+        size_t n, k;
+        int found = 0;
+        while (*q == ' ') q++;
+        if (!*q) break;
+        for (e = q; *e && *e != ' '; e++) {}
+        n = (size_t)(e - q);
+        for (h = label; *h && !found; h++) {
+            for (k = 0; k < n && h[k]; k++) {
+                unsigned char a = (unsigned char)h[k], b = (unsigned char)q[k];
+                if (a >= 'A' && a <= 'Z') a = (unsigned char)(a + 32);
+                if (b >= 'A' && b <= 'Z') b = (unsigned char)(b + 32);
+                if (a != b) break;
+            }
+            if (k == n) found = 1;
+        }
+        if (!found) return 0;
+        q = e;
+    }
+    return 1;
+}
+
+static void choice_filter(ExPanels *p) {
+    char *q = field_text_of(p->dialog_doc);
+    size_t i;
+    if (!q) return;
+    ex_list_clear(p->dialog_list);
+    for (i = 0; i < p->nchoice; i++) {
+        ExListRow r;
+        if (!choice_matches(p->choice_labels[i], q)) continue;
+        memset(&r, 0, sizeof r);
+        r.text = p->choice_labels[i]; r.key = p->choice_labels[i]; r.id = (int64_t)i; r.muted = strstr(p->choice_labels[i], "(later)") != NULL;
+        ex_list_add(p->dialog_list, &r);
+    }
+    ex_list_set_empty_text(p->dialog_list, "Nothing matches");
+    ex_list_select(p->dialog_list, 0);
+    free(q);
+}
+
+static int choice_key(ExWidget *w, ExKey key, int mods, void *u) {
+    ExPanels *p = u;
+    size_t sel = ex_list_selected(p->dialog_list), n = ex_list_count(p->dialog_list);
+    (void)w; (void)mods;
+    if (key == EX_KEY_ESCAPE) { dialog_close(p); return 1; }
+    if (key == EX_KEY_UP) { if (sel > 0) ex_list_select(p->dialog_list, sel - 1); return 1; }
+    if (key == EX_KEY_DOWN) { if (sel + 1 < n) ex_list_select(p->dialog_list, sel + 1); return 1; }
+    if (key == EX_KEY_ENTER) { if (sel < n) choice_activate(p->dialog_list, sel, p); return 1; }
+    return 0;
+}
+
+void dialog_choice_search(ExPanels *p, const char *title, const char **labels, size_t n, void (*cb)(ExPanels *, size_t, const char *, void *), void *arg) {
+    ExWidget *box, *row;
+    ExListHandlers h;
+    size_t i;
+    dialog_close(p);
+    preview_hide(p);
+    p->choice_labels = calloc(n ? n : 1, sizeof *p->choice_labels);
+    if (!p->choice_labels) return;
+    for (i = 0; i < n; i++) { p->choice_labels[i] = dup_s(labels[i] ? labels[i] : ""); if (!p->choice_labels[i]) break; }
+    p->nchoice = i;
+    box = frame(p, title, 520);
+    p->dialog_doc = ex_doc_create("", 0);
+    p->dialog_field = make_field(p, p->dialog_doc, "Search", choice_key, p);
+    ex_widget_add(box, p->dialog_field);
+    p->dialog_list = ex_widget_list(p->ui, title);
+    p->dialog_list->height = ex_size_px(p->ui, 26.0f * 10 + 8);
+    memset(&h, 0, sizeof h); h.activate = choice_activate; h.user = p; h.single_click = 1;
+    ex_list_set_handlers(p->dialog_list, &h);
+    ex_widget_add(box, p->dialog_list);
+    row = dlg_buttons(p, box);
+    ex_widget_add(row, make_button(p, "Cancel", "Cancel", on_cancel));
+    p->dkind = D_CHOICE; p->on_choice = cb; p->dialog_arg = arg;
+    choice_filter(p);
+    p->choice_seen = ex_doc_version(p->dialog_doc);
+    ex_ui_set_focus(p->ui, p->dialog_field);
 }
 
 void dialog_choice(ExPanels *p, const char *title, const char **labels, size_t n, size_t selected, void (*cb)(ExPanels *, size_t, const char *, void *), void *arg) {
@@ -151,7 +237,7 @@ void dialog_choice(ExPanels *p, const char *title, const char **labels, size_t n
     box = frame(p, title, 460);
     p->dialog_list = ex_widget_list(p->ui, title);
     p->dialog_list->height = ex_size_px(p->ui, 26.0f * (float)(n < 10 ? n : 10) + 8);
-    for (i = 0; i < n; i++) { ExListRow r; memset(&r, 0, sizeof r); r.text = labels[i]; r.key = labels[i]; r.muted = strstr(labels[i], "(later)") != NULL; ex_list_add(p->dialog_list, &r); }
+    for (i = 0; i < n; i++) { ExListRow r; memset(&r, 0, sizeof r); r.text = labels[i]; r.key = labels[i]; r.id = (int64_t)i; r.muted = strstr(labels[i], "(later)") != NULL; ex_list_add(p->dialog_list, &r); }
     ex_list_select(p->dialog_list, selected);
     memset(&h, 0, sizeof h); h.activate = choice_activate; h.user = p; h.single_click = 1;
     ex_list_set_handlers(p->dialog_list, &h);
@@ -340,6 +426,10 @@ static unsigned long g_dialog_seen;
 
 void dialog_refresh(ExPanels *p) {
     char *q;
+    if (p->dkind == D_CHOICE && p->dialog_doc && p->dialog_list && p->choice_labels) {   /* a choice with a search field: filtered when the text changes */
+        if (ex_doc_version(p->dialog_doc) != p->choice_seen) { p->choice_seen = ex_doc_version(p->dialog_doc); choice_filter(p); }
+        return;
+    }
     if (!p->dialog_doc || (p->dkind != D_SWITCHER && p->dkind != D_PALETTE)) return;
     if (ex_doc_version(p->dialog_doc) == g_dialog_seen && p->dialog_list && ex_list_count(p->dialog_list) > 0) return;
     g_dialog_seen = ex_doc_version(p->dialog_doc);

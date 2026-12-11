@@ -57,6 +57,7 @@ typedef struct Ctx {
     float k[80];
     const char *p, *end;
     int err, depth, term, alpha;
+    uint32_t color;          /* \color in force: 0 none, else 0xFF000000 | rgb (ISSUES 66) */
 } Ctx;
 
 /* ---- symbols ---- */
@@ -184,7 +185,7 @@ static void bx_shift(Ctx *C, Box *b, float dx, float dy) {
 static void bx_rule(Ctx *C, Box *b, float x, float y, float w, float h) {
     if (!pool_reserve(C, 1)) return;
     if (b->e != C->n) { Box t = bx_empty(C); bx_append(C, &t, b, 0, 0); t.w = b->w; t.h = b->h; t.d = b->d; t.ital = b->ital; t.attach = b->attach; *b = t; if (C->err) return; if (!pool_reserve(C, 1)) return; }
-    C->pool[C->n].kind = EX_MATH_RULE; C->pool[C->n].glyph = 0;
+    C->pool[C->n].kind = EX_MATH_RULE; C->pool[C->n].glyph = 0; C->pool[C->n].color = C->color;
     C->pool[C->n].x = x; C->pool[C->n].y = y; C->pool[C->n].a = w; C->pool[C->n].b = h;
     C->n++;
     b->e = C->n;
@@ -228,7 +229,7 @@ static Box bx_glyph(Ctx *C, uint32_t gid, float sc) {
     }
     if (pool_reserve(C, 1)) {
         ExMathItem *it = &C->pool[C->n++];
-        it->kind = EX_MATH_GLYPH; it->glyph = gid; it->x = 0; it->y = 0; it->a = sc; it->b = 0;
+        it->kind = EX_MATH_GLYPH; it->glyph = gid; it->x = 0; it->y = 0; it->a = sc; it->b = 0; it->color = C->color;
         b.e = C->n;
     }
     return b;
@@ -789,6 +790,27 @@ static Box make_not(Ctx *C, Box base, float sc) {
     return r;
 }
 
+/* A color of \color{...} and \textcolor{...}{...}: a name of the ones TeX's xcolor and MathJax know best, #rrggbb or rrggbb; 0 for none. */
+static uint32_t color_spec(const char *s) {
+    static const struct { const char *n; uint32_t rgb; } names[] = {
+        {"black", 0x000000}, {"white", 0xFFFFFF}, {"red", 0xE53935}, {"green", 0x2E9E44}, {"blue", 0x1E66F5}, {"cyan", 0x00ACC1}, {"magenta", 0xD81B9A},
+        {"yellow", 0xE3B505}, {"orange", 0xF57C00}, {"purple", 0x8E44AD}, {"violet", 0x8E44AD}, {"brown", 0x8D5524}, {"pink", 0xEC6FA5}, {"gray", 0x888888},
+        {"grey", 0x888888}, {"lime", 0x7CB342}, {"olive", 0x808000}, {"teal", 0x00897B}, {"darkgray", 0x555555}, {"lightgray", 0xBBBBBB}, {"navy", 0x1A237E},
+    };
+    size_t i, n;
+    while (*s == ' ') s++;
+    if (*s == '#') s++;
+    n = strlen(s);
+    while (n && s[n - 1] == ' ') n--;
+    if (n == 6) {
+        uint32_t v = 0;
+        for (i = 0; i < 6 && isxdigit((unsigned char)s[i]); i++) v = v * 16 + (uint32_t)(isdigit((unsigned char)s[i]) ? s[i] - '0' : (tolower((unsigned char)s[i]) - 'a' + 10));
+        if (i == 6) return 0xFF000000u | v;
+    }
+    for (i = 0; i < sizeof names / sizeof names[0]; i++) if (strlen(names[i].n) == n && !strncmp(names[i].n, s, n)) return 0xFF000000u | names[i].rgb;
+    return 0;
+}
+
 /* \boxed{x}: x in a frame of rules as thick as a fraction's, 0.3 em from it (ISSUES 66) */
 static Box make_boxed(Ctx *C, int st) {
     float sc = style_scale(C, st), t = K(C, HB_OT_MATH_CONSTANT_FRACTION_RULE_THICKNESS) * sc, pad = 0.3f * sc, w, top, bot;
@@ -1273,6 +1295,22 @@ static int parse_nucleus(Ctx *C, int *st, Atom *out) {
             *out = atom_of(r, C_ORD); out->glue = 1;
             return 1;
         }
+        if (!strcmp(name, "color") || !strcmp(name, "textcolor")) {   /* \color{c}: the rest of the group in c; \textcolor{c}{x}: x in c (ISSUES 66) */
+            char spec[40];
+            uint32_t c;
+            if (!read_braced_name(C, spec, sizeof spec)) return 0;
+            if (!(c = color_spec(spec))) { C->err = 1; return 0; }
+            if (name[0] == 'c') { C->color = c; *out = atom_of(bx_space(C, 0.0f), C_ORD); out->glue = 1; return 1; }
+            {
+                uint32_t save = C->color;
+                Box b;
+                C->color = c;
+                b = parse_arg(C, *st);
+                C->color = save;
+                *out = atom_of(b, C_ORD);
+                return 1;
+            }
+        }
         if (!strcmp(name, "boxed")) { *out = atom_of(make_boxed(C, *st), C_ORD); return 1; }
         if (!strcmp(name, "substack")) { *out = atom_of(make_substack(C, *st), C_ORD); return 1; }
         if (!strcmp(name, "xrightarrow") || !strcmp(name, "xleftarrow")) { *out = atom_of(make_xarrow(C, *st, name[1] == 'l'), C_REL); return 1; }
@@ -1377,6 +1415,7 @@ static Box parse_atoms(Ctx *C, int st) {
     Box r;
     int cur = st;
     int save_alpha = C->alpha;
+    uint32_t save_color = C->color;                  /* \color holds to the end of its group */
     if (++C->depth > MAX_DEPTH) { C->err = 1; C->depth--; return bx_empty(C); }
     C->term = T_END;
     while (!C->err) {
@@ -1448,6 +1487,7 @@ static Box parse_atoms(Ctx *C, int st) {
     }
     free(atoms);
     C->alpha = save_alpha;
+    C->color = save_color;
     C->depth--;
     /* a closing brace is consumed here; & \\ and \end are consumed by the matrix code through the terminator */
     if (C->term == T_RBRACE && C->p < C->end && *C->p == '}') C->p++;

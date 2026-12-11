@@ -1,0 +1,33 @@
+title: the Appearance page lists the installed fonts with a search box, and the one chosen becomes the interface font (ISSUES 118 a)
+open: Home.md
+file: Home.md
+| Home
+file: .exhaust/settings.ini
+| [appearance]
+| future_key_from_a_newer_version = 7
+script:
+wait-for edit:Home.md 5000
+click Settings
+within 2000 expect button:Appearance
+click button:Appearance
+within 2000 expect "button:Choose the interface font from the list"
+# the font scan runs on a thread at start: the list opens once it is done
+wait 1500
+click "button:Choose the interface font from the list"
+within 5000 expect "list:Interface font"
+expect-focus "text-input:Search"
+within 2000 expect list-item
+type "zzzz no font has this name"
+within 2000 expect-not list-item
+key escape
+within 2000 expect-not "list:Interface font"
+expect-file-lacks .exhaust/settings.ini "font_interface"
+click "button:Choose the interface font from the list"
+within 5000 expect "list:Interface font"
+within 2000 expect list-item
+key enter
+within 2000 expect-not "list:Interface font"
+within 5000 expect-file-has .exhaust/settings.ini "font_interface = "
+expect-file-has .exhaust/settings.ini "future_key_from_a_newer_version = 7"
+# the page shows the font chosen
+within 2000 expect-value-lacks "text-input:Interface font" "Atkinson Hyperlegible"
