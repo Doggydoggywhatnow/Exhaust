@@ -54,6 +54,8 @@ ExId ex_ws_window_root(const ExWorkspace *ws, ExId window);
 ExId ex_ws_window_of_node(const ExWorkspace *ws, ExId node);
 void ex_ws_window_get_rect(const ExWorkspace *ws, ExId window, int *x, int *y, int *w, int *h, int *maximized);
 void ex_ws_window_set_rect(ExWorkspace *ws, ExId window, int x, int y, int w, int h, int maximized);
+/* Whether the rect was ever set with ex_ws_window_set_rect (the session's `placed`; ISSUES 52): the main window's default rect is not a place to restore. */
+int ex_ws_window_placed(const ExWorkspace *ws, ExId window);
 /* Moves a tab into a new pop-out window (in a group of its own). Returns the window, or 0. */
 ExId ex_ws_popout(ExWorkspace *ws, ExId tab);
 /* Closes a pop-out window; its tabs move to the active group of the main window. The main

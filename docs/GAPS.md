@@ -181,7 +181,7 @@ Gaps G4 and G19 are written out in full below (the owner asked for them to be ex
 
 ### G9. Window management
 
-- **Pop-out windows** have only tabs and panes: **no pane menu** (the three dots do nothing), no dialogs or page preview (a command that opens one shows it in the *main* window), **no find bar** (Ctrl+F opens it in the main window), no ribbon, sidebars or status bar; a tab **cannot be dragged from one window to another**; the main window's own place and size are **not restored**; a pop-out on a second screen was not tried (ISSUES 52, D10). Pictures are not shown in pop-outs (a texture belongs to one window: ISSUES 60).
+- **Pop-out windows** have only tabs and panes: **no pane menu** (the three dots do nothing), no dialogs or page preview (a command that opens one shows it in the *main* window), **no find bar** (Ctrl+F opens it in the main window), no ribbon, sidebars or status bar; a tab **cannot be dragged from one window to another**; the main window's own place and size are restored since 2026-12-11; a pop-out on a second screen was not tried (ISSUES 52, D10). Pictures are not shown in pop-outs (a texture belongs to one window: ISSUES 60).
 - **Stacked tabs** are remembered and saved but **drawn like ordinary tabs** (README, sub-slice 2c). Obsidian has a visual stacked mode.
 - **Move to right sidebar** is not in the tab menu, and `graph-view.open-graph-view` cannot target the right sidebar (ISSUES 44).
 - **Pane history** records every tab that becomes active, so closing a tab puts its neighbour in the history (ISSUES 40); *Copy path* in the pane menu copies the path from the vault only (ISSUES 41).

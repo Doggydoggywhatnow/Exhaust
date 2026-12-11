@@ -84,8 +84,15 @@ void finish_attached(ExPanels *p, QRes *r) {
 static void delete_confirmed(ExPanels *p, int button, void *arg) {
     const char *path = arg;
     const char *mode = ex_settings_get(p->in.settings, "files", "delete_attachments");
+    int folder = 0;
     if (button != 1) return;
-    if (ex_file_kind(path) == EX_KIND_MARKDOWN && mode && strcmp(mode, "never") != 0 && p->index_ready && p->in.host.flush_notes) {   /* a note: its attachments first (the index says which only it used) */
+    {   /* a folder: the files only its notes use, outside it (ISSUES 119 e) */
+        char abs[1400];
+        ExPathInfo info;
+        snprintf(abs, sizeof abs, "%s/%s", p->root, path);
+        folder = path[0] && ex_platform_path_info(abs, &info) == 0 && info.is_dir;
+    }
+    if ((ex_file_kind(path) == EX_KIND_MARKDOWN || folder) && mode && strcmp(mode, "never") != 0 && p->index_ready && p->in.host.flush_notes) {   /* a note: its attachments first (the index says which only it used) */
         QJob *j;
         p->in.host.flush_notes(p->in.host.user);
         delete_state_free(p);

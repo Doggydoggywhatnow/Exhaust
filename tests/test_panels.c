@@ -99,6 +99,14 @@ static void ask_confirm_cb(int button, void *arg) { (void)arg; g_ask_confirm = b
 static void ask_choice_cb(size_t index, void *arg) { (void)arg; g_ask_choice = (int)index; }
 static void h_query(void *u, const char *path, const char *text) { (void)u; (void)path; snprintf(g_expanded, sizeof g_expanded, "%s", text); }
 
+static ExWidget *label_text(ExWidget *w, const char *text) {          /* a label by the text it shows */
+    for (; w; w = w->next) {
+        ExWidget *r;
+        if (w->type == EX_WIDGET_LABEL && w->text && !strcmp(w->text, text)) return w;
+        if ((r = label_text(w->first_child, text)) != NULL) return r;
+    }
+    return NULL;
+}
 static ExWidget *find(ExWidget *w, ExWidgetType type, const char *name) {
     for (; w; w = w->next) {
         ExWidget *r;
@@ -860,6 +868,25 @@ int main(void) {
             ov = ex_panels_overlay(F.p);
             CHECK(menu_has(ov, "Duplicate row") && menu_has(ov, "Move row down") && !menu_has(ov, "Align center"));
             ex_panels_close_dialog(F.p);
+            /* ISSUES 100: the Format submenu makes the selected word bold, as the command does; one undo takes it back */
+            at_offset(ed, rr, cat + 1, &x, &y);                                     /* (it puts the caret there) */
+            { ExSel ws; ws.anchor = cat; ws.head = cat + 3; ex_doc_set_selections(doc, &ws, 1); }
+            menu_frame(eroot);
+            CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
+            ov = ex_panels_overlay(F.p);
+            CHECK(menu_has(ov, "Format"));
+            pick(ov, "", "Format");
+            ov = ex_panels_overlay(F.p);
+            CHECK(menu_has(ov, "Bold") && menu_has(ov, "Italic") && menu_has(ov, "Clear formatting"));
+            pick(ov, "", "Bold");
+            now = doc_text(doc);
+            CHECK(now && strstr(now, "**cat**") != NULL);
+            free(now);
+            CHECK(ex_doc_undo(doc));
+            now = doc_text(doc);
+            CHECK(now && strstr(now, "**cat**") == NULL && strstr(now, "cat") != NULL);
+            free(now);
+            menu_frame(eroot); menu_frame(eroot);
             at_offset(ed, rr, cat + 1, &x, &y);
             CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
             ov = ex_panels_overlay(F.p);
@@ -883,7 +910,7 @@ int main(void) {
         at_offset(ed, rr, link + 4, &x, &y);
         CHECK(ex_panels_editor_menu(F.p, eroot, ed, x, y, 1) == 1);
         ov = ex_panels_overlay(F.p);
-        CHECK(menu_has(ov, "Paste") && menu_has(ov, "Select all") && !menu_has(ov, "Open link") && !menu_has(ov, "Add to dictionary") && !menu_has(ov, "Insert table"));
+        CHECK(menu_has(ov, "Paste") && menu_has(ov, "Select all") && !menu_has(ov, "Open link") && !menu_has(ov, "Add to dictionary") && !menu_has(ov, "Insert table") && !menu_has(ov, "Format"));
         ex_panels_close_dialog(F.p);
 
         /* the reading view: link entries on a link, and Edit this note */
@@ -1138,6 +1165,19 @@ int main(void) {
         key(EX_KEY_ESCAPE, 0);
         pump(50);
         CHECK(g_ask_text_n == 1);                                                 /* Escape asks nothing of the application */
+        {   /* ISSUES 73: the last line of a question can be changed while it is open (the PDF export's progress), only by its own title */
+            ExWidget *lab;
+            ex_panels_ask_confirm(F.p, "Export to PDF", "Exporting \"Note\".\nPreparing the text...", "Cancel", NULL, NULL, ask_confirm_cb, NULL);
+            pump(50);
+            CHECK(ex_panels_set_dialog_line(F.p, "Export to PDF", "Page 3, 40% done") == 0);
+            CHECK(ex_panels_set_dialog_line(F.p, "Something else", "Nope") == -1);
+            pump(50);
+            ov = ex_panels_overlay(F.p);
+            lab = ov ? label_text(ov, "Page 3, 40% done") : NULL;
+            CHECK(lab != NULL && (!ov || !label_text(ov, "Preparing the text...")));
+            ex_panels_close_dialog(F.p);
+            CHECK(ex_panels_set_dialog_line(F.p, "Export to PDF", "Page 4") == -1);   /* no question open */
+        }
         ex_panels_ask_confirm(F.p, "Manage", "The layout.", "Cancel", "Replace", "Delete", ask_confirm_cb, NULL);
         pump(50);
         ov = ex_panels_overlay(F.p);

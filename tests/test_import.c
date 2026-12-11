@@ -248,6 +248,37 @@ int main(void) {
         CHECK(ex_import_run(EX_IMPORT_TEXT, S "/txt", V, &o, &rep, NULL) == 0 && rep.notes == 1);
         t = read_rel(V, "Imported/Plain.md"); CHECK(t && !strcmp(t, "just text\n\nmore")); free(t);
 
+        /* ISSUES 74: text that is not UTF-8 is converted: UTF-16 with its mark (both orders, a pair of surrogates), Windows-1252; UTF-8 stays byte for byte */
+        {
+            static const unsigned char le[] = { 0xFF, 0xFE, 'C', 0, 'a', 0, 'f', 0, 0xE9, 0, ' ', 0, 0x3D, 0xD8, 0x00, 0xDE, '\n', 0 };   /* "Café 😀\n" */
+            static const unsigned char be[] = { 0xFE, 0xFF, 0, 'O', 0, 'k', 0x20, 0x14 };                                             /* "Ok—" */
+            static const unsigned char w1252[] = { 'n', 'a', 0xEF, 'v', 'e', ' ', 0x93, 'q', 0x94, ' ', 0x80, '5' };                  /* naïve “q” €5 */
+            char p[600];
+            FILE *f;
+            char *u;
+            size_t ul = 0;
+            int from = -1;
+            snprintf(p, sizeof p, "%s/le.txt", S "/enc"); ex_platform_make_dirs(S "/enc");
+            f = fopen(p, "wb"); if (f) { fwrite(le, 1, sizeof le, f); fclose(f); }
+            snprintf(p, sizeof p, "%s/be.txt", S "/enc"); f = fopen(p, "wb"); if (f) { fwrite(be, 1, sizeof be, f); fclose(f); }
+            snprintf(p, sizeof p, "%s/w.txt", S "/enc"); f = fopen(p, "wb"); if (f) { fwrite(w1252, 1, sizeof w1252, f); fclose(f); }
+            write_str(S "/enc", "u.txt", "\xEF\xBB\xBF" "already UTF-8: \xC3\xA9");
+            CHECK(ex_import_run(EX_IMPORT_TEXT, S "/enc", V, &o, &rep, NULL) == 0 && rep.notes == 4 && rep.converted == 3);
+            t = read_rel(V, "Imported/le.md"); CHECK(t && !strcmp(t, "Caf\xC3\xA9 \xF0\x9F\x98\x80\n")); free(t);
+            t = read_rel(V, "Imported/be.md"); CHECK(t && !strcmp(t, "Ok\xE2\x80\x94")); free(t);
+            t = read_rel(V, "Imported/w.md"); CHECK(t && !strcmp(t, "na\xC3\xAFve \xE2\x80\x9Cq\xE2\x80\x9D \xE2\x82\xAC" "5")); free(t);
+            t = read_rel(V, "Imported/u.md"); CHECK(t && !strcmp(t, "\xEF\xBB\xBF" "already UTF-8: \xC3\xA9")); free(t);
+            u = ex_import_text_to_utf8("\xFF\xFE\x00\xD8", 4, &ul, &from);        /* a lone surrogate */
+            CHECK(u && from == 1 && !strcmp(u, "\xEF\xBF\xBD")); free(u);
+            u = ex_import_text_to_utf8("\x81", 1, &ul, &from);                        /* a byte Windows-1252 leaves undefined */
+            CHECK(u && from == 2 && !strcmp(u, "\xEF\xBF\xBD")); free(u);
+            u = ex_import_text_to_utf8("\xED\xA0\x80", 3, &ul, &from);              /* an encoded surrogate is not UTF-8 */
+            CHECK(u && from == 2);
+            free(u);
+            u = ex_import_text_to_utf8("", 0, &ul, &from);
+            CHECK(u && from == 0 && ul == 0); free(u);
+        }
+
         /* HTML with a picture next to it */
         write_str(S "/html", "page.html", "<html><head><title>Page Title</title></head><body><h1>Page Title</h1><p>Text <a href=\"https://e.org\">link</a></p><img src=\"img/pic.png\" alt=\"a pic\"></body></html>");
         write_str(S "/html", "img/pic.png", "PNGBYTES");

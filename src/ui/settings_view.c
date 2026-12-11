@@ -27,6 +27,7 @@ struct ExSettingsView {
     int compact;                     /* a narrow pane: the controls go under the names, the list of pages is narrower */
     /* the Hotkeys page (7c): the commands that pass the filter, and the window of them that has widgets (the list is long: only what is near the view is built) */
     int *hk_idx; size_t hk_n;
+    size_t hk_cmds;                  /* the commands there were when the list was made (a plugin adds and removes them) */
     size_t hk_first, hk_count;
     ExWidget *hk_rows, *hk_filter_f, *hk_custom_btn;
     ExDoc *hk_doc;
@@ -669,8 +670,17 @@ static float hk_row_px(const ExSettingsView *sv) {
     return (float)ex_theme_size(ex_ui_theme(sv->ui), EX_SIZE_TAB_HEIGHT) * ex_renderer_scale(ex_ui_renderer(sv->ui)) * HK_ROW;
 }
 
+/* The commands the page lists: the table, then the plugins' commands (ISSUES 78), as the registry orders them; a row whose command went away is a blank one. */
+static const ExCommandDef HK_GONE = { "", "", "", 0 };
+static size_t hk_cmd_count(const ExSettingsView *sv) { return sv->host.commands ? ex_commands_count(sv->host.commands) : ex_command_table_count; }
+static const ExCommandDef *hk_def(const ExSettingsView *sv, size_t i) {
+    const ExCommandDef *d = sv->host.commands ? ex_commands_at(sv->host.commands, i) : (i < ex_command_table_count ? &ex_command_table[i] : NULL);
+    return d ? d : &HK_GONE;
+}
+
 static int hk_matches(const ExSettingsView *sv, size_t cmd) {
-    const ExCommandDef *d = &ex_command_table[cmd];
+    const ExCommandDef *d = hk_def(sv, cmd);
+    if (!d->id[0]) return 0;
     char hay[512], sc[4][48];
     size_t i, n, o;
     if (sv->hk_custom_only && !ex_hotkeys_is_custom(sv->host.hotkeys, d->id)) return 0;
@@ -696,10 +706,11 @@ static int hk_matches(const ExSettingsView *sv, size_t cmd) {
 static void hk_make_list(ExSettingsView *sv) {
     size_t i, n = 0;
     free(sv->hk_idx);
-    sv->hk_idx = malloc((ex_command_table_count + 1) * sizeof *sv->hk_idx);
+    sv->hk_cmds = hk_cmd_count(sv);
+    sv->hk_idx = malloc((sv->hk_cmds + 1) * sizeof *sv->hk_idx);
     sv->hk_n = 0;
     if (!sv->hk_idx || !sv->host.hotkeys) return;
-    for (i = 0; i < ex_command_table_count; i++) if (hk_matches(sv, i)) sv->hk_idx[n++] = (int)i;
+    for (i = 0; i < sv->hk_cmds; i++) if (hk_matches(sv, i)) sv->hk_idx[n++] = (int)i;
     sv->hk_n = n;
 }
 
@@ -708,7 +719,7 @@ static void hk_captured(void *arg, const char *shortcut);
 static void on_hk(ExWidget *w, void *u) {
     HkCtl *c = u;
     ExSettingsView *sv = c->sv;
-    const char *id = ex_command_table[c->cmd].id;
+    const char *id = hk_def(sv, c->cmd)->id;
     (void)w;
     if (c->kind == 0) { ex_hotkeys_remove(sv->host.hotkeys, id, c->shortcut); }
     else if (c->kind == 2) { ex_hotkeys_reset(sv->host.hotkeys, id); }
@@ -724,7 +735,7 @@ static void on_hk(ExWidget *w, void *u) {
 
 static void hk_captured(void *arg, const char *shortcut) {
     ExSettingsView *sv = arg;
-    if (sv->hk_capturing >= 0 && shortcut && sv->host.hotkeys) ex_hotkeys_add(sv->host.hotkeys, ex_command_table[sv->hk_capturing].id, shortcut);
+    if (sv->hk_capturing >= 0 && shortcut && sv->host.hotkeys) ex_hotkeys_add(sv->host.hotkeys, hk_def(sv, (size_t)sv->hk_capturing)->id, shortcut);
     sv->hk_capturing = -1;
     sv->hk_capture_btn = NULL;
     sv->hk_ver = (unsigned long)-1;
@@ -745,7 +756,7 @@ static ExWidget *hk_button(ExSettingsView *sv, size_t cmd, int kind, const char 
 }
 
 static ExWidget *hk_row(ExSettingsView *sv, size_t cmd) {
-    const ExCommandDef *d = &ex_command_table[cmd];
+    const ExCommandDef *d = hk_def(sv, cmd);
     ExWidget *row = ex_widget_box(sv->ui, 0, d->name), *nbox = ex_widget_box(sv->ui, 0, ""), *nm = ex_widget_label(sv->ui, d->name), *b;
     char sc[8][48], name[300];
     const char *others[3];
@@ -765,7 +776,7 @@ static ExWidget *hk_row(ExSettingsView *sv, size_t cmd) {
         snprintf(name, sizeof name, "Remove the shortcut %s of %s", sc[i], d->name);
         if (nc) {   /* name the first other command that has it */
             size_t k;
-            for (k = 0; k < ex_command_table_count; k++) if (!strcmp(ex_command_table[k].id, others[0])) { snprintf(name, sizeof name, "Remove the shortcut %s of %s; it conflicts with %s", sc[i], d->name, ex_command_table[k].name); break; }
+            for (k = 0; k < hk_cmd_count(sv); k++) if (!strcmp(hk_def(sv, k)->id, others[0])) { snprintf(name, sizeof name, "Remove the shortcut %s of %s; it conflicts with %s", sc[i], d->name, hk_def(sv, k)->name); break; }
         }
         b = hk_button(sv, cmd, 0, sc[i], text, name);
         if (b) { b->bg_token = nc ? EX_COLOR_ERROR : EX_COLOR_SURFACE_HOVER; ex_widget_add(row, b); }
@@ -865,7 +876,7 @@ static void hk_tick(ExSettingsView *sv) {
     want_first = first_vis > HK_WINDOW_STEP ? ((first_vis - HK_WINDOW_STEP) / HK_WINDOW_STEP) * HK_WINDOW_STEP : 0;
     want_count = (px > 0 ? (size_t)(vis / px) + 1 : 20) + 3 * HK_WINDOW_STEP;
     if (want_first != sv->hk_first || want_count > sv->hk_count) { sv->hk_first = want_first; if (want_count > sv->hk_count) sv->hk_count = want_count; changed = 1; }
-    if (sv->hk_ver != ex_hotkeys_version(sv->host.hotkeys)) { hk_make_list(sv); changed = 1; }
+    if (sv->hk_ver != ex_hotkeys_version(sv->host.hotkeys) || sv->hk_cmds != hk_cmd_count(sv)) { hk_make_list(sv); changed = 1; }   /* a plugin added or took away commands */
     if (changed) hk_build_rows(sv);
 }
 

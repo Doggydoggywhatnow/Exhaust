@@ -55,6 +55,11 @@ int main(void) {
     for (i = 0; i < NFILES; i++) put(FILES[i], "x\n");
     put("Gallery.md", "# Gallery\n\n![[snap.png]]\n![[shared.png]]\n![[held.png]]\n[[Beta]] and ![[Notes/Beta]]\n");
     put("Elsewhere.md", "![[shared.png]]\n");
+    put("Trip/Day 1.md", "![[trip1.png]]\n");                                   /* ISSUES 119 e: a folder's notes */
+    put("Trip/Day 2.md", "![[trip1.png]] ![[trip2.png]] ![[local.png]]\n");
+    put("Trip/local.png", "x\n");                                                /* inside the folder: it goes with the folder, not listed */
+    put("trip1.png", "x\n"); put("trip2.png", "x\n");
+    put("Postcard.md", "![[trip2.png]]\n");                                     /* a note outside also uses trip2 */
     put("Board.canvas", "{\"nodes\":[{\"id\":\"a\",\"type\":\"file\",\"file\":\"held.png\",\"x\":0,\"y\":0,\"width\":10,\"height\":10}],\"edges\":[]}");
     files.paths = FILES; files.n = NFILES;
 
@@ -189,6 +194,10 @@ int main(void) {
             CHECK(ex_index_attached_only(w, root, "Elsewhere.md", &v, &n) == 0 && n == 0);   /* its only attachment is shared with Gallery */
             ex_attached_free(v, n);
             CHECK(ex_index_attached_only(w, root, "Nothing.md", &v, &n) == 0 && n == 0 && v == NULL);
+            CHECK(ex_index_attached_only(w, root, "Trip", &v, &n) == 0 && n == 1 && v && !strcmp(v[0], "trip1.png"));   /* a folder: only what its notes alone use, outside it */
+            ex_attached_free(v, n);
+            CHECK(ex_index_attached_only(w, root, "Tri", &v, &n) == 0 && n == 0);         /* a prefix of a folder's name is not the folder */
+            ex_attached_free(v, n);
         }
         ex_index_close(w);
     }

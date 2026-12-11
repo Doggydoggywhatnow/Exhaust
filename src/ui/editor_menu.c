@@ -9,7 +9,7 @@
 #include "panels_internal.h"
 
 enum { M_SUG0 = 1, M_SUG_N = 5, M_ADD = 10, M_IGNORE, M_OPEN = 20, M_COPY_LINK, M_CUT = 30, M_COPY, M_PASTE, M_PASTE_PLAIN, M_SELECT_ALL, M_EDIT_NOTE = 40, M_TBL_INSERT = 50, M_TBL_SUB_ROW, M_TBL_SUB_COL,
-       M_TBL = 60 /* M_TBL + an ExTableCmd: one of the table's edits */ };
+       M_TBL = 60 /* M_TBL + an ExTableCmd: one of the table's edits */, M_FMT_SUB = 140, M_FMT = 150 /* M_FMT + an ExFormat (ISSUES 100) */ };
 
 /* The menu that is open (there is only ever one popup). The strings of the entries live here until the popup is closed. */
 static struct {
@@ -60,6 +60,17 @@ static void table_submenu(ExPanels *p, ExEditor *e, int column) {
     if (n) dialog_popup(p, g.x + (float)ex_px(ex_ui_renderer(p->ui), 200), g.y, items, n, menu_done, NULL);
 }
 
+/* The Format submenu (ISSUES 100): the inline styles of the selection or the word at the caret, as the commands of the palette make them. */
+static void format_submenu(ExPanels *p) {
+    static const struct { const char *label; int fmt; int sep; } f[] = {
+        {"Bold", EX_FMT_BOLD, 0}, {"Italic", EX_FMT_ITALIC, 0}, {"Strikethrough", EX_FMT_STRIKE, 0}, {"Highlight", EX_FMT_HIGHLIGHT, 0},
+        {"Code", EX_FMT_CODE, 1}, {"Math", EX_FMT_INLINE_MATH, 0}, {"Comment", EX_FMT_COMMENT, 0}, {"Clear formatting", EX_FMT_CLEAR, 1}};
+    PopupItem items[8];
+    size_t i;
+    for (i = 0; i < sizeof f / sizeof f[0]; i++) { PopupItem it = {f[i].label, EX_ICON_NONE, M_FMT + f[i].fmt, 0, f[i].sep, 0, NULL}; items[i] = it; }
+    dialog_popup(p, g.x + (float)ex_px(ex_ui_renderer(p->ui), 200), g.y, items, i, menu_done, NULL);
+}
+
 static void menu_done(ExPanels *p, int id, void *arg) {
     const ExEditorMenuHost *h = &p->emhost;
     ExEditor *e;
@@ -99,7 +110,9 @@ static void menu_done(ExPanels *p, int id, void *arg) {
     case M_SELECT_ALL: ex_editor_perform(e, r, EX_ACT_SELECT_ALL, 0); break;
     case M_TBL_INSERT: ex_editor_format(e, EX_FMT_TABLE); break;              /* the same edits as the commands of the palette (ISSUES 134) */
     case M_TBL_SUB_ROW: case M_TBL_SUB_COL: table_submenu(p, e, id == M_TBL_SUB_COL); break;
+    case M_FMT_SUB: format_submenu(p); break;
     default:
+        if (id >= M_FMT && id < M_FMT + EX_FMT_COUNT) { ex_editor_format(e, (ExFormat)(id - M_FMT)); break; }
         if (id >= M_TBL && id < M_TBL + EX_TBL_COUNT) ex_editor_table(e, (ExTableCmd)(id - M_TBL));
         break;
     }
@@ -170,6 +183,7 @@ int ex_panels_editor_menu(ExPanels *p, ExWidget *root, ExWidget *w, float x, flo
                 if (ex_editor_table_can(e, EX_TBL_DEL_ROW)) ITEM_DANGER("Delete row", EX_ICON_TRASH, M_TBL + EX_TBL_DEL_ROW, 1);
                 if (ex_editor_table_can(e, EX_TBL_DEL_COL)) ITEM_DANGER("Delete column", EX_ICON_TRASH, M_TBL + EX_TBL_DEL_COL, !ex_editor_table_can(e, EX_TBL_DEL_ROW));
             } else ITEM("Insert table", EX_ICON_NONE, M_TBL_INSERT, 1);
+            { PopupItem it_ = {"Format", EX_ICON_NONE, M_FMT_SUB, 0, 0, 1, NULL}; items[n++] = it_; }     /* bold, italic... one level down (ISSUES 100) */
         }
     } else return 0;
 #undef ITEM

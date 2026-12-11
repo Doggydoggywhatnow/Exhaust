@@ -24,32 +24,73 @@ static int contains_ci(const char *hay, size_t hn, const char *needle) {
 
 void ex_attached_free(char **v, size_t n) { size_t i; for (i = 0; i < n; i++) free(v[i]); free(v); }
 
+/* Is `p` the folder `dir` or inside it (dir without a slash at its end)? */
+static int under(const char *p, const char *dir, size_t dl) { return !strncmp(p, dir, dl) && p[dl] == '/'; }
+
 int ex_index_attached_only(ExIndex *r, const char *vault_root, const char *path, char ***out, size_t *n) {
     ExLinkItem *items = NULL;
-    size_t ni = 0, i, k, cnt = 0;
-    char **v = NULL;
+    size_t ni = 0, i, k, cnt = 0, cap = 0, dl = strlen(path), ns = 0, si;
+    char **v = NULL, **srcs = NULL;
     sqlite3_stmt *st;
+    int folder = 0;
     *out = NULL; *n = 0;
-    if (ex_links_outgoing(r, path, &items, &ni) != 0) return -1;
-    v = calloc(ni ? ni : 1, sizeof *v);
-    if (!v) { ex_link_items_free(items, ni); return -1; }
-    for (i = 0; i < ni; i++) {                                                        /* what the note links or embeds, once each, that is not a note, a base or a canvas */
-        const char *d = items[i].dest;
-        ExFileKind kind;
-        ExLinkItem *bl = NULL;
-        size_t nb = 0, b;
-        int dup = 0, mine = 1;
-        if (!d || !strcmp(d, path)) continue;
-        kind = ex_file_kind(d);
-        if (kind == EX_KIND_MARKDOWN || kind == EX_KIND_BASE || kind == EX_KIND_CANVAS) continue;
-        for (k = 0; k < cnt; k++) if (!strcmp(v[k], d)) { dup = 1; break; }
-        if (dup) continue;
-        if (ex_links_backlinks(r, d, &bl, &nb) != 0) continue;                         /* no other file may link it */
-        for (b = 0; b < nb; b++) if (strcmp(bl[b].source, path) != 0) { mine = 0; break; }
-        ex_link_items_free(bl, nb);
-        if (mine) { v[cnt] = dupn(d, strlen(d)); if (v[cnt]) cnt++; }
+    /* a folder (ISSUES 119 e): the notes inside it, and the files only they use that are not inside it themselves (those go with the folder) */
+    st = ex_db_prepare(r, "SELECT 1 FROM files WHERE path = ?1");
+    if (!st) return -1;
+    sqlite3_bind_text(st, 1, path, -1, SQLITE_TRANSIENT);
+    folder = sqlite3_step(st) != SQLITE_ROW;
+    sqlite3_finalize(st);
+    if (folder) {
+        size_t sc = 0;
+        char *pre = malloc(dl + 2);
+        if (!pre) return -1;
+        memcpy(pre, path, dl); pre[dl] = '/'; pre[dl + 1] = 0;
+        st = ex_db_prepare(r, "SELECT path FROM files WHERE substr(path, 1, ?2) = ?1");
+        if (!st) { free(pre); return -1; }
+        sqlite3_bind_text(st, 1, pre, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int(st, 2, (int)(dl + 1));
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            const char *q = (const char *)sqlite3_column_text(st, 0);
+            if (!q || ex_file_kind(q) != EX_KIND_MARKDOWN) continue;
+            if (ns == sc) { size_t nc = sc ? sc * 2 : 16; char **nv = realloc(srcs, nc * sizeof *nv); if (!nv) break; srcs = nv; sc = nc; }
+            srcs[ns] = dupn(q, strlen(q));
+            if (srcs[ns]) ns++;
+        }
+        sqlite3_finalize(st);
+        free(pre);
+        if (!ns) { free(srcs); return 0; }
+    } else {
+        srcs = malloc(sizeof *srcs);
+        if (!srcs || !(srcs[0] = dupn(path, dl))) { free(srcs); return -1; }
+        ns = 1;
     }
-    ex_link_items_free(items, ni);
+    for (si = 0; si < ns; si++) {
+        const char *src = srcs[si];
+        if (ex_links_outgoing(r, src, &items, &ni) != 0) continue;
+        for (i = 0; i < ni; i++) {                                                    /* what the note links or embeds, once each, that is not a note, a base or a canvas */
+            const char *d = items[i].dest;
+            ExFileKind kind;
+            ExLinkItem *bl = NULL;
+            size_t nb = 0, b;
+            int dup = 0, mine = 1;
+            if (!d || !strcmp(d, src) || (folder && under(d, path, dl))) continue;
+            kind = ex_file_kind(d);
+            if (kind == EX_KIND_MARKDOWN || kind == EX_KIND_BASE || kind == EX_KIND_CANVAS) continue;
+            for (k = 0; k < cnt; k++) if (!strcmp(v[k], d)) { dup = 1; break; }
+            if (dup) continue;
+            if (ex_links_backlinks(r, d, &bl, &nb) != 0) continue;                     /* no file outside may link it */
+            for (b = 0; b < nb; b++) if (folder ? !under(bl[b].source, path, dl) : strcmp(bl[b].source, path) != 0) { mine = 0; break; }
+            ex_link_items_free(bl, nb);
+            if (!mine) continue;
+            if (cnt == cap) { size_t nc = cap ? cap * 2 : 16; char **nv = realloc(v, nc * sizeof *nv); if (!nv) continue; v = nv; cap = nc; }
+            v[cnt] = dupn(d, strlen(d));
+            if (v[cnt]) cnt++;
+        }
+        ex_link_items_free(items, ni);
+        items = NULL; ni = 0;
+    }
+    for (si = 0; si < ns; si++) free(srcs[si]);
+    free(srcs);
     /* a canvas or a base that mentions the file's name keeps it: Exhaust does not parse them for this */
     st = cnt ? ex_db_prepare(r, "SELECT path FROM files WHERE path LIKE '%.canvas' OR path LIKE '%.base'") : NULL;
     if (st) {

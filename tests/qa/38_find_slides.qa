@@ -1,0 +1,19 @@
+title: Find works on the slide shown, not only on a note's page (ISSUES 120 c)
+open: Deck.md
+file: .exhaust/settings.ini
+| [features]
+| slides = true
+file: Deck.md
+| First slide with a needle and another needle
+|
+| ---
+|
+| Second slide
+script:
+wait-for edit:Deck.md 5000
+command slides.start-presentation
+within 3000 expect-value label:Deck.md "First slide with a needle and another needle\n"
+key mod+f
+within 2000 expect "text-input:Find"
+type "needle"
+within 2000 expect-value "label:Find results" "1 of 2"

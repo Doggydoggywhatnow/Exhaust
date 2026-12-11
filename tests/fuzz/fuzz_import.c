@@ -18,6 +18,18 @@ static int count_rows(const char *const *f, const size_t *lens, size_t n, size_t
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (size < 1) return 0;
+    {   /* the encoding of an imported text (ISSUES 74): the result is always UTF-8, so a second pass leaves it as it is */
+        size_t n = 0, n2 = 0;
+        int from = 0, from2 = 0;
+        char *u = ex_import_text_to_utf8((const char *)data, size, &n, &from), *u2;
+        if (u) {
+            if (u[n] != 0) abort();
+            u2 = ex_import_text_to_utf8(u, n, &n2, &from2);
+            if (u2 && (from2 != 0 || n2 != n || memcmp(u, u2, n) != 0)) abort();
+            free(u2);
+        }
+        free(u);
+    }
     switch (data[0] % 3) {
     case 0: {
         char *title = NULL, *md;

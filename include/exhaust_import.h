@@ -36,6 +36,7 @@ typedef struct ExImportReport {
     size_t renamed;              /* names that were taken: they got a number */
     size_t skipped;              /* sources that were left out (too big, not readable, empty names) */
     int cancelled;
+    size_t converted;            /* notes whose text was not UTF-8 (UTF-16 with a byte order mark, or Windows-1252) and was converted (ISSUES 74) */
     char first_problem[240];     /* the first thing that went wrong, or empty */
 } ExImportReport;
 
@@ -44,6 +45,11 @@ typedef struct ExImportReport {
 int ex_import_run(ExImportFormat f, const char *source, const char *vault_root, const ExImportOptions *o, ExImportReport *r, const volatile int *cancel);
 
 /* ---- the parts, tested and fuzzed on their own ---- */
+
+/* The text of a note to import as UTF-8 (ISSUES 74): UTF-16 with a byte order mark (little or big endian; a lone surrogate becomes U+FFFD) is converted and
+ * loses its mark; text that is valid UTF-8 is returned as it is (a UTF-8 byte order mark stays); anything else is read as Windows-1252 (the five bytes it leaves
+ * undefined become U+FFFD). *from is 0 (UTF-8, unchanged), 1 (UTF-16), 2 (Windows-1252). malloc'ed, NUL-terminated; NULL when out of memory. */
+char *ex_import_text_to_utf8(const char *s, size_t len, size_t *out_len, int *from);
 
 /* HTML to Markdown: headings, paragraphs, line breaks, bold, italic, code, links, images (src as written), lists (nested), quotes, preformatted text, tables,
  * rules, strike-through and highlights; scripts, styles, comments and unknown tags are dropped, entities are read. *title is the document's title

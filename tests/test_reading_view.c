@@ -194,6 +194,18 @@ int main(int argc, char **argv) {
     CHECK(ex_readingview_content_height(v) == h1);                      /* closed again */
     ex_readingview_free(v);
 
+    /* a callout inside a folded one is hidden with the rest of its body, its title too: the page is as tall as with no inner callout at all */
+    {
+        float ha, hb;
+        v = make("> [!note]- Folded title\n> Body.\n> > [!tip] Inner title\n> > Inner text.\n\nAfter.\n", 800, 400);
+        ha = ex_readingview_content_height(v);
+        ex_readingview_free(v);
+        v = make("> [!note]- Folded title\n> Body.\n\nAfter.\n", 800, 400);
+        hb = ex_readingview_content_height(v);
+        ex_readingview_free(v);
+        CHECK(ha == hb);
+    }
+
     printf("%s\n", failures ? "FAIL" : "ok");
     ex_renderer_destroy(g_r);
     return failures ? 1 : 0;

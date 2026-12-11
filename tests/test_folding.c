@@ -258,6 +258,38 @@ int main(int argc, char **argv) {
         ex_doc_free(d2); ex_doc_free(d3);
     }
 
+    /* ISSUES 89: an open heading's fold marker shows on the caret's line and, since 2026-12-11, on the line under the pointer */
+    {
+        ExTheme th;
+        ExDoc *dh = ex_doc_create(NOTE, strlen(NOTE));
+        ExEditor *eh = ex_editor_create(dh);
+        float cx, cy, cw, ch;
+        int w, h, x, y;
+        uint8_t *a, *b;
+        size_t diff = 0;
+        ex_theme_init_builtin(&th, EX_THEME_DARK);
+        ex_editor_set_font(eh, ex_font_builtin(ex_renderer_fonts(r), EX_FONT_UI_REGULAR), 16.0f, 150);
+        ex_editor_set_viewport(eh, 0, 0, 800, 600);
+        ex_editor_set_mode(eh, EX_EDITOR_LIVE);
+        ex_doc_set_caret(dh, ex_buffer_line_start(ex_doc_buffer(dh), 3));   /* "## Two": where its row is */
+        ex_renderer_clear(r, ex_theme_color(&th, EX_COLOR_BACKGROUND));
+        ex_editor_draw(eh, r, &th, 1, 1);
+        ex_doc_set_caret(dh, ex_buffer_line_start(ex_doc_buffer(dh), 2));
+        ex_editor_caret_rect(eh, r, &cx, &cy, &cw, &ch);
+        ex_doc_set_caret(dh, ex_buffer_line_start(ex_doc_buffer(dh), 3));    /* the caret on "a": no marker of its own */
+        ex_renderer_clear(r, ex_theme_color(&th, EX_COLOR_BACKGROUND));
+        ex_editor_draw(eh, r, &th, 1, 0);
+        a = ex_renderer_read_rgb(r, &w, &h);
+        ex_editor_pointer_moved(eh, 400.0f, cy + ch / 2.0f, 1);              /* the pointer over the heading line */
+        ex_renderer_clear(r, ex_theme_color(&th, EX_COLOR_BACKGROUND));
+        ex_editor_draw(eh, r, &th, 1, 0);
+        b = ex_renderer_read_rgb(r, &w, &h);
+        for (y = (int)cy; a && b && y < (int)(cy + ch) && y < h; y++) for (x = 0; x < 14; x++) if (memcmp(a + ((size_t)y * (size_t)w + (size_t)x) * 3, b + ((size_t)y * (size_t)w + (size_t)x) * 3, 3)) diff++;
+        CHECK(diff > 10);                                                    /* the triangle in the gutter */
+        free(a); free(b);
+        ex_editor_free(eh); ex_doc_free(dh); ex_theme_free(&th);
+    }
+
     free(before);
     ex_editor_free(e);
     ex_doc_free(d);

@@ -68,6 +68,7 @@ struct ExEditor {
     float frame_x, frame_w;     /* the widget's whole width: the scroll bar stands at its right edge, not at the edge of a narrower column */
     int sb_drag; float sb_grab;  /* the scroll bar thumb is being dragged, and where in it the pointer took it */
     char placeholder[96];       /* faint text shown in an empty note */
+    int hover_in; float hover_y;   /* the pointer is over the editor, at this y (window pixels): that line shows its fold marker (ISSUES 89) */
     float scroll_pend;          /* pixels of a wheel turn still to scroll: the view eases towards them, a frame at a time */
     float head;                 /* height of a header widget (the inline title) above the first row: it scrolls with the text */
     char composition[512];
@@ -2865,7 +2866,15 @@ int ex_editor_prop_hit(const ExEditor *e, size_t i, char *label, size_t cap, flo
 }
 int ex_editor_prop_box_open(const ExEditor *e) { return e->pe.on; }
 const ExCalendar *ex_editor_prop_calendar(const ExEditor *e) { return e->pe.on ? e->pe.cal : NULL; }
-int ex_editor_pointer_moved(ExEditor *e, float x, float y, int inside) { return e && e->pe.on && e->pe.cal ? ex_calendar_hover(e->pe.cal, x, y, inside) : 0; }
+int ex_editor_pointer_moved(ExEditor *e, float x, float y, int inside) {
+    int changed;
+    if (!e) return 0;
+    changed = inside != e->hover_in || (inside && y != e->hover_y);         /* the line under the pointer shows its fold marker (ISSUES 89) */
+    e->hover_in = inside; e->hover_y = y;
+    (void)x;
+    if (e->pe.on && e->pe.cal && ex_calendar_hover(e->pe.cal, x, y, inside)) changed = 1;
+    return changed;
+}
 size_t ex_editor_prop_chip_count(const ExEditor *e) { return e->pe.on ? e->pe.nitems : 0; }
 int ex_editor_prop_chip(const ExEditor *e, size_t i, char *text, size_t cap, float *x, float *y, float *w, float *h) {
     if (!e->pe.on || i >= e->pe.nitems || i >= e->pe.cappos) return 0;
@@ -4423,6 +4432,17 @@ int ex_editor_context_at(ExEditor *e, ExRenderer *r, float x, float y, int point
             n = 1;
             goto picked;
         }
+        if (e->blocks_on && e->mode == EX_EDITOR_LIVE && e->nblk && y >= e->vy && y < e->vy + e->vh) {   /* a drawn block (an equation, a diagram, a picture,
+            the properties): the menu is for it as it is, the caret stays where it was, so the block is not turned back into its source (ISSUES 100) */
+            int lh = line_height_px(e, r);
+            long row;
+            geometry(e, r);
+            row = (long)floorf((y - e->vy + ts(e)) / (float)(lh > 0 ? lh : 1));
+            if (row >= 0 && (size_t)row < vrow_total(e) && blk_drawn_at(e, line_of_vrow(e, (size_t)row, NULL)) >= 0) {
+                off = ex_doc_sel(e->doc, ex_doc_primary(e->doc)).head;
+                goto picked;
+            }
+        }
         off = point_to_offset(e, r, x, y);
         for (i = 0; i < n; i++) {
             ExSel s = ex_doc_sel(e->doc, i);
@@ -4596,7 +4616,7 @@ void ex_editor_draw(ExEditor *e, ExRenderer *r, const ExTheme *t, int focused, i
             continue;
         }
         if (seg >= wl.n) seg = wl.n - 1;
-        if (e->mode != EX_EDITOR_PLAIN) { draw_layout_line(e, r, t, line, nl, y, lh, &fm, focused, blink_on, sel_c, cur_c, comp_c, &wl, seg); draw_fold_marker(e, r, t, line, y, lh, line == caret_line, &wl, seg); draw_extras(e, r, t, line, y, lh, line == caret_line, seg); continue; }
+        if (e->mode != EX_EDITOR_PLAIN) { draw_layout_line(e, r, t, line, nl, y, lh, &fm, focused, blink_on, sel_c, cur_c, comp_c, &wl, seg); draw_fold_marker(e, r, t, line, y, lh, line == caret_line || (e->hover_in && e->hover_y >= y - (float)seg * (float)lh && e->hover_y < y + (float)(wl.n - seg) * (float)lh), &wl, seg); draw_extras(e, r, t, line, y, lh, line == caret_line, seg); continue; }
         txt = line_text(e, line, &len);
         if (!txt) continue;
         line_range(e, line, &st, &en, &nx);

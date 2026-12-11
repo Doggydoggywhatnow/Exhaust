@@ -115,6 +115,21 @@ int main(int argc, char **argv) {
         ex_pdf_export_free(&out);
     }
 
+    {   /* ISSUES 73: a callout written folded (`[!note]-`) is its title alone, as the reading view first shows it; `+` and no sign show the text */
+        static const char *FOLD = "Before.\n\n> [!note]- Folded title\n> Secret folded text.\n> > [!tip] Inner title\n> > Inner text.\n\n> [!warning]+ Open title\n> Open text.\n\nAfter.\n";
+        char *t;
+        export_it(FOLD, strlen(FOLD), opt, "Folds", &out);
+        if (out.pdf) {
+            CHECK(ex_pdfw_check(out.pdf, out.len, &chk) == 0 && chk.ok);
+            t = flat(chk.text ? chk.text : "");
+            CHECK(strstr(t, "Before.") && strstr(t, "Folded title") && strstr(t, "Open title") && strstr(t, "Open text.") && strstr(t, "After."));
+            CHECK(!strstr(t, "Secret folded text.") && !strstr(t, "Inner title") && !strstr(t, "Inner text."));
+            free(t);
+            ex_pdfw_check_free(&chk);
+            ex_pdf_export_free(&out);
+        }
+    }
+
     {   /* options: landscape Letter with no margin, include the title, downscale */
         ExPdfExportOptions o2 = opt;
         o2.page_size = "Letter"; o2.landscape = 1; o2.margin = "none"; o2.include_title = 1; o2.downscale_percent = 70;

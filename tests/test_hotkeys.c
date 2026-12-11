@@ -127,6 +127,23 @@ int main(void) {
     CHECK(ex_chord_parse("Ctrl+N", 0, &c) == 0);
     n = ex_hotkeys_find(h2, &c, ids, 16);
     CHECK(n == 2);                                                     /* a key press finds both; the screen shows the conflict */
+    /* ISSUES 78: a plugin's command (made while the program runs) takes a shortcut like any other: it is written, found and in conflicts */
+    CHECK(ex_hotkeys_get(h2, "plugin.wordy.count", got, 8) == 0);
+    CHECK(ex_hotkeys_add(h2, "plugin.wordy.count", "Ctrl+Alt+W") == 0);
+    n = ex_hotkeys_get(h2, "plugin.wordy.count", got, 8);
+    CHECK(n == 1 && !strcmp(got[0], "Ctrl+Alt+W"));
+    CHECK(ex_chord_parse("Ctrl+Alt+W", 0, &c) == 0);
+    n = ex_hotkeys_find(h2, &c, ids, 16);
+    CHECK(n == 1 && !strcmp(ids[0], "plugin.wordy.count"));
+    n = ex_hotkeys_conflicts(h2, "app.add-alias", "Ctrl+Alt+W", ids, 16);
+    CHECK(n == 1 && !strcmp(ids[0], "plugin.wordy.count"));
+    ex_hotkeys_flush(h2);
+    t = file_text();
+    CHECK(has(t, "plugin.wordy.count = Ctrl+Alt+W"));
+    free(t);
+    CHECK(ex_hotkeys_add(h2, "plugin.x", "Ctrl+Alt+V") == -1);         /* not the form of a plugin's command */
+    CHECK(ex_hotkeys_add(h2, "plugin.a b.c", "Ctrl+Alt+V") == -1);
+    CHECK(ex_hotkeys_remove(h2, "plugin.wordy.count", "Ctrl+Alt+W") == 0 && !ex_hotkeys_is_custom(h2, "plugin.wordy.count"));
     ex_hotkeys_close(h2);
 
     /* everything else in the file stays byte for byte */

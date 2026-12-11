@@ -200,6 +200,17 @@ static const ExCommandDef *def_of(const char *id) {
     return NULL;
 }
 
+/* A command the hotkeys know: one of the table, or a plugin's (`plugin.<id>.<command>`, made while the program runs; it has no default shortcut, ISSUES 78). */
+static int known_id(const char *id) {
+    size_t i, n;
+    if (def_of(id)) return 1;
+    if (strncmp(id, "plugin.", 7) != 0) return 0;
+    n = strlen(id);
+    if (n < 10 || n > 200) return 0;
+    for (i = 0; i < n; i++) { unsigned char ch = (unsigned char)id[i]; if (ch <= ' ' || ch == '=' || ch == '[' || ch == ']' || ch == ';' || ch == '#' || ch >= 0x7F) return 0; }
+    return 1;
+}
+
 /* The default shortcuts of a command as chords. On macOS a default written with Ctrl is Cmd, except the ones that move between tabs and pages
  * (Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown), which stay Ctrl, and Alt is Option (formats.md). */
 static size_t default_chords(const ExHotkeys *h, const char *id, ExChord *out, size_t max) {
@@ -351,7 +362,7 @@ unsigned long ex_hotkeys_version(const ExHotkeys *h) { return h ? h->version : 0
 size_t ex_hotkeys_get(const ExHotkeys *h, const char *id, char (*out)[48], size_t max) {
     ExChord ch[32];
     size_t n, i, w = 0;
-    if (!h || !id || !def_of(id)) return 0;
+    if (!h || !id || !known_id(id)) return 0;
     n = effective_chords(h, id, ch, 32);
     for (i = 0; i < n && w < max; i++) if (ex_chord_format(&ch[i], out[w], 48)) w++;
     return w;
@@ -387,7 +398,7 @@ int ex_hotkeys_add(ExHotkeys *h, const char *id, const char *shortcut) {
     char text[48], **raw, **grown;
     size_t n, nh, i;
     int rc;
-    if (!h || !id || !def_of(id) || ex_chord_parse(shortcut, h->mac, &c) != 0 || !ex_chord_format(&c, text, sizeof text)) return -1;
+    if (!h || !id || !known_id(id) || ex_chord_parse(shortcut, h->mac, &c) != 0 || !ex_chord_format(&c, text, sizeof text)) return -1;
     nh = effective_chords(h, id, have, 32);
     for (i = 0; i < nh; i++) if (chord_eq(&have[i], &c)) return 1;
     raw = raw_list(h, id, &n);
@@ -406,7 +417,7 @@ int ex_hotkeys_remove(ExHotkeys *h, const char *id, const char *shortcut) {
     char **raw;
     size_t n, i, w = 0;
     int found = 0, rc;
-    if (!h || !id || !def_of(id) || ex_chord_parse(shortcut, h->mac, &c) != 0) return -1;
+    if (!h || !id || !known_id(id) || ex_chord_parse(shortcut, h->mac, &c) != 0) return -1;
     raw = raw_list(h, id, &n);
     if (!raw) return -1;
     for (i = 0; i < n; i++) {
@@ -424,7 +435,7 @@ int ex_hotkeys_remove(ExHotkeys *h, const char *id, const char *shortcut) {
 int ex_hotkeys_reset(ExHotkeys *h, const char *id) {
     char *patched;
     size_t plen = 0;
-    if (!h || !id || !def_of(id)) return -1;
+    if (!h || !id || !known_id(id)) return -1;
     if (!find_custom(h, id)) return 0;
     patched = remove_line(h->text, h->len, id, &plen);
     if (!patched) return -1;
@@ -447,6 +458,13 @@ size_t ex_hotkeys_conflicts(const ExHotkeys *h, const char *id, const char *shor
         nh = effective_chords(h, ex_command_table[i].id, have, 32);
         for (k = 0; k < nh; k++) if (chord_eq(&have[k], &c)) { if (n < max) ids[n] = ex_command_table[i].id; n++; break; }
     }
+    for (i = 0; i < h->nc; i++) {                                           /* the plugins' commands that have shortcuts */
+        ExChord have[32];
+        size_t nh, k;
+        if (def_of(h->c[i].id) || !known_id(h->c[i].id) || (id && !strcmp(h->c[i].id, id))) continue;
+        nh = effective_chords(h, h->c[i].id, have, 32);
+        for (k = 0; k < nh; k++) if (chord_eq(&have[k], &c)) { if (n < max) ids[n] = h->c[i].id; n++; break; }
+    }
     return n < max ? n : max;
 }
 
@@ -457,6 +475,13 @@ size_t ex_hotkeys_find(const ExHotkeys *h, const ExChord *c, const char **ids, s
         ExChord have[32];
         size_t nh = effective_chords(h, ex_command_table[i].id, have, 32), k;
         for (k = 0; k < nh; k++) if (chord_eq(&have[k], c)) { if (n < max) ids[n] = ex_command_table[i].id; n++; break; }
+    }
+    for (i = 0; i < h->nc; i++) {                                           /* the plugins' commands that have shortcuts (ISSUES 78) */
+        ExChord have[32];
+        size_t nh, k;
+        if (def_of(h->c[i].id) || !known_id(h->c[i].id)) continue;
+        nh = effective_chords(h, h->c[i].id, have, 32);
+        for (k = 0; k < nh; k++) if (chord_eq(&have[k], c)) { if (n < max) ids[n] = h->c[i].id; n++; break; }
     }
     return n < max ? n : max;
 }

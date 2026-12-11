@@ -387,6 +387,17 @@ static void card(Ctx *c, const char *label, float x, float w) {
 }
 
 /* a paragraph that is only a picture or an embed of a file: 1 when it was handled */
+/* Is the block inside a callout whose marker folds it (`[!type]-`)? The export shows such a callout as the reading view first does: its title alone (ISSUES 73). */
+static int folded_away(const ExRBlock *b) {
+    int f;
+    for (f = 0; f < b->nframes; f++) {
+        if (b->frame_callout[f] < 0 || b->frame_fold[f] != 2) continue;
+        if (b->kind == EX_RBK_CALLOUT_TITLE && f == b->nframes - 1) continue;   /* the folded callout's own title */
+        return 1;
+    }
+    return 0;
+}
+
 static int layout_media(Ctx *c, const ExRBlock *b, float col_right) {
     const ExRSpan *s = NULL;
     size_t i;
@@ -539,6 +550,7 @@ static void layout_blocks(Ctx *c, const ExReading *model, int include_title, con
         const ExRBlock *b = ex_reading_block(model, i);
         float indent = (float)b->list_depth * em * 1.6f + (float)b->nframes * em * 1.0f, top = c->y, gap, bar_w = 3.0f * c->k;
         int f;
+        if (folded_away(b)) continue;                                        /* inside a callout written folded (`[!note]-`): its title only (ISSUES 73) */
         if (c->in->cancel && *c->in->cancel) { c->cancelled = 1; return; }
         if (c->in->progress && (i & 31) == 0) c->in->progress(c->in->user, nb ? (int)(500 * i / nb) : 0, 0);
         if (c->oom) return;

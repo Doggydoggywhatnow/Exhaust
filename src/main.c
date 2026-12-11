@@ -123,6 +123,7 @@ typedef struct App {
     ExTheme theme;
     ExWidget *root, *editor, *tree, *status;     /* editor: the editor of the active tab, or NULL */
     ExWidget *reading;             /* the reading view of the active tab (a note in reading mode), or NULL (find works there: W9) */
+    ExWidget *find_page;           /* any page of the active tab Find can search: a note in reading mode, the slide shown, a plugin's page (ISSUES 120 c) */
     ExFindBar *findbar;
     ExWidget *title;               /* the inline title of the active tab (a child of its editor), or NULL */
     ExGraphModel *gm;              /* the graph's data and layout, while a graph tab exists */
@@ -149,6 +150,7 @@ typedef struct App {
     ExPopWin *cur_pop;                       /* the pop-out window the code is working for, or NULL */
     ExRenderer *main_r; ExUi *main_ui; ExWidget *main_root; ExPanes *main_panes; ExPanels *saved_panels;
     ExFontDb *fontdb;                        /* the main window's font database, shared with the pop-outs */
+    char **merge_list; size_t merge_list_n;  /* the notes the last Merge offered (ISSUES 70) */
     char **font_list; size_t font_list_n;    /* the families the last font list offered (ISSUES 118 a) */
     char font_list_key[40];                  /* and the [appearance] key it was for */
     ExA11yAdapter *a11y;                     /* the main window's screen reader interface (7h) */
@@ -1154,7 +1156,7 @@ static ExWidget *make_settings(App *a) {
     ExSettingsHost h;
     ExSettingsView *sv;
     memset(&h, 0, sizeof h);
-    h.user = a; h.choose = settings_choose; h.changed = settings_changed; h.version = exhaust_version(); h.set_feature = settings_set_feature; h.hotkeys = a->hotkeys; h.capture = settings_capture; h.themes = a->themes; h.current_theme = current_theme_cb; h.action = settings_action; h.plugins = a->plugins; h.confirm = settings_confirm; h.close = settings_close;
+    h.user = a; h.choose = settings_choose; h.changed = settings_changed; h.version = exhaust_version(); h.set_feature = settings_set_feature; h.hotkeys = a->hotkeys; h.commands = a->commands; h.capture = settings_capture; h.themes = a->themes; h.current_theme = current_theme_cb; h.action = settings_action; h.plugins = a->plugins; h.confirm = settings_confirm; h.close = settings_close;
     sv = ex_settingsview_create(a->ui, a->settings, &h);
     return sv ? ex_settingsview_widget(sv) : info_label(a, "The settings cannot be shown.");
 }
@@ -1675,7 +1677,7 @@ static void export_begin(App *a, const char *rel, const char *text, size_t len) 
     free(paths);
     ex_exportjob_names_free(names, nn);
     if (!a->export_job) { set_status(a, "The export could not be started."); return; }
-    snprintf(msg, sizeof msg, "Exporting \"%.120s\" to a PDF file. This window closes when it is done.", title);
+    snprintf(msg, sizeof msg, "Exporting \"%.120s\" to a PDF file. This window closes when it is done.\nPreparing the text...", title);
     a->export_dialog = 1;
     ex_panels_ask_confirm(a->panels, "Export to PDF", msg, "Cancel", NULL, NULL, export_cancel_answer, a);
     set_status(a, "Exporting to PDF...");
@@ -1756,6 +1758,10 @@ static void export_message(App *a, const ExExportMsg *m) {
         char t[100];
         snprintf(t, sizeof t, "Exporting to PDF: page %d (%d%%)", m->page, m->permille / 10);
         set_status(a, t);
+        if (a->export_dialog && a->panels) {                                      /* the dialog says it too (ISSUES 73: its text was fixed) */
+            snprintf(t, sizeof t, "Page %d, %d%% done", m->page, m->permille / 10);
+            ex_panels_set_dialog_line(a->panels, "Export to PDF", t);
+        }
         return;
     }
     if (a->export_job) { ex_exportjob_free(a->export_job); a->export_job = NULL; }
@@ -2044,26 +2050,6 @@ static void cmd_extract_heading(void *u) {
     begin_extract(a, s0, e0, cs, 1, heading, strlen(heading));
 }
 
-static int strcasecmp_ci(const char *x, const char *y) { for (; *x && *y; x++, y++) { char a = *x, b = *y; if (a >= 'A' && a <= 'Z') a = (char)(a + 32); if (b >= 'A' && b <= 'Z') b = (char)(b + 32); if (a != b) return 1; } return *x || *y; }
-static int strncasecmp_ci(const char *x, const char *y, size_t n) { size_t i; for (i = 0; i < n; i++) { char a = x[i], b = y[i]; if (a >= 'A' && a <= 'Z') a = (char)(a + 32); if (b >= 'A' && b <= 'Z') b = (char)(b + 32); if (a != b) return 1; if (!a) break; } return 0; }
-static int tree_find(const ExNode *n, const char *want, int want_is_path, const char **found, int *count) {
-    size_t i;
-    for (i = 0; i < n->nkids; i++) {
-        const ExNode *k = n->kids[i];
-        if (k->is_dir) { tree_find(k, want, want_is_path, found, count); continue; }
-        if (k->kind != EX_KIND_MARKDOWN) continue;
-        {
-            size_t nl = strlen(k->name), rl = strlen(k->rel);
-            const char *base = k->name;
-            size_t bl = nl > 3 ? nl - 3 : nl;
-            int hit;
-            if (want_is_path) hit = (rl == strlen(want) && !strcasecmp_ci(k->rel, want)) || (rl > 3 && rl - 3 == strlen(want) && !strncasecmp_ci(k->rel, want, rl - 3));
-            else hit = bl == strlen(want) && !strncasecmp_ci(base, want, bl);
-            if (hit) { *found = k->rel; (*count)++; }
-        }
-    }
-    return 0;
-}
 static void merge_confirmed(int button, void *arg) {
     App *a = arg;
     char *tpl;
@@ -2073,21 +2059,9 @@ static void merge_confirmed(int button, void *arg) {
     ex_panels_merge_notes(a->panels, a->merge_from, a->merge_into, cfg.template_text, cfg.template_len);
     free(tpl);
 }
-static void merge_target_done(const char *text, void *arg) {
-    App *a = arg;
-    const char *found = NULL, *cur = a->note ? ex_note_path(a->note) : NULL;
-    int count = 0;
-    char want[600];
-    size_t n;
-    if (!text || !a->vault || !cur) return;
-    snprintf(want, sizeof want, "%s", text);
-    n = strlen(want);
-    while (n && want[n - 1] == ' ') want[--n] = 0;
-    if (n > 3 && !strcmp(want + n - 3, ".md")) want[n -= 3] = 0;
-    if (!n) return;
-    tree_find(ex_vault_root(a->vault), want, strchr(want, '/') != NULL, &found, &count);
-    if (count == 0) { set_status(a, "No note has that name."); return; }
-    if (count > 1) { set_status(a, "More than one note has that name: type its folder too (Folder/Name)."); return; }
+static void merge_into_path(App *a, const char *found) {
+    const char *cur = a->note ? ex_note_path(a->note) : NULL;
+    if (!cur || !found) return;
     if (!strcmp(found, cur)) { set_status(a, "A note cannot be merged into itself."); return; }
     snprintf(a->merge_from, sizeof a->merge_from, "%s", cur);
     snprintf(a->merge_into, sizeof a->merge_into, "%s", found);
@@ -2097,10 +2071,49 @@ static void merge_target_done(const char *text, void *arg) {
         ex_panels_ask_confirm(a->panels, "Merge notes", msg, "Merge", "Cancel", NULL, merge_confirmed, a);
     } else merge_confirmed(1, a);
 }
+/* The note to merge into is picked from a list of the vault's notes with a search box (ISSUES 70; it was typed before). */
+static void merge_tree_collect(const ExNode *n, const char *skip, char ***v, size_t *cnt, size_t *cap) {
+    size_t i;
+    for (i = 0; i < n->nkids; i++) {
+        const ExNode *k = n->kids[i];
+        if (k->is_dir) { merge_tree_collect(k, skip, v, cnt, cap); continue; }
+        if (k->kind != EX_KIND_MARKDOWN || (skip && !strcmp(k->rel, skip))) continue;
+        if (*cnt == *cap) { size_t nc = *cap ? *cap * 2 : 256; char **nv = realloc(*v, nc * sizeof *nv); if (!nv) return; *v = nv; *cap = nc; }
+        (*v)[*cnt] = dup_text(k->rel);
+        if ((*v)[*cnt]) (*cnt)++;
+    }
+}
+static void merge_list_free(App *a) {
+    size_t i;
+    for (i = 0; i < a->merge_list_n; i++) free(a->merge_list[i]);
+    free(a->merge_list); a->merge_list = NULL; a->merge_list_n = 0;
+}
+static void merge_picked(size_t index, void *arg) {
+    App *a = arg;
+    char path[700];
+    if (index >= a->merge_list_n) return;
+    snprintf(path, sizeof path, "%s", a->merge_list[index]);
+    merge_into_path(a, path);                                               /* a path from the vault: exactly that note */
+}
 static void cmd_merge(void *u) {
     App *a = u;
-    if (!a->note || !a->vault) return;
-    ex_panels_ask_text(a->panels, "Merge into another note", "Merge this note into (a note's name, or Folder/Name)", "", merge_target_done, a);
+    char **v = NULL, **labels;
+    size_t n = 0, cap = 0, i;
+    if (!a->note || !a->vault || !a->panels) return;
+    merge_tree_collect(ex_vault_root(a->vault), ex_note_path(a->note), &v, &n, &cap);   /* ui-ok: the tree is in memory */
+    if (!n) { free(v); set_status(a, "There is no other note to merge into."); return; }
+    merge_list_free(a);
+    a->merge_list = v; a->merge_list_n = n;
+    labels = malloc(n * sizeof *labels);
+    if (!labels) return;
+    for (i = 0; i < n; i++) {                                                /* shown without ".md" */
+        size_t l = strlen(v[i]);
+        labels[i] = malloc(l + 1);
+        if (labels[i]) { memcpy(labels[i], v[i], l + 1); if (l > 3 && !strcmp(labels[i] + l - 3, ".md")) labels[i][l - 3] = 0; }
+    }
+    ex_panels_ask_choice_search(a->panels, "Merge this note into", (const char *const *)labels, n, merge_picked, a);
+    for (i = 0; i < n; i++) free(labels[i]);
+    free(labels);
 }
 
 /* ---- slides (6e-iii) ---- */
@@ -2349,6 +2362,7 @@ static void content_closed(ExPanes *p, ExId tab, ExWidget *content, void *user) 
     if (!n) return;
     if (a->editor == content) a->editor = NULL;
     if (a->reading == content) a->reading = NULL;
+    if (a->find_page == content) a->find_page = NULL;
     for (i = 0; i < a->ntabnotes; i++) if (a->tabnotes[i].note == n) return;      /* another tab still shows it */
     if (a->note == n) a->note = NULL;
     if (a->banner_note == n) { a->banner_note = NULL; show_banner(a, BANNER_NONE, "", NULL, NULL, NULL); }
@@ -2989,8 +3003,8 @@ static void cmd_unfold_all(void *u) { fold_cmd(u, EX_FOLD_UNFOLD_ALL); }
 static void cmd_fold_more(void *u) { fold_cmd(u, EX_FOLD_MORE); }
 static void cmd_fold_less(void *u) { fold_cmd(u, EX_FOLD_LESS); }
 static void cmd_fold_toggle(void *u) { fold_cmd(u, EX_FOLD_TOGGLE_LINE); }
-static int has_findable(void *u) { App *a = u; return a->editor != NULL || a->reading != NULL; }
-static void cmd_find(void *u) { App *a = u; if (a->findbar && (a->editor || a->reading)) ex_findbar_open(a->findbar, a->editor ? a->editor : a->reading, 0); }
+static int has_findable(void *u) { App *a = u; return a->editor != NULL || a->find_page != NULL; }
+static void cmd_find(void *u) { App *a = u; if (a->findbar && (a->editor || a->find_page)) ex_findbar_open(a->findbar, a->editor ? a->editor : a->find_page, 0); }
 static void cmd_find_replace(void *u) { App *a = u; if (a->findbar && a->editor) ex_findbar_open(a->findbar, a->editor, 1); }
 static void format_cmd(App *a, ExFormat f) { if (a->editor && a->editor->editor) ex_editor_format(a->editor->editor, f); }
 static void cmd_fmt_toggle_bold(void *u) { format_cmd(u, EX_FMT_BOLD); }
@@ -4305,6 +4319,7 @@ static void sync_ui(App *a) {
     a->editor = c && c->type == EX_WIDGET_EDITOR ? c : NULL;
     {   const ExTab *at = t ? ex_ws_tab(a->ws, t) : NULL;                              /* a note in reading mode (not the slides or a plugin's page) */
         a->reading = c && c->type == EX_WIDGET_READING && c->reading && at && at->view && !strcmp(at->view, "note") ? c : NULL;
+        a->find_page = c && c->type == EX_WIDGET_READING && c->reading ? c : NULL;     /* what Find searches in a page: also the slide shown or a plugin's page (ISSUES 120 c) */
         if (a->jump_frames > 0) {   /* a link to a heading or block of another note: its view exists now (want_jump) */
             if (at && at->path && !strcmp(at->path, a->jump_path) && ((a->editor && a->editor->w > 0 && a->editor->h > 0) || (a->reading && a->reading->w > 0 && a->reading->h > 0))) { a->jump_frames = 0; jump_in_note(a, a->jump_sub); }   /* laid out once, so the place can be scrolled to */
             else a->jump_frames--;
@@ -4350,7 +4365,7 @@ static void sync_ui(App *a) {
     } else if (a->sel_path && a->note && !a->editor && !strcmp(ex_note_path(a->note), a->sel_path)) { free(a->sel_path); a->sel_path = NULL; }
     update_wordcount(a);
     update_statusbar(a);
-    if (a->findbar && ex_findbar_is_open(a->findbar)) { if (a->editor) ex_findbar_set_target(a->findbar, a->editor); else if (a->reading) ex_findbar_set_target(a->findbar, a->reading); ex_findbar_update(a->findbar); }
+    if (a->findbar && ex_findbar_is_open(a->findbar)) { if (a->editor) ex_findbar_set_target(a->findbar, a->editor); else if (a->find_page) ex_findbar_set_target(a->findbar, a->find_page); ex_findbar_update(a->findbar); }
     if (a->diff_doc && a->banner_kind == BANNER_HISTORY && a->note != a->banner_note) { stop_showing_diff(a); free(a->hist_old); a->hist_old = NULL; banner_for_note(a, a->note); }   /* another tab: the comparison ends */
     if (a->note != a->banner_note && !a->diff_doc) banner_for_note(a, a->note);
     if (a->focus_tab && a->focus_tab == t && c && c->on_key == slide_key) { ex_ui_set_focus(ui_of(a, c), c); a->focus_tab = 0; }       /* the slides take the keyboard (6e-iii) */
@@ -4524,14 +4539,41 @@ static void destroy_pop(App *a, ExPopWin *pw) {
     ex_panes_link(a->main_panes, ex_popwin_panes(pw), 0);
     if (a->editor && pop_of_widget(a, a->editor) == pw) a->editor = NULL;
     if (a->reading && pop_of_widget(a, a->reading) == pw) a->reading = NULL;
+    if (a->find_page && pop_of_widget(a, a->find_page) == pw) a->find_page = NULL;
     if (a->title && pop_of_widget(a, a->title) == pw) a->title = NULL;
     a->pops[i] = a->pops[--a->npops];
     ex_popwin_free(pw);
 }
 
+/* The main window's place and size (ISSUES 52): kept in the session like a pop-out's and restored when the vault opens again. While it is maximized the size
+ * before it is kept, so leaving the maximized state at the next start gives that size back. */
+static void track_main_window(App *a) {
+    SDL_Window *win = a->main_r ? ex_renderer_window(a->main_r) : NULL;
+    ExId mw = ex_ws_main_window(a->ws);
+    int x = 0, y = 0, w = 0, h = 0, ox, oy, ow, oh, om, max;
+    if (!win || !mw) return;
+    max = (SDL_GetWindowFlags(win) & SDL_WINDOW_MAXIMIZED) != 0;
+    ex_ws_window_get_rect(a->ws, mw, &ox, &oy, &ow, &oh, &om);
+    if (max) { if (!om || !ex_ws_window_placed(a->ws, mw)) ex_ws_window_set_rect(a->ws, mw, ox, oy, ow, oh, 1); return; }
+    if (!SDL_GetWindowPosition(win, &x, &y) || !SDL_GetWindowSize(win, &w, &h) || w <= 0 || h <= 0) return;
+    if (x != ox || y != oy || w != ow || h != oh || om || !ex_ws_window_placed(a->ws, mw)) ex_ws_window_set_rect(a->ws, mw, x, y, w, h, 0);
+}
+static void restore_main_window(App *a) {
+    SDL_Window *win = a->r ? ex_renderer_window(a->r) : NULL;
+    ExId mw = ex_ws_main_window(a->ws);
+    int x, y, w, h, max;
+    if (!win || !mw || !ex_ws_window_placed(a->ws, mw)) return;             /* a session from before 2026-12-11, or none: the size of [appearance] window_width */
+    ex_ws_window_get_rect(a->ws, mw, &x, &y, &w, &h, &max);
+    w = ex_window_size_clamp(w); h = ex_window_size_clamp(h);
+    SDL_SetWindowSize(win, w, h);
+    if (ex_window_rect_on_screen(x, y, w, h)) SDL_SetWindowPosition(win, x, y);   /* a screen that is gone: the system places it */
+    if (max) SDL_MaximizeWindow(win);
+}
+
 /* Once a pass: a window for every pop-out of the workspace, none for one that is gone, and the place and size of each in the workspace (and so the session). */
 static void sync_windows(App *a) {
     size_t i;
+    track_main_window(a);
     for (i = 0; i < ex_ws_window_count(a->ws); i++) {
         ExId w = ex_ws_window_at(a->ws, i);
         if (w != ex_ws_main_window(a->ws) && !find_pop(a, w)) create_pop(a, w);
@@ -5329,6 +5371,7 @@ int main(int argc, char **argv) {
             loaded = app.session && !fresh ? ex_session_load(app.session, app.ws) : 0;
         }
         (void)loaded;
+        restore_main_window(&app);
     } else {
         ex_ws_new_tab(app.ws, 0, "", "welcome");   /* no vault: one tab with the welcome text */
     }
@@ -5711,6 +5754,7 @@ int main(int argc, char **argv) {
     if (app.mpv) ex_mpv_close(app.mpv);
     free(app.graph_note);
     font_list_free(&app);
+    merge_list_free(&app);
     ex_slash_free(app.slash);
     ex_spell_free(app.spell);
     ex_plugins_free(app.plugins);                                      /* the plugin thread stops first: nothing calls back into the application after this */

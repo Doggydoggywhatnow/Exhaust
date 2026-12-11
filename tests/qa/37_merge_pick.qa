@@ -1,0 +1,29 @@
+title: Merge current file picks the note to merge into from a list with a search box (ISSUES 70)
+open: Home.md
+file: Home.md
+| Home text.
+file: Alpha.md
+| Alpha text.
+file: Box/Alpha.md
+| The other Alpha.
+file: Beta.md
+| Beta text.
+script:
+wait-for edit:Home.md 5000
+key mod+p
+within 2000 expect list-item:~Settings
+type "merge current file"
+within 2000 expect "list-item:~Merge current file"
+key enter
+within 2000 expect "list:Merge this note into"
+expect-focus "text-input:Search"
+within 2000 expect "list-item:Box/Alpha"
+expect-not "list-item:Home"
+type "box alp"
+within 2000 expect-count list-item 1
+key enter
+within 2000 expect button:Merge
+click button:Merge
+within 5000 expect-no-file Home.md
+within 5000 expect-file-has Box/Alpha.md "Home text."
+expect-file-is Alpha.md "Alpha text.\n"

@@ -23,6 +23,8 @@ typedef struct ExPopWin ExPopWin;
 ExPopWin *ex_popwin_create(ExWorkspace *ws, ExId window, const ExTheme *theme, float base_size, float zoom, const ExPanesHooks *hooks, void *hooks_user,
                            int x, int y, int w, int h, const char *title);
 void ex_popwin_free(ExPopWin *pw);
+/* Is the middle of the rectangle (screen units) on a screen that exists? */
+int ex_window_rect_on_screen(int x, int y, int w, int h);
 
 ExId ex_popwin_window(const ExPopWin *pw);                /* the workspace window */
 uint32_t ex_popwin_sdl_id(const ExPopWin *pw);            /* SDL_GetWindowID of the window, to find it from an event */

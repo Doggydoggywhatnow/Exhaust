@@ -377,6 +377,27 @@ second=$(sed -n 's/^reading_scroll = \([0-9.]*\).*/\1/p' "$(find "$work" -name s
 if [ -n "$first" ] && [ -n "$second" ] && python3 -I -c "import sys; a=float('$first'); b=float('$second'); sys.exit(0 if a > 100 and abs(a-b) < 20 else 1)"; then echo "ok: reading mode keeps its scroll position across a restart ($first, then $second)"; else echo "FAILED: reading scroll (first '$first', after the restart '$second')"; fail=1; fi
 reset_state
 
+# The main window's place and size are kept (ISSUES 52): the first run records the window in the session (`placed = true`); a session that says 900 by 640 opens the window
+# at that size the next time (the picture a `shot` writes is the window's size)
+vault="$work/win_place"; rm -rf "$vault"; mkdir -p "$vault"
+printf 'Hello\n' > "$vault/Home.md"
+reset_state
+printf 'wait 800\nquit\n' > "$work/win_a.script"
+EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/win_a.script" $lim "$exe" "$vault" >"$work/win_a.log" 2>&1
+sess=$(find "$work" -name session.ini | head -1)
+if [ -n "$sess" ] && grep -q '^placed = true' "$sess"; then
+    python3 -I -c "
+import sys,re
+p=sys.argv[1]; t=open(p).read()
+t=re.sub(r'(\[window\.[0-9]+\]\nmain = true\n(?:[a-z]+ = [^\n]*\n)*?)width = [0-9]+\nheight = [0-9]+', lambda m: m.group(1)+'width = 900\nheight = 640', t, count=1)
+open(p,'w').write(t)" "$sess"
+    printf 'wait 800\nshot %s/win_b.ppm\nquit\n' "$work" > "$work/win_b.script"
+    EXHAUST_OPEN=Home.md EXHAUST_SCRIPT="$work/win_b.script" $lim "$exe" "$vault" >"$work/win_b.log" 2>&1
+    size=$(head -c 40 "$work/win_b.ppm" 2>/dev/null | sed -n 2p)
+else size="(no placed window in the session)"; fi
+if [ "$size" = "900 640" ]; then echo "ok: the main window opens at the size the session recorded"; else echo "FAILED: the main window's size from the session (got '$size')"; fail=1; fi
+reset_state
+
 # A report of a sanitizer in the program's own output fails the script (ISSUES 126). The program's output goes to a log file and only what ends up on disk is checked above, so
 # a heap-use-after-free in the real program (found by ASan in a rename's frame) passed this test in every CI run. A build without a sanitizer prints none of these lines.
 if grep -E 'ERROR: (Address|Leak)Sanitizer|runtime error: ' "$work"/*.log 2>/dev/null | head -5 | grep -q .; then

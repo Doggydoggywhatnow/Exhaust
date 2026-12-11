@@ -9,6 +9,7 @@
 #define EXHAUST_SETTINGSVIEW_H
 
 #include <stddef.h>
+#include "exhaust_commands.h"
 #include "exhaust_hotkeys.h"
 #include "exhaust_plugins.h"
 #include "exhaust_settings.h"
@@ -52,6 +53,7 @@ typedef struct ExSettingsHost {
     /* The Hotkeys page (7c): the shortcuts, and a way to wait for the next key press the user makes (the "+" button): the application calls
      * done(arg, text) with the shortcut as text, or NULL if the user pressed Escape. Both may be NULL: the page then has no shortcuts to show. */
     ExHotkeys *hotkeys;
+    ExCommands *commands;        /* the registry, for the plugins' commands on the Hotkeys page (ISSUES 78); NULL lists the built-in table only */
     void (*capture)(void *user, void (*done)(void *arg, const char *shortcut), void *arg);
     /* The Theme page (7d): the themes and snippets that were found, and the theme on screen now (for the values and the contrast warnings). */
     ExThemes *themes;

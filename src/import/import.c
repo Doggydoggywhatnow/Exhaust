@@ -2,6 +2,7 @@
  * writes a temporary file and renames it without replacing, and a name that is taken gets a number. */
 #include "exhaust_import.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,87 @@ typedef struct Ctx {
 
 static void problem(Ctx *c, const char *fmt, const char *what) {
     if (!c->r->first_problem[0]) snprintf(c->r->first_problem, sizeof c->r->first_problem, fmt, what ? what : "");
+}
+
+/* ---- the encoding of a text (ISSUES 74) ---- */
+
+static int valid_utf8(const unsigned char *s, size_t n) {
+    size_t i = 0;
+    while (i < n) {
+        unsigned c = s[i];
+        size_t k, need;
+        uint32_t cp;
+        if (c < 0x80) { i++; continue; }
+        if (c >= 0xC2 && c <= 0xDF) { need = 1; cp = c & 0x1F; }
+        else if (c >= 0xE0 && c <= 0xEF) { need = 2; cp = c & 0x0F; }
+        else if (c >= 0xF0 && c <= 0xF4) { need = 3; cp = c & 0x07; }
+        else return 0;
+        for (k = 1; k <= need; k++) { if (i + k >= n || (s[i + k] & 0xC0) != 0x80) return 0; cp = (cp << 6) | (s[i + k] & 0x3F); }
+        if ((need == 2 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))) || (need == 3 && (cp < 0x10000 || cp > 0x10FFFF))) return 0;
+        i += need + 1;
+    }
+    return 1;
+}
+static size_t put_cp(char *o, uint32_t cp) {
+    if (cp < 0x80) { o[0] = (char)cp; return 1; }
+    if (cp < 0x800) { o[0] = (char)(0xC0 | (cp >> 6)); o[1] = (char)(0x80 | (cp & 0x3F)); return 2; }
+    if (cp < 0x10000) { o[0] = (char)(0xE0 | (cp >> 12)); o[1] = (char)(0x80 | ((cp >> 6) & 0x3F)); o[2] = (char)(0x80 | (cp & 0x3F)); return 3; }
+    o[0] = (char)(0xF0 | (cp >> 18)); o[1] = (char)(0x80 | ((cp >> 12) & 0x3F)); o[2] = (char)(0x80 | ((cp >> 6) & 0x3F)); o[3] = (char)(0x80 | (cp & 0x3F)); return 4;
+}
+static const uint16_t CP1252[32] = { 0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0xFFFD, 0x017D, 0xFFFD,
+                                     0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0xFFFD, 0x017E, 0x0178 };
+char *ex_import_text_to_utf8(const char *s, size_t len, size_t *out_len, int *from) {
+    const unsigned char *u = (const unsigned char *)s;
+    char *o;
+    size_t w = 0, i;
+    if (from) *from = 0;
+    if (!s) len = 0;
+    if (len >= 2 && ((u[0] == 0xFF && u[1] == 0xFE) || (u[0] == 0xFE && u[1] == 0xFF))) {          /* UTF-16 with its mark */
+        int le = u[0] == 0xFF;
+        if (len / 2 > ((size_t)-1) / 4) return NULL;
+        o = malloc(len / 2 * 3 + 4);                                     /* a unit makes at most 3 bytes; a pair of units 4 */
+        if (!o) return NULL;
+        for (i = 2; i + 1 < len; i += 2) {
+            uint32_t c = le ? (uint32_t)(u[i] | (u[i + 1] << 8)) : (uint32_t)((u[i] << 8) | u[i + 1]);
+            if (c >= 0xD800 && c <= 0xDBFF && i + 3 < len) {
+                uint32_t d = le ? (uint32_t)(u[i + 2] | (u[i + 3] << 8)) : (uint32_t)((u[i + 2] << 8) | u[i + 3]);
+                if (d >= 0xDC00 && d <= 0xDFFF) { c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00); i += 2; }
+                else c = 0xFFFD;
+            } else if (c >= 0xD800 && c <= 0xDFFF) c = 0xFFFD;
+            w += put_cp(o + w, c);
+        }
+        o[w] = 0;
+        if (out_len) *out_len = w;
+        if (from) *from = 1;
+        return o;
+    }
+    if (valid_utf8(u, len)) {
+        o = malloc(len + 1);
+        if (!o) return NULL;
+        if (len) memcpy(o, s, len);
+        o[len] = 0;
+        if (out_len) *out_len = len;
+        return o;
+    }
+    if (len > ((size_t)-1) / 3 - 1) return NULL;
+    o = malloc(len * 3 + 1);                                             /* Windows-1252: a byte makes at most 3 */
+    if (!o) return NULL;
+    for (i = 0; i < len; i++) {
+        uint32_t c = u[i];
+        if (c >= 0x80 && c < 0xA0) c = CP1252[c - 0x80];
+        w += put_cp(o + w, c);
+    }
+    o[w] = 0;
+    if (out_len) *out_len = w;
+    if (from) *from = 2;
+    return o;
+}
+/* the text of a note as UTF-8, counted in the report when it was converted; NULL when out of memory */
+static char *as_utf8(Ctx *c, const char *t, size_t len, size_t *out_len, const char *path) {
+    int from = 0;
+    char *u = ex_import_text_to_utf8(t, len, out_len, &from);
+    if (u && from) { c->r->converted++; problem(c, "A note was not UTF-8 and was converted: %s", path); }
+    return u;
 }
 
 /* ---- names ---- */
@@ -311,6 +393,13 @@ static int walk_cb(const char *path, int is_dir, int64_t mtime, void *user) {
             size_t len = 0;
             char *t = read_limited(path, &len), stem[400];
             if (!t) { c->r->skipped++; problem(c, "A note could not be read: %s", path); return 0; }
+            {
+                size_t ul = 0;
+                char *u8 = as_utf8(c, t, len, &ul, path);                /* bytes that are UTF-8 are kept as they are (ISSUES 74) */
+                free(t);
+                if (!u8) { c->r->skipped++; return 0; }
+                t = u8; len = ul;
+            }
             stem_of(path, stem, sizeof stem);
             import_note_text(c, path, rel_dir, stem, NULL, t, len, NULL);
             free(t);
@@ -321,6 +410,13 @@ static int walk_cb(const char *path, int is_dir, int64_t mtime, void *user) {
             size_t len = 0;
             char *t = read_limited(path, &len), stem[400];
             if (!t) { c->r->skipped++; problem(c, "A file could not be read: %s", path); return 0; }
+            {
+                size_t ul = 0;
+                char *u8 = as_utf8(c, t, len, &ul, path);
+                free(t);
+                if (!u8) { c->r->skipped++; return 0; }
+                t = u8; len = ul;
+            }
             stem_of(path, stem, sizeof stem);
             import_note_text(c, path, rel_dir, stem, NULL, t, len, NULL);
             free(t);

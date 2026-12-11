@@ -376,6 +376,7 @@ void dialog_confirm(ExPanels *p, const char *title, const char *message, const c
         l->text_token = EX_COLOR_TEXT;
         l->width = ex_size_grow(); l->wrap = 1;                      /* a long sentence goes onto more lines */
         ex_widget_add(box, l);
+        p->dialog_msg = l;                                           /* the last line: ex_panels_set_dialog_line changes it (the export's progress) */
     }
     free(copy);
     row = dlg_buttons(p, box);
@@ -610,4 +611,11 @@ void preview_result(ExPanels *p, QRes *r) {
     if (view) { view->width = ex_size_grow(); view->height = ex_size_grow(); view->focusable = 0; ex_widget_add(box, view); }
     ex_widget_add(p->preview, box);
     p->prev_shown = 1;
+}
+
+/* The last line of the question on screen (a progress text: ISSUES 73). 0, or -1 when no question is open. */
+int ex_panels_set_dialog_line(ExPanels *p, const char *title, const char *text) {
+    if (!p || p->dkind != D_CONFIRM || !p->dialog_msg || !text || !title || strcmp(p->dialog_title, title) != 0) return -1;   /* only the question it was for */
+    if (!p->dialog_msg->text || strcmp(p->dialog_msg->text, text) != 0) ex_widget_set_text(p->dialog_msg, text);
+    return 0;
 }

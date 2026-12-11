@@ -607,8 +607,9 @@ static int hidden_by_fold(const ExReadingView *v, const ExRBlock *b) {
     int f;
     for (f = 0; f < b->nframes; f++) {
         int id = b->frame_id[f];
-        if (b->frame_callout[f] >= 0 && id >= 0 && (size_t)id < v->nclosed && v->closed[id] && b->kind != EX_RBK_CALLOUT_TITLE) return 1;
-        if (b->frame_callout[f] >= 0 && id >= 0 && (size_t)id < v->nclosed && v->closed[id] && b->kind == EX_RBK_CALLOUT_TITLE && f + 1 < b->nframes) return 0;
+        if (b->frame_callout[f] < 0 || id < 0 || (size_t)id >= v->nclosed || !v->closed[id]) continue;
+        if (b->kind == EX_RBK_CALLOUT_TITLE && f == b->nframes - 1) continue;    /* the shut callout's own title stays */
+        return 1;                                                                /* anything inside it, a callout's title included (it showed before 2026-12-11) */
     }
     return 0;
 }

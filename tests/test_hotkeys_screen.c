@@ -65,6 +65,8 @@ static ExWidget *editor_named(ExWidget *w, const char *name) {
     }
     return NULL;
 }
+static ExCommands *CMDS;
+static void nothing(void *u) { (void)u; }
 static void filter(const char *text) {
     ExWidget *ed = editor_named(ROOT, "Filter the commands");
     if (!ed) { fprintf(stderr, "no filter field\n"); failures++; return; }
@@ -93,7 +95,9 @@ int main(void) {
     S = ex_settings_open(DIR "/.exhaust", NULL);
     HK = ex_hotkeys_open(DIR "/.exhaust", 0);
     memset(&h, 0, sizeof h);
-    h.hotkeys = HK; h.capture = host_capture;
+    CMDS = ex_commands_create(NULL);
+    CHECK(CMDS && ex_commands_add_dynamic(CMDS, "plugin.wordy.count", "Wordy: Count words", nothing, NULL, NULL, 0) == 0);
+    h.hotkeys = HK; h.capture = host_capture; h.commands = CMDS;
     SV = ex_settingsview_create(UI, S, &h);
     CHECK(SV != NULL);
     ROOT = ex_widget_box(UI, 1, "root");
@@ -185,6 +189,21 @@ int main(void) {
     if (w) click(w);
     CHECK(named("Add alias") != NULL);
 
+    /* ISSUES 78: a plugin's command is listed, takes a shortcut, and goes from the list when the plugin takes it away */
+    filter("wordy");
+    CHECK(named("Wordy: Count words") != NULL && count_rows(ROOT) == 0);   /* its row, and none of the table's (count_rows counts the table's) */
+    w = named("Add a shortcut to Wordy: Count words");
+    CHECK(w != NULL);
+    if (w) click(w);
+    if (CAP_DONE) CAP_DONE(CAP_ARG, "Ctrl+Alt+W");
+    frames(3);
+    CHECK(ex_hotkeys_get(HK, "plugin.wordy.count", got, 8) == 1 && !strcmp(got[0], "Ctrl+Alt+W"));
+    CHECK(named("Remove the shortcut Ctrl+Alt+W of Wordy: Count words") != NULL);
+    ex_commands_remove_dynamic(CMDS, "plugin.wordy.");
+    frames(3);
+    CHECK(named("Wordy: Count words") == NULL);
+    filter("");
+
     /* the change is in the file */
     ex_hotkeys_flush(HK);
     {
@@ -197,6 +216,7 @@ int main(void) {
     ex_widget_free(ROOT);
     ex_ui_free(UI); ex_theme_free(&theme); ex_renderer_destroy(R);
     ex_hotkeys_close(HK);
+    ex_commands_free(CMDS);
     ex_settings_close(S);
     ex_platform_remove_tree(DIR);
     if (failures) { fprintf(stderr, "hotkeys_screen: %d failure(s)\n", failures); return 1; }

@@ -315,6 +315,7 @@ ExFindBar *ex_findbar_create(ExUi *ui) {
     fb->find_field = field(fb, fb->find_doc, "Find", find_key);
     fb->replace_field = field(fb, fb->replace_doc, "Replace with", replace_key);
     fb->status = ex_widget_label(ui, "");
+    if (fb->status) set_name(fb->status, "Find results");                  /* a screen reader names the count it reads (ISSUES 120 c) */
     fb->b_regex = button(fb, ".*", "Use regular expression", on_regex);
     fb->b_case = button(fb, "Aa", "Match case", on_case);
     fb->b_word = button(fb, "W", "Match whole word", on_word);

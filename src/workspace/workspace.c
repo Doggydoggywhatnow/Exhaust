@@ -32,7 +32,7 @@ typedef struct Node {
     ExPlace *hist; size_t nhist, caphist; int hpos;           /* group: the places it showed (5d) */
 } Node;
 
-typedef struct Window { ExId id; int main; ExId root; int x, y, w, h, maximized; } Window;
+typedef struct Window { ExId id; int main; ExId root; int x, y, w, h, maximized, placed; } Window;   /* placed: the rect was recorded from the real window (ISSUES 52) */
 
 typedef struct Sidebar { int visible, width; char **panels; size_t n, cap; } Sidebar;
 
@@ -331,10 +331,12 @@ void ex_ws_window_get_rect(const ExWorkspace *ws, ExId w, int *x, int *y, int *w
     if (max) *max = wn->maximized;
 }
 
+int ex_ws_window_placed(const ExWorkspace *ws, ExId w) { Window *wn = win(ws, w); return wn ? wn->placed : 0; }
+
 void ex_ws_window_set_rect(ExWorkspace *ws, ExId w, int x, int y, int wd, int h, int max) {
     Window *wn = win(ws, w);
     if (!wn) return;
-    wn->x = x; wn->y = y; wn->w = wd; wn->h = h; wn->maximized = max;
+    wn->x = x; wn->y = y; wn->w = wd; wn->h = h; wn->maximized = max; wn->placed = 1;
     touch(ws);
 }
 
@@ -1010,6 +1012,7 @@ char *ex_ws_serialize(const ExWorkspace *ws, size_t *len) {
         ex_ini_set_int(ini, sec, "x", w->x); ex_ini_set_int(ini, sec, "y", w->y);
         ex_ini_set_int(ini, sec, "width", w->w); ex_ini_set_int(ini, sec, "height", w->h);
         ex_ini_set(ini, sec, "maximized", w->maximized ? "true" : "false");
+        if (w->placed) ex_ini_set(ini, sec, "placed", "true");
         node_ref(ref, sizeof ref, ws, w->root);
         ex_ini_set(ini, sec, "root", ref);
     }
@@ -1210,6 +1213,7 @@ int ex_ws_deserialize(ExWorkspace *ws, const char *text, size_t len) {
         w->w = (int)ex_ini_get_int(ini, name, "width", w->main ? 1100 : 800);
         w->h = (int)ex_ini_get_int(ini, name, "height", w->main ? 750 : 600);
         w->maximized = ex_ini_get_bool(ini, name, "maximized", 0);
+        w->placed = ex_ini_get_bool(ini, name, "placed", 0);
         if (wid >= ws->next_win) ws->next_win = wid + 1;
         if (w->main && !main_root) main_root = root;
     }

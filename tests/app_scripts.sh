@@ -592,6 +592,7 @@ EXHAUST_SCRIPT="$work/shell_hc.script" $lim "$exe" "$vault" >"$work/shell_nohc.l
 nohcpx=$(shellpx "$work/shell_hc.ppm" 600 500)
 if [ "$hcpx" = "0,0,0" ] && [ "$nohcpx" = "255,224,230" ]; then echo "ok: high_contrast = on gives the high contrast colours and not the named theme's ($hcpx; without it $nohcpx)"; else echo "FAILED: high contrast ($hcpx, without it $nohcpx)"; fail=1; fi
 printf '[appearance]\nwindow_width = 900\nwindow_height = 600\n' > "$vault/.exhaust/settings.ini"
+reset_state   # a vault with no session: since 2026-12-11 the session gives back the main window's last size (ISSUES 52), so this case starts without one
 EXHAUST_SCRIPT="$work/shell_base.script" $lim "$exe" "$vault" >"$work/shell_size.log" 2>&1
 szpx=$(shellpx "$work/shell_base.ppm" -1 0)
 if [ "$szpx" = "900x600" ]; then echo "ok: window_width and window_height give the size of the window"; else echo "FAILED: the window size ($szpx)"; fail=1; fi

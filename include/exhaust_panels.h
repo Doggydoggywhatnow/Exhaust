@@ -193,6 +193,9 @@ void ex_panels_ask_choice(ExPanels *p, const char *title, const char *const *lab
 void ex_panels_ask_choice_search(ExPanels *p, const char *title, const char *const *labels, size_t n, void (*cb)(size_t index, void *arg), void *arg);
 /* the same with row `selected` chosen when it opens */
 void ex_panels_ask_choice_at(ExPanels *p, const char *title, const char *const *labels, size_t n, size_t selected, void (*cb)(size_t index, void *arg), void *arg);
+/* Changes the last line of the message of the question on screen (ex_panels_ask_confirm), as a progress text does (the PDF export, ISSUES 73). 0, or -1
+ * when no such question is open. */
+int ex_panels_set_dialog_line(ExPanels *p, const char *title, const char *text);   /* title: the question's, so another question is never changed */
 /* up to three buttons; the callback gets 1, 2 or 3 */
 void ex_panels_ask_confirm(ExPanels *p, const char *title, const char *message, const char *b1, const char *b2, const char *b3, void (*cb)(int button, void *arg), void *arg);
 /* File recovery (7e): lists the earlier versions of a note (read from `dir` on the service thread), asks which one, and hands it to the host's

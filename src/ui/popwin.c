@@ -30,6 +30,8 @@ static int on_a_screen(int x, int y, int w, int h) {
     return ok;
 }
 
+int ex_window_rect_on_screen(int x, int y, int w, int h) { return on_a_screen(x, y, w, h); }
+
 ExPopWin *ex_popwin_create(ExWorkspace *ws, ExId window, const ExTheme *theme, float base_size, float zoom, const ExPanesHooks *hooks, void *hooks_user,
                            int x, int y, int w, int h, const char *title) {
     ExPopWin *pw = calloc(1, sizeof *pw);

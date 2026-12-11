@@ -441,6 +441,24 @@ int main(void) {
         free_editor(e);
     }
 
+    /* ISSUES 100: a right click on a drawn block opens the menu with the caret where it was, so the block stays drawn (it showed its source) */
+    {
+        static const char *RC = "intro\n\n$$\n\\frac{a}{b}\nx\n$$\n\nlast\n";
+        ExEditorContext ctx;
+        size_t before;
+        e = new_editor(r, RC, 1, 0);
+        ex_doc_set_caret(ex_editor_doc(e), strlen(RC));
+        frames(e, r, &th, 5);
+        CHECK(ex_editor_blocks_drawn(e) == 1);
+        before = caret_of(e);
+        ex_editor_context_at(e, r, 300.0f, 95.0f, 1, &ctx);                 /* the middle of the equation's picture */
+        frames(e, r, &th, 3);
+        CHECK(caret_of(e) == before && ex_editor_blocks_drawn(e) == 1);
+        ex_editor_context_at(e, r, 300.0f, 20.0f, 1, &ctx);                 /* the line "intro" above it: the caret goes there, as before */
+        CHECK(line_of(e, caret_of(e)) == 0);
+        free_editor(e);
+    }
+
     /* W5: a drawn block that a selection runs over, or that holds a find match, is tinted; the last line's number is drawn in its last row */
     {
         static const char *TT = "intro\n\n$$\n\\frac{a}{b}\nx\n$$\n\nlast\n";
