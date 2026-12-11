@@ -348,20 +348,26 @@ static void test_tree_table(void) {
     (void)live;
     ex_a11y_free(t);
 
-    {   /* four times the nodes should take about four times as long (a hash table), not sixteen times (a walk over every node for each one): a ratio, so a slow machine does not matter */
-        double t15, t60;
-        t = ex_a11y_create();
-        CHECK(ex_a11y_set_node(t, 1, 0, EX_A11Y_WINDOW, "root") == 0);
-        t0 = ex_platform_work_ms();
-        for (id = 2; id <= 15001; id++) CHECK(ex_a11y_set_node(t, id, id < 200 ? 1 : 2 + (id % 150), EX_A11Y_LIST_ITEM, "row") == 0);
-        t15 = ex_platform_work_ms() - t0;
-        ex_a11y_free(t);
-        t = ex_a11y_create();
-        CHECK(ex_a11y_set_node(t, 1, 0, EX_A11Y_WINDOW, "root") == 0);
-        t0 = ex_platform_work_ms();
-        for (id = 2; id <= 60001; id++) CHECK(ex_a11y_set_node(t, id, id < 200 ? 1 : 2 + (id % 150), EX_A11Y_LIST_ITEM, "row") == 0);
-        t60 = ex_platform_work_ms() - t0;
-        fprintf(stderr, "15,000 nodes built in %.1f ms of CPU, 60,000 in %.1f ms\n", t15, t60);
+    {   /* four times the nodes should take about four times as long (a hash table), not sixteen times (a walk over every node for each one): a ratio, so a slow machine does not matter.
+         * Each size is built again until 200 ms of CPU have gone by and the time of one build is the average: Windows counts a thread's CPU time in ticks of
+         * about 15.6 ms, so one build of 15,000 nodes read as 0 ms and one of 60,000 as two ticks (CI of 67d91f7) */
+        double t15 = 0, t60 = 0, spent;
+        int rounds, size;
+        for (size = 0; size < 2; size++) {
+            unsigned last = size ? 60001u : 15001u;
+            rounds = 0; spent = 0;
+            while (spent < 200.0 && rounds < 1000) {
+                t = ex_a11y_create();
+                CHECK(ex_a11y_set_node(t, 1, 0, EX_A11Y_WINDOW, "root") == 0);
+                t0 = ex_platform_work_ms();
+                for (id = 2; id <= last; id++) if (ex_a11y_set_node(t, id, id < 200 ? 1 : 2 + (id % 150), EX_A11Y_LIST_ITEM, "row") != 0) { CHECK(0); break; }
+                spent += ex_platform_work_ms() - t0;
+                rounds++;
+                if (spent < 200.0 && rounds < 1000) ex_a11y_free(t);
+            }
+            if (size) t60 = spent / rounds; else { t15 = spent / rounds; ex_a11y_free(t); }
+        }
+        fprintf(stderr, "15,000 nodes built in %.2f ms of CPU, 60,000 in %.2f ms (each the average of builds that took 200 ms together)\n", t15, t60);
         CHECK(ex_a11y_count(t) == 60001);
         CHECK(t60 < 8.0 * t15 + 20.0);                    /* with the walk over every node it was 4.9 s against 0.3 s */
         ex_a11y_free(t);
