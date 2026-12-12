@@ -34,6 +34,14 @@ It was built by a relay of Claude sessions (agents v.01 to v.12) working on the 
 - The real PDFium is tested in CI on all three systems. Real libmpv has been run on Linux, with Windows still unsourced.
 - Plugins, canvas, bases, graph, math, diagrams and importers all exist.
 
+## 2026-12-07 to 2026-12-12
+
+- **QA scenarios** drive the real program by the names of its controls and check what it does (38 scenarios; `QA.md`). Their first run found three bugs every unit test had passed.
+- **B1, the debugging round,** went through `ISSUES.md` in seven rounds of about a dozen fixes. Each fix came with a test that fails without it. The list went from 60 open or partly fixed entries to 54, while new entries kept being found and fixed.
+- **Preview mode** now shows the rendered note: comments, HTML tags and inline math are drawn, not shown as source, and one click follows a link (GitHub #4, #6 and #7).
+- **Links follow a renamed note reliably,** also right after a vault opens and for every kind of link.
+- The handoff of this period is `handoff7.md`. None of it has been tried by hand yet.
+
 ## What is not done
 
 - **The owner has hand-tested nothing since 2026-11-28.** A fresh build for them to try (T2) is still the first thing to do.
